@@ -33,7 +33,9 @@
 - Two isolated native instances reproduced a lost recency update. Two store handles then reproduced lost session data with two reported import successes. A per-file lock and revision check now refuse the stale writer in `2f48102`. Both imports were present after reopening and applying the second change. Two packaged app processes also started local shells with the catalog locked and preserved its bytes.
 - SSH distinguishes resolution errors before the socket opens and explains common connection, key and transfer failures in `277c262`. The SSH suite verified the error type for a malformed IPv6 address and checked that a local disk-full error excludes raw path details. The full check and protocol lab passed.
 - The loopback rekey suite now verifies repeated key exchanges during the full payload on all three hops in `8fc2ae2`. With the 1 MiB fixture threshold the focused run counted 22 exchanges per server. The 60-second deadline stayed in place.
-- The packaged Mac app listed SFTP entries after opening a shell on the same connection (`feat(ui): dock SFTP beside the terminal`). Chromium checked both themes and viewport sizes, keyboard resizing, remembered visibility and drop routing.
+- The packaged Mac app listed SFTP entries after opening a shell on the same connection in `8b8165f`. Chromium checked both themes and viewport sizes, keyboard resizing, remembered visibility and drop routing. The full check and protocol lab passed.
+
+- The isolated Mac app at `d09dbb4` sustained ten live SSH sessions for 62 minutes of generated output and 20 minutes of idle, then stopped with its children and the lab. [Recorded measurements](TEST_MATRIX.md).
 
 ## Blocked
 
