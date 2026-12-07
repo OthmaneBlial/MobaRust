@@ -114,6 +114,13 @@ port, and the SFTP protocol fixture exercised permission refusals. An injected
 local disk-full error reported the next step without exposing the private path.
 The message display still needs a native click-through.
 
+Additional evidence for D: the packaged app opened SFTP and listed the initial
+directory over the same authenticated loopback SSH transport as the shell.
+Chromium with a test backend verified the layout in both themes at 1100×680
+and 1440×900, width and visibility persistence, keyboard resizing, and drop
+routing at 2× scale. A drop in the panel opened upload review. Finder drag
+remains open.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

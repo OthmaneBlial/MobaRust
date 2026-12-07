@@ -3,14 +3,14 @@
 ## Now
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
-- Recheck OpenSSH startup and frequent rekeying. [The diagnostic runs](testing/routed-ipv6-streams.md#openssh-packet-size-check-on-2026-12-07) measured excess key exchanges with narrow rekey limits. A competing listener reproduced the weakness of the TCP-only readiness probe. The separate intermittent shell closure after restart still needs a cause.
-- Dock SFTP beside the terminal. The native command-line opener authenticated without requesting a directory listing in the current standalone Files design.
+- Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
+- Verify bookmark field layouts. Incomplete SSH gateways need a clear skip reason that preserves the user's intended route.
 
 ## Queue
 
 1. Finish baseline checks and the first native session, terminal, group, file, editor, tunnel, authentication and quit checks.
 2. Fix data loss, crashes and resource leaks first. Improve error messages and finish the transfer and connection recovery cases.
-3. Dock SFTP beside the terminal. Extend bookmark import and verify PuTTY keys. Unencrypted ECDSA v2 and v3 authenticated in the native loopback test. Both Ed25519 variants failed with valid 33-byte positive MPINT padding, which the bundled parser counts against the 32-byte seed width. Encrypted keys remain open. Finish multi-execution, bulk session editing, search, quick connect, terminal comfort and X11 guidance.
+3. Extend bookmark import and verify PuTTY keys. Synthetic unencrypted ECDSA v2 and v3 files authenticated natively. PuTTYgen 0.85 produced clear and encrypted Ed25519 files in both versions using the same generated seed. The locked parser refused all four because it treated the fixed-width seed as an SSH integer. Fix and rerun with those files. Finish multi-execution, bulk session editing, search, quick connect, terminal comfort and X11 guidance.
 4. Verify dark and light layouts, keyboard use and responsiveness at 200 sessions. Review Windows and Linux code and update the install and migration guidance.
 5. Run native A–I twice at the same commit, including the timed import, hours-long group and endurance checks. Run both baseline commands three times in a row and audit the README and migration guide.
 
@@ -31,8 +31,9 @@
 - The packaged Mac app opened a local shell with both a truncated catalog and a newer catalog, and both files stayed byte-for-byte unchanged in `94e232d`. Store tests recovered a validated export, checked the private backup and refused overwriting a file repaired outside the app. Full checks and the protocol lab passed.
 - The Mac app now defaults to 15-second SSH keepalives in `07e23bd`. It retired the old socket after 59.61 seconds and authenticated again after the daemon resumed. A profile configured with zero kept its original socket. The full check and protocol lab passed.
 - Two isolated native instances reproduced a lost recency update. Two store handles then reproduced lost session data with two reported import successes. A per-file lock and revision check now refuse the stale writer in `2f48102`. Both imports were present after reopening and applying the second change. Two packaged app processes also started local shells with the catalog locked and preserved its bytes.
-- SSH distinguishes resolution errors before the socket opens and explains common connection, key and transfer failures (`fix(ssh): explain connection and file failures`). The SSH suite verified the error type for a malformed IPv6 address and checked that a local disk-full error excludes raw path details.
-- The loopback rekey suite now verifies repeated key exchanges during the full payload on all three hops (`test(ssh): verify rekeys during routed transfers`). With the 1 MiB fixture threshold the focused run counted 22 exchanges per server. The 60-second deadline stayed in place.
+- SSH distinguishes resolution errors before the socket opens and explains common connection, key and transfer failures in `277c262`. The SSH suite verified the error type for a malformed IPv6 address and checked that a local disk-full error excludes raw path details. The full check and protocol lab passed.
+- The loopback rekey suite now verifies repeated key exchanges during the full payload on all three hops in `8fc2ae2`. With the 1 MiB fixture threshold the focused run counted 22 exchanges per server. The 60-second deadline stayed in place.
+- The packaged Mac app listed SFTP entries after opening a shell on the same connection (`feat(ui): dock SFTP beside the terminal`). Chromium checked both themes and viewport sizes, keyboard resizing, remembered visibility and drop routing.
 
 ## Blocked
 

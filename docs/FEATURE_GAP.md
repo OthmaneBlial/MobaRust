@@ -16,7 +16,7 @@ here). Tabby notes (Tabby 1.0.238, from its public docs) are in
 | Import passwords from MobaXterm | Not supported | Deliberately not imported (encrypted, not portable) | — | By design |
 | Private-key path, gateway, X11 from MobaXterm bookmarks | Key and gateway done; X11/proxy not imported | Key paths map to `~/.ssh/<file name>` (agent kept when that file is missing; `.ppk` gets a puttygen hint); SSH gateways become jump hosts | P2 | Field layout from the community format study (MobaXterm 26.3); end-to-end test with local sshd |
 | Telnet / RDP / VNC bookmarks | Skipped with a warning | Map once field layouts are verified | P2 | — |
-| SFTP side browser | Files view per SSH session | Make it a dockable side panel | P1 | Existing sshd tests |
+| SFTP side browser | Docked beside the active SSH terminal | Uses the same SSH connection. Resizable, remembers its width and visibility, and accepts file and folder drops | P1 | Native OpenSSH directory listing and Chromium layout and drop routing checks. Finder drag remains open |
 | SSH tunnels | Local/remote/dynamic with manager | Keep; UI polish | P1 | Existing sshd tests |
 | Multi-exec | Broadcast input to chosen tabs | Keep | P1 | Existing |
 | Macros / snippets | Present | Keep | P2 | Existing |

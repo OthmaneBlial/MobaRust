@@ -506,6 +506,28 @@ button:not(:disabled) { cursor: pointer; }
 .terminal-toolbar { flex: 0 0 auto; min-height: 34px; padding: 0 6px; }
 .terminal-tab-strip { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .terminal-frame { flex: 1 1 auto; height: auto; min-height: 120px; }
+.terminal-workspace-content { display: flex; flex: 1 1 auto; min-width: 0; min-height: 120px; }
+.terminal-workspace-content .terminal-frame { min-width: 0; }
+.sftp-dock-toggle[aria-pressed="true"] { color: var(--amber); }
+.sftp-dock-divider { flex: 0 0 6px; touch-action: none; cursor: col-resize; background: var(--line); }
+.sftp-dock-divider:hover, .sftp-dock-divider:focus-visible { background: var(--amber); }
+.sftp-dock { flex: 0 0 auto; min-width: 0; min-height: 0; overflow: hidden; }
+.remote-files-docked { display: flex; flex-direction: column; height: 100%; min-width: 0; border: 0; }
+.remote-files-docked .remote-files-toolbar { align-items: stretch; flex: 0 0 auto; flex-direction: column; gap: 7px; min-height: 0; padding: 8px; }
+.remote-files-docked .remote-files-toolbar > div { min-width: 0; }
+.remote-files-docked .remote-files-toolbar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.remote-files-docked .remote-files-toolbar-actions { justify-content: flex-start; gap: 4px; }
+.remote-files-docked .remote-files-toolbar-actions button { padding: 0; width: 28px; justify-content: center; }
+.remote-files-docked .remote-files-toolbar-actions button span { display: none; }
+.remote-files-docked .remote-files-meta { padding: 6px 8px; }
+.remote-files-docked :is(.remote-files-error, .remote-files-drop-zone) { padding: 8px; }
+.remote-files-docked .remote-files-drop-zone { flex-wrap: wrap; margin: 6px 8px; }
+.remote-files-docked .remote-files-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+.remote-files-docked .remote-file-main { grid-template-columns: 16px minmax(0, 1fr); gap: 6px; min-height: 32px; }
+.remote-files-docked .remote-file-main small { display: none; }
+.remote-files-docked .remote-file-action { flex-basis: 27px; min-height: 32px; }
+.remote-files-docked .transfer-panel { flex: 0 0 auto; max-height: 38%; overflow: auto; }
+.remote-files-docked :is(.transfer-panel-heading, .transfer-row) { padding-inline: 8px; }
 .terminal-statusbar { flex: 0 0 auto; min-height: 22px; font-size: 10.5px; }
 .right-rail { min-height: 0; padding: 12px; overflow-y: auto; }
 .floating-sidebar-button { z-index: 5; }

@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import { setTimeout } from "node:timers";
-import { clampSidebarWidth, folderTree, inFolder, normalizeFolder, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
+import { clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
 
 assert.equal(clampSidebarWidth(50), 200);
 assert.equal(clampSidebarWidth(9999), 480);
 assert.equal(clampSidebarWidth(Number.NaN), 260);
+assert.equal(clampSftpDockWidth(1), 24);
+assert.equal(clampSftpDockWidth(100), 48);
+assert.equal(clampSftpDockWidth(Number.NaN), 34);
 
 assert.equal(groupHue(""), undefined);
 assert.equal(groupHue("Production/Web"), groupHue("Production/Database"));
