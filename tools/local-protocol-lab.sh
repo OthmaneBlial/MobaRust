@@ -17,7 +17,8 @@ LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
 run() {
   if ! cargo test --locked "$@" -- --nocapture >"$LOG" 2>&1; then
-    grep -E 'FAILED|panicked|error' "$LOG" | head -40 >&2
+    grep -E -m 8 -A 6 '^thread .*panicked at|^error(:|\[)|^test .*FAILED' "$LOG" >&2 ||
+      tail -40 "$LOG" >&2
     exit 1
   fi
   grep -E 'test result|14-session group' "$LOG"
