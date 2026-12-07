@@ -8,7 +8,7 @@
 ## Queue
 
 1. Finish baseline checks and the first native session, terminal, group, file, editor, tunnel, authentication and quit checks.
-2. Fix data loss, crashes and resource leaks first. Fix filtered group opening, missing direct host-key approval for imported profiles, and ambiguous key errors from jump hosts. Then fix reconnect and keep-alive behavior, actionable failures, and durable session writes and recovery.
+2. Fix data loss, crashes and resource leaks first. Fix missing direct host-key approval for imported profiles and ambiguous key errors from jump hosts. Then fix reconnect and keep-alive behavior, actionable failures, and durable session writes and recovery.
 3. Dock SFTP beside the terminal. Verify and extend bookmark import and check PuTTY key support. Finish multi-execution, bulk session editing, search, quick connect, terminal comfort and X11 guidance.
 4. Verify dark and light layouts, keyboard use and responsiveness at 200 sessions. Review Windows and Linux code and update the install and migration guidance.
 5. Run native A–I twice at the same commit, including the timed import, hours-long group and endurance checks. Run both baseline commands three times in a row and audit the README and migration guide.
@@ -21,6 +21,7 @@
 - The initial `cargo xtask check` passed. The first protocol run failed in the OpenSSH restart case. A second full run passed SSH, Telnet, serial, network and desktop manager tests with no fixture process left. A synthetic failure verified that the runner now retains the panic reason in `727bfdb`.
 - The current-source Mac UI lab refuses direct activation with the wrong environment in `eee64c7`. Verified both refusal paths on the built app, followed by isolated native startup, 118 desktop tests, Clippy and the package check.
 - Remote editing preserves CRLF, LF and mixed line endings in `4e813cb`. Frontend and package checks passed. Native bytes, permissions, conflict refusal and draft preservation on disconnect were verified.
+- Group and pinned-group actions use the same filtered SSH sessions as their displayed counts (`fix(groups): respect active session filters`). The workspace regression, frontend checks and unsigned Mac package check passed.
 
 ## Blocked
 

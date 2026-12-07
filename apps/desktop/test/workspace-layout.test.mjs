@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import { setTimeout } from "node:timers";
-import { clampSidebarWidth, folderTree, inFolder, normalizeFolder, pushClosed, resolveGroupName, runBounded, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
+import { clampSidebarWidth, folderTree, inFolder, normalizeFolder, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
 
 assert.equal(clampSidebarWidth(50), 200);
 assert.equal(clampSidebarWidth(9999), 480);
@@ -35,6 +35,20 @@ assert.equal(normalizeFolder(" A / /B ", "x"), "A/B");
 assert.equal(normalizeFolder("", "x"), "x");
 assert.ok(inFolder("Production/Web", "Production"));
 assert.ok(!inFolder("Production2", "Production"));
+
+const filteredIds = sshSessionIdsByFolder([
+  { id: "web-visible", type: "SSH", folder: " Production / Web " },
+  { id: "db-visible", type: "SSH", folder: "Production/DB" },
+  { id: "console", type: "SERIAL", folder: "Production/Web" },
+  { type: "SSH", folder: "Production" },
+  { id: "unfiled", type: "SSH", folder: "" },
+]);
+assert.deepEqual([...filteredIds], [
+  ["Production", ["web-visible", "db-visible"]],
+  ["Production/Web", ["web-visible"]],
+  ["Production/DB", ["db-visible"]],
+  ["Unfiled", ["unfiled"]],
+]);
 
 const paths = ["My Servers", "Prod/Web", "Lab/Web", "Prod"];
 assert.deepEqual(resolveGroupName("My Servers", paths), { kind: "match", path: "My Servers" });

@@ -59,6 +59,21 @@ export function inFolder(folder: string, path: string): boolean {
   return folder === path || folder.startsWith(`${path}/`);
 }
 
+export function sshSessionIdsByFolder(rows: { id?: string; type: string; folder?: string | null }[]): Map<string, string[]> {
+  const idsByFolder = new Map<string, string[]>();
+  for (const { id, type, folder } of rows) {
+    if (!id || type !== "SSH") continue;
+    const parts = normalizeFolder(folder, "Unfiled").split("/");
+    for (let depth = 1; depth <= parts.length; depth += 1) {
+      const path = parts.slice(0, depth).join("/");
+      const ids = idsByFolder.get(path);
+      if (ids) ids.push(id);
+      else idsByFolder.set(path, [id]);
+    }
+  }
+  return idsByFolder;
+}
+
 export type GroupResolution = { kind: "match"; path: string } | { kind: "ambiguous"; paths: string[] } | { kind: "none" };
 
 /** Exact path, then case-insensitive path, then unique last-segment name. */
