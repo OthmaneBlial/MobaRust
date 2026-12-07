@@ -935,7 +935,10 @@ async fn file_read_and_write_denials_keep_their_status_and_preserve_originals() 
             matches!(error, SshError::SftpPermissionDenied),
             "{fault:?}: {error}"
         );
-        assert_eq!(error.to_string(), "SFTP permission denied");
+        assert_eq!(
+            error.to_string(),
+            "The server denied file access. Check your account's permissions on the remote path."
+        );
         assert!(downloaded.is_empty());
         {
             let state = fixture.state.lock().unwrap();

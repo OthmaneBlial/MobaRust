@@ -4805,7 +4805,10 @@ mod tests {
         let error = local_transfer_name(std::ffi::OsString::from_vec(vec![0xff]))
             .expect_err("non-UTF-8 file names must be rejected");
         assert!(matches!(error, mobarust_ssh::SshError::Sftp(_)));
-        assert_eq!(error.to_string(), "SFTP operation failed");
+        assert_eq!(
+            error.to_string(),
+            "The SFTP operation failed. Check the remote path, permissions and available space."
+        );
         assert_eq!(
             local_transfer_name(std::ffi::OsString::from("café.txt")).unwrap(),
             "café.txt"

@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Recheck OpenSSH startup and frequent rekeying. [The diagnostic runs](testing/routed-ipv6-streams.md#openssh-packet-size-check-on-2026-12-07) measured excess key exchanges with narrow rekey limits. A competing listener reproduced the weakness of the TCP-only readiness probe. The separate intermittent shell closure after restart still needs a cause.
-- Improve SSH and transfer failure messages, then dock SFTP beside the terminal. The native command-line opener authenticated without requesting a directory listing in the current standalone Files design.
+- Dock SFTP beside the terminal. The native command-line opener authenticated without requesting a directory listing in the current standalone Files design.
 
 ## Queue
 
@@ -30,7 +30,8 @@
 - After forced exit tests, a process sample caught AppKit waiting on its crash-recovery alert. The disposable launcher now requests fresh macOS window state in `3cd007c`. An isolated process launched with the option established two real SSH connections. The launcher regression verifies argument forwarding.
 - The packaged Mac app opened a local shell with both a truncated catalog and a newer catalog, and both files stayed byte-for-byte unchanged in `94e232d`. Store tests recovered a validated export, checked the private backup and refused overwriting a file repaired outside the app. Full checks and the protocol lab passed.
 - The Mac app now defaults to 15-second SSH keepalives in `07e23bd`. It retired the old socket after 59.61 seconds and authenticated again after the daemon resumed. A profile configured with zero kept its original socket. The full check and protocol lab passed.
-- Two isolated native instances reproduced a lost recency update. Two store handles then reproduced lost session data with two reported import successes. A per-file lock and revision check now refuse the stale writer (`fix(store): refuse stale writes to the shared catalog`). The original bytes survived, and both imports were present after reopening and applying the second change.
+- Two isolated native instances reproduced a lost recency update. Two store handles then reproduced lost session data with two reported import successes. A per-file lock and revision check now refuse the stale writer in `2f48102`. Both imports were present after reopening and applying the second change. Two packaged app processes also started local shells with the catalog locked and preserved its bytes.
+- SSH distinguishes resolution errors before the socket opens and explains common connection, key and transfer failures (`fix(ssh): explain connection and file failures`). The SSH suite verified the error type for a malformed IPv6 address and checked that a local disk-full error excludes raw path details.
 
 ## Blocked
 

@@ -97,6 +97,9 @@ missing at the end. A two-handle store reproduction lost a complete profile
 after both imports reported success. After the fix the stale import failed,
 the original bytes stayed intact, and reopening before importing left both
 profiles present. The store unit suite also checked lock contention and release.
+Two native app processes started local shells while an independent process
+held the catalog lock. The initial file stayed byte-for-byte identical. The
+next launch after releasing the lock saved the default local profile.
 
 Additional native process evidence for C: the command-line group opener
 authenticated to two OpenSSH daemons before both were frozen. With the old
@@ -104,6 +107,12 @@ policy the unset profile's socket was still open at 68 seconds. With the
 15-second default it retired in 59.61 seconds and authenticated on a new socket
 after resume. The explicit-zero profile kept its socket throughout. Window
 status and scrollback still need a native click-through.
+
+Additional automated evidence for D and G: an invalid numeric IPv6 address
+produced a host-resolution error. An OpenSSH test exercised a refused loopback
+port, and the SFTP protocol fixture exercised permission refusals. An injected
+local disk-full error reported the next step without exposing the private path.
+The message display still needs a native click-through.
 
 ## Native macOS click-through (2026-11-19)
 

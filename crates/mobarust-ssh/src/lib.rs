@@ -77,9 +77,11 @@ pub enum SshError {
         port: u16,
         fingerprint: String,
     },
-    #[error("SSH authentication was rejected")]
+    #[error("The server rejected SSH authentication. Check the username and selected credentials.")]
     AuthenticationRejected,
-    #[error("SSH agent authentication failed")]
+    #[error(
+        "SSH agent authentication failed. Check that the agent is running and has the right key."
+    )]
     Agent(String),
     #[error("SSH keyboard-interactive authentication requires non-echo prompts")]
     KeyboardInteractiveEchoPrompt,
@@ -91,7 +93,7 @@ pub enum SshError {
     KeyboardInteractiveInvalidResponses,
     #[error("SSH authentication was cancelled")]
     AuthenticationCancelled,
-    #[error("SSH connection timed out")]
+    #[error("The SSH operation timed out. Check that the server is reachable and try again.")]
     Timeout,
     #[error(
         "remote listener state is uncertain; SSH connection closed for cleanup. Reconnect before starting another tunnel."
@@ -107,17 +109,17 @@ pub enum SshError {
     StartupInputFailed(#[source] Box<SshError>),
     #[error("SSH connection lifecycle transition failed")]
     Lifecycle,
-    #[error("SSH host could not be resolved")]
+    #[error("SSH could not resolve the host. Check the hostname or IP address.")]
     DnsFailure,
-    #[error("SSH connection was refused")]
+    #[error("The SSH connection was refused. Check the port and that the server is running SSH.")]
     ConnectionRefused,
-    #[error("SSH host is unreachable")]
+    #[error("The SSH host is unreachable. Check your network connection and any required VPN.")]
     HostUnreachable,
-    #[error("SSH network connection failed")]
+    #[error("The SSH network connection failed. Check the network and try again.")]
     ConnectionFailed,
-    #[error("SSH private key could not be loaded")]
+    #[error("{}", private_key_error_message(.0))]
     PrivateKey(#[source] russh::keys::Error),
-    #[error("SSH private key algorithm is unsupported: {0}")]
+    #[error("This build does not support {0} SSH keys. Select an Ed25519 or ECDSA private key.")]
     UnsupportedKeyAlgorithm(String),
     #[error("SSH private key exceeds the 4 MiB safety limit")]
     PrivateKeyTooLarge,
@@ -145,13 +147,15 @@ pub enum SshError {
     RemoteMonitorOutputTooLarge,
     #[error("remote monitoring is not supported by this host")]
     RemoteMonitorUnsupported,
-    #[error("SFTP operation failed")]
+    #[error("The SFTP operation failed. Check the remote path, permissions and available space.")]
     Sftp(String),
-    #[error("SFTP remote path was not found")]
+    #[error(
+        "SFTP could not find the path. Refresh the directory and check the file or folder name."
+    )]
     SftpPathMissing,
-    #[error("SFTP permission denied")]
+    #[error("The server denied file access. Check your account's permissions on the remote path.")]
     SftpPermissionDenied,
-    #[error("SFTP connection was lost")]
+    #[error("The SFTP connection was lost. Reconnect SSH before trying again.")]
     SftpConnectionLost,
     #[error("SFTP protocol operation failed")]
     SftpProtocol,
@@ -211,7 +215,7 @@ pub enum SshError {
     Scp(String),
     #[error("upload source is a symbolic link; select a regular file or directory")]
     LocalUploadSymlink,
-    #[error("local file operation failed")]
+    #[error("{}", local_file_error_message(.0))]
     LocalIo(#[source] std::io::Error),
     #[error(
         "transfer failed and the partial download could not be removed; inspect the destination folder for a hidden .mobarust.part file"
@@ -225,6 +229,33 @@ pub enum SshError {
     X11Display(#[from] X11DisplayError),
     #[error("X11 display connection failed: {0}")]
     X11Transport(String),
+}
+
+fn private_key_error_message(error: &russh::keys::Error) -> &'static str {
+    match error {
+        russh::keys::Error::KeyIsEncrypted => {
+            "The SSH key is encrypted. Add its passphrase to the vault and select it for this profile."
+        }
+        russh::keys::Error::IO(error) if error.kind() == io::ErrorKind::NotFound => {
+            "The SSH key file was not found. Select the key's current location."
+        }
+        russh::keys::Error::IO(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            "MobaRust could not read the SSH key file. Check its local read permissions."
+        }
+        _ => "The SSH key could not be read. Check its format and passphrase.",
+    }
+}
+
+fn local_file_error_message(error: &io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+            "The local destination is out of space. Free some space or choose another folder."
+        }
+        io::ErrorKind::PermissionDenied => {
+            "The local file could not be accessed. Check its permissions or choose another location."
+        }
+        _ => "The local file operation failed. Check the file and destination before retrying.",
+    }
 }
 
 /// Require a named final entry for remote mutations. Strip trailing separators
@@ -841,7 +872,7 @@ pub async fn inspect_host_key(
     } = inspection_connection_parts(&options);
     let connect = tokio::time::timeout(
         options.timeout,
-        client::connect(config, (options.host.as_str(), options.port), handler),
+        connect_to_host(config, &options.host, options.port, handler),
     )
     .await;
     let handle = map_connect_result(connect, Arc::clone(&observed_fingerprint))?;
@@ -1087,7 +1118,7 @@ impl SshConnection {
         } = connection_parts(&options);
         let connect = tokio::time::timeout(
             options.timeout,
-            client::connect(config, (options.host.as_str(), options.port), handler),
+            connect_to_host(config, &options.host, options.port, handler),
         )
         .await;
         let handle = map_connect_result(connect, observed_fingerprint)?;
@@ -2061,6 +2092,22 @@ fn connection_parts_for(
         forwarded_channels: forwarded_receiver,
         x11_channels: x11_receiver,
     }
+}
+
+async fn connect_to_host(
+    config: Arc<client::Config>,
+    host: &str,
+    port: u16,
+    handler: ClientHandler,
+) -> anyhow::Result<client::Handle<ClientHandler>> {
+    let addresses: Vec<_> = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| SshError::DnsFailure)?
+        .collect();
+    if addresses.is_empty() {
+        return Err(SshError::DnsFailure.into());
+    }
+    client::connect(config, addresses.as_slice(), handler).await
 }
 
 fn map_connect_result(
@@ -4152,7 +4199,7 @@ mod tests {
         assert!(matches!(error, SshError::UnsupportedKeyAlgorithm(ref value) if value == "RSA"));
         assert_eq!(
             error.to_string(),
-            "SSH private key algorithm is unsupported: RSA"
+            "This build does not support RSA SSH keys. Select an Ed25519 or ECDSA private key."
         );
         assert!(!error.to_string().contains("private-key-bytes"));
     }
@@ -4187,8 +4234,35 @@ mod tests {
 
         let error = load_private_key(&path, None).expect_err("invalid key must be rejected");
         assert!(matches!(error, SshError::PrivateKey(_)));
-        assert_eq!(error.to_string(), "SSH private key could not be loaded");
+        assert_eq!(
+            error.to_string(),
+            "The SSH key could not be read. Check its format and passphrase."
+        );
         std::fs::remove_file(path).expect("remove disposable key fixture");
+    }
+
+    #[test]
+    fn local_storage_errors_give_the_next_step_without_raw_details() {
+        let error = SshError::LocalIo(io::Error::new(
+            io::ErrorKind::StorageFull,
+            "private destination",
+        ));
+        assert_eq!(
+            error.to_string(),
+            "The local destination is out of space. Free some space or choose another folder."
+        );
+        assert!(!error.to_string().contains("private destination"));
+    }
+
+    #[tokio::test]
+    async fn malformed_numeric_host_fails_in_resolution_before_connecting() {
+        let result = inspect_host_key(SshFingerprintOptions {
+            host: "2001:db8:::1".into(),
+            port: 22,
+            timeout: Duration::from_secs(2),
+        })
+        .await;
+        assert!(matches!(result, Err(SshError::DnsFailure)));
     }
 
     #[test]
@@ -4201,13 +4275,16 @@ mod tests {
         ));
         assert_eq!(
             map_connect_error(anyhow::Error::new(russh::Error::ConnectionTimeout)).to_string(),
-            "SSH connection timed out"
+            "The SSH operation timed out. Check that the server is reachable and try again."
         );
 
         let error = map_connect_error(anyhow::Error::new(std::io::Error::other(
             "personal-host-detail",
         )));
-        assert_eq!(error.to_string(), "SSH network connection failed");
+        assert_eq!(
+            error.to_string(),
+            "The SSH network connection failed. Check the network and try again."
+        );
         assert!(!error.to_string().contains("personal-host-detail"));
     }
 
@@ -4225,19 +4302,19 @@ mod tests {
                 map_sftp_error(russh_sftp::client::error::Error::Status(status(
                     russh_sftp::protocol::StatusCode::NoSuchFile,
                 ))),
-                "SFTP remote path was not found",
+                "SFTP could not find the path. Refresh the directory and check the file or folder name.",
             ),
             (
                 map_sftp_error(russh_sftp::client::error::Error::Status(status(
                     russh_sftp::protocol::StatusCode::PermissionDenied,
                 ))),
-                "SFTP permission denied",
+                "The server denied file access. Check your account's permissions on the remote path.",
             ),
             (
                 map_sftp_error(russh_sftp::client::error::Error::Status(status(
                     russh_sftp::protocol::StatusCode::ConnectionLost,
                 ))),
-                "SFTP connection was lost",
+                "The SFTP connection was lost. Reconnect SSH before trying again.",
             ),
             (
                 map_sftp_error(russh_sftp::client::error::Error::Status(status(
@@ -4262,15 +4339,15 @@ mod tests {
         for (status_code, expected) in [
             (
                 russh_sftp::protocol::StatusCode::NoSuchFile,
-                "SFTP remote path was not found",
+                "SFTP could not find the path. Refresh the directory and check the file or folder name.",
             ),
             (
                 russh_sftp::protocol::StatusCode::PermissionDenied,
-                "SFTP permission denied",
+                "The server denied file access. Check your account's permissions on the remote path.",
             ),
             (
                 russh_sftp::protocol::StatusCode::ConnectionLost,
-                "SFTP connection was lost",
+                "The SFTP connection was lost. Reconnect SSH before trying again.",
             ),
             (
                 russh_sftp::protocol::StatusCode::BadMessage,
@@ -4354,18 +4431,24 @@ mod tests {
         let errors = [
             SshError::Agent("agent socket path and response".into()),
             SshError::Handshake("server response".into()),
-            SshError::Sftp("remote path and server message".into()),
+            SshError::Sftp("fixture-remote-path and server message".into()),
             SshError::Scp("remote stderr and path".into()),
         ];
         let messages = errors.iter().map(ToString::to_string).collect::<Vec<_>>();
-        assert_eq!(messages[0], "SSH agent authentication failed");
+        assert_eq!(
+            messages[0],
+            "SSH agent authentication failed. Check that the agent is running and has the right key."
+        );
         assert_eq!(messages[1], "SSH handshake failed");
-        assert_eq!(messages[2], "SFTP operation failed");
+        assert_eq!(
+            messages[2],
+            "The SFTP operation failed. Check the remote path, permissions and available space."
+        );
         assert_eq!(messages[3], "SCP operation failed");
         assert!(messages.iter().all(|message| {
             !message.contains("agent socket")
                 && !message.contains("server response")
-                && !message.contains("remote path")
+                && !message.contains("fixture-remote-path")
         }));
     }
 

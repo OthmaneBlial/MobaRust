@@ -759,7 +759,10 @@ fn sftp_local_stream_failures_remain_local_and_redacted() {
         ];
         for error in errors {
             assert!(matches!(error, SshError::LocalIo(_)));
-            assert_eq!(error.to_string(), "local file operation failed");
+            assert_eq!(
+                error.to_string(),
+                "The local file operation failed. Check the file and destination before retrying."
+            );
         }
         assert_eq!(fs::read(&source).unwrap(), b"source stays intact");
         sftp.cleanup_temporary_file(&remote_part).await.unwrap();
