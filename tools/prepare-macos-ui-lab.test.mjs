@@ -27,7 +27,7 @@ test('lab launcher isolates actual child environment, quotes paths and preserves
       encoding: 'utf8', env: { HOME: '/ambient', ZDOTDIR: '/ambient', SSH_AUTH_SOCK: '/ambient-agent', LAB_DROP_ME: 'must-not-survive' },
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stdout.split('\n'), [lab.home, lab.home, join(lab.home, 'config'), join(lab.home, 'data'), join(lab.home, 'cache'), '', '', '', '/dev/null', '/dev/null', 'unset', 'argument with spaces', '$literal', '']);
+    assert.deepEqual(result.stdout.split('\n'), [lab.home, lab.home, join(lab.home, 'config'), join(lab.home, 'data'), join(lab.home, 'cache'), '', '', '', '/dev/null', '/dev/null', 'unset', 'argument with spaces', '$literal', '-ApplePersistenceIgnoreState', 'YES', '']);
     assert.equal(lstatSync(lab.root).mode & 0o777, 0o700);
     assert.equal(lstatSync(lab.launcher).mode & 0o777, 0o700);
     assert.equal(lstatSync(join(lab.root, 'owned.json')).mode & 0o777, 0o600);

@@ -26,9 +26,10 @@
 - The native app's command-line group entry point established eight of ten loopback sessions with two recorded failures, then reconnected all eight after a freeze and a daemon restart. MobaRust refused the changed target key. See the matrix for verification limits.
 - Automatic reconnect opens the configured startup directory and leaves commands for explicit user action in `9b59a73`. The OpenSSH regression recorded two writes before the fix and one after it. The SSH suite passed with the fixture readiness correction.
 - Disposable OpenSSH fixtures now wait for their own daemon to bind (`test(ssh): verify fixture listener ownership`). A competing listener caused startup to fail as expected, and the focused SSH suite passed.
+- After forced exit tests, a process sample caught AppKit waiting on its crash-recovery alert. The disposable launcher now requests fresh macOS window state (`fix(test): bypass AppKit window restoration in the lab`). An isolated process launched with the option established two real SSH connections. The launcher regression verifies argument forwarding.
 
 ## Blocked
 
 - Code signing awaits the maintainer's credentials. Windows and Linux hand-testing requires those machines.
 - OpenSSH password checks require system account authentication. Use the existing in-process test server for native password and keyboard-interactive checks.
-- After the folder download picker became unavailable, macOS computer control returned `cgWindowNotFound` for the isolated window, including after a clean restart. Resume native checks when the window is observable.
+- macOS computer control reports `cgWindowNotFound` even when the isolated process opens two real SSH connections. The browser access host is also unavailable. Resume mouse and keyboard checks when the window is observable.

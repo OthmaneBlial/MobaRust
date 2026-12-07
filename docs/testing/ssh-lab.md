@@ -658,6 +658,10 @@ from the running-app inventory. Check the actual native PID/environment before
 interacting with it. Opening `app` or its `mobarust` binary directly bypasses
 the environment launcher. A current-source copy checks its `ui-lab.flag` at
 startup and tells you to use the launcher when the environment is wrong.
+The launcher passes `-ApplePersistenceIgnoreState YES` for this launch only.
+This keeps AppKit's crash-recovery dialog from blocking a fresh lab window after
+the forced-quit scenario. Cocoa uses an in-memory argument domain for this
+option. [Apple's user defaults documentation](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/UserDefaults/AboutPreferenceDomains/AboutPreferenceDomains.html)
 Both generated bundles are unsigned and are not
 distributable builds.
 The tool refuses bundle symlinks and existing portable state, preserves the

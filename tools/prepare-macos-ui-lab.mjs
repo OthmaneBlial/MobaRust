@@ -58,7 +58,8 @@ export function prepareMacosUiLab(bundle, outputDirectory) {
     const launcherApp = join(root, `${name} Launcher.app`);
     mkdirSync(join(launcherApp, 'Contents/MacOS'), { recursive: true, mode: 0o700 });
     const launcher = join(launcherApp, 'Contents/MacOS/MobaRustLabLauncher');
-    writeFileSync(launcher, `#!/bin/sh\nexec /usr/bin/env -i ${Object.entries(environment).map(([key, value]) => quote(`${key}=${value}`)).join(' ')} ${quote(binary)} "$@"\n`, { flag: 'wx', mode: 0o700 });
+    // AppKit can reopen a crash-recovery dialog even for a fresh lab copy.
+    writeFileSync(launcher, `#!/bin/sh\nexec /usr/bin/env -i ${Object.entries(environment).map(([key, value]) => quote(`${key}=${value}`)).join(' ')} ${quote(binary)} "$@" -ApplePersistenceIgnoreState YES\n`, { flag: 'wx', mode: 0o700 });
     chmodSync(launcher, 0o700);
     const launcherBundleId = `${plist.CFBundleIdentifier}.launcher`;
     const launcherInfo = join(launcherApp, 'Contents/Info.plist');
