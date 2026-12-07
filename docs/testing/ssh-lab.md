@@ -22,6 +22,50 @@ seven cross-built SSH harnesses in Ubuntu with no network adapter: 128 passed,
 zero failed, five ignored, with a separate real-Xvfb skip. Its prototype VM
 setup does not replace this maintained command or establish desktop acceptance.
 
+## Persistent macOS lab for the desktop app
+
+Run these commands from the repository root.
+
+~~~sh
+./tools/dev-lab.sh start
+./tools/dev-lab.sh status
+./tools/dev-lab.sh stop
+~~~
+
+The lab uses stock macOS tools and a private temporary directory. Four
+unprivileged OpenSSH servers listen on 127.0.0.1 ports 22631–22634. The
+ordinary endpoint allows forwarding to the HTTP fixture on port 22635.
+The jump endpoint allows forwarding to the target, and target bookmarks
+specify that route. The strict endpoint has a shorter login grace period,
+fewer authentication attempts, and a five-second client-alive interval.
+
+Use the isolated app launcher described below. Put the generated
+**mobarust-lab-ed25519** and **mobarust-lab-ecdsa** files in the copied app's
+disposable `home/.ssh` directory with mode 0600, then import the printed
+`sessions.mxtsessions` path. It contains 200 SSH sessions in nested groups.
+Use the printed `known_hosts` file for explicit trust, including the jump
+hop, or verify each endpoint with its own generated `host_key.pub` before
+pinning. To exercise mixed outcomes, open a **Mixed** group and use the
+strict and jump endpoints for the two failure cases. Browse `files` for the
+2,000-entry directory, text encodings, link cases and 500 MB sparse file.
+
+`freeze SERVER` pauses the listener and its existing session processes.
+`resume SERVER` continues them, `kill SERVER` ends them, and `restart SERVER`
+starts the same endpoint with the same host key. `rekey SERVER` changes the
+host key while keeping the original trust file for rejection checks.
+`reset` replaces the fixtures, including all keys. Quit the isolated app
+before stopping or resetting the lab. Its SSH account can access files
+as the current macOS user, so keep every session and file operation in
+the fixture tree.
+
+The lab generates Ed25519, ECDSA, RSA and passphrase-protected Ed25519
+keys. The RSA key is for OpenSSH comparison while MobaRust's RSA support
+is disabled. For password and keyboard-interactive tests, use the
+in-process authentication fixture below and its generated responses.
+
+With the lab stopped, run `node --test tools/dev-lab.test.mjs` to check
+the live fixtures, fault commands, partial-start rollback and port cleanup.
+
 ## OpenSSH fixture requirements (Unix)
 
 - macOS or Linux, Rust, `ssh-keygen`, `ssh-agent`, `ssh-add`, and an installed OpenSSH `sshd` at

@@ -43,6 +43,24 @@ Run all real-localhost suites with cleanup check: `./tools/local-protocol-lab.sh
 | Native macOS app (release build) | Native: DMG `hdiutil verify` VALID, arm64 ad hoc bundle; window in 370 ms warm / 1.49 s first launch; idle CPU 0.1–0.2 %; 105 MB RSS main plus WebKit helpers; SIGTERM exit about 100 ms with no helpers left (`benchmarks/2026-11-19-native-macos.md`) | Screenshots and clicks in the native window are blocked: no Screen Recording or input-automation access in this session |
 | Linux / Windows | Not run this round. The Quality workflow is disabled on GitHub by the maintainer, and the Release workflow runs only on tags or a manual dispatch, so no remote CI was started | Existing docs record earlier cross-checks |
 
+## Persistent macOS lab (2026-12-07)
+
+Real local, Apple Silicon macOS with OpenSSH 10.3p1. The
+`node --test tools/dev-lab.test.mjs` smoke test started four distinct
+OpenSSH listeners and an HTTP listener on loopback. It connected directly
+and through the jump host, checked the disposable shell working directory,
+the 200 bookmark records and the large-file fixtures, and moved HTTP traffic
+through an SSH forward. A live session stopped echoing during freeze and
+resumed on command. Kill closed it, restart restored it, and replacing the
+host key caused strict verification to refuse it. A forced port collision
+rolled back the partial start without stopping the port owner. Stop removed
+the fixture directory and released the recorded listener PIDs and ports.
+
+The CLI also authenticated with the generated Ed25519, ECDSA and RSA keys.
+This only verifies RSA in the OpenSSH client. The shipped MobaRust SSH
+transport currently disables RSA. Native import and A–I acceptance are tracked
+separately in the replacement work log.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.
