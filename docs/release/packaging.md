@@ -87,11 +87,11 @@ mounted package metadata and executable architecture checks remain separate.
 
 `cargo xtask package-check` builds an unsigned current-platform debug app
 bundle and verifies that the Tauri resource step completes. The bundle
-configuration includes the versioned MobaRust mark from
-`apps/desktop/src-tauri/icons/icon.png`, so the application icon is generated
-into the platform bundle rather than remaining a source-only asset. On macOS
-it also checks the app executable and the shippable VNC helper resource is a
-regular file inside the bundle, while asserting that the unshippable RDP
+configuration uses the versioned MobaRust mark from
+`apps/desktop/src-tauri/icons/icon.png`. On macOS the bundler uses the
+checked-in `icon.icns` generated from that PNG with `pnpm tauri icon`, so
+local bundles also build from a clean checkout. The macOS check verifies the
+app executable and the VNC helper are regular files in the bundle and the RDP
 candidate is absent. It writes a `MobaRust.sha256` manifest beside the generated
 bundle and verifies it immediately; the manifest uses the portable two-space
 SHA-256 format accepted by both `sha256sum` and macOS `shasum`, and covers every

@@ -21,6 +21,7 @@ apps/desktop/src-tauri/icons/*.ico
 apps/desktop/src-tauri/icons/*.png
 !apps/desktop/src-tauri/icons/icon.png
 !apps/desktop/src-tauri/icons/icon.ico
+!apps/desktop/src-tauri/icons/icon.icns
 
 # Local state and secrets
 .env
