@@ -16,6 +16,7 @@ use mobarust_core::{
     MAX_SSH_JUMP_HOSTS, MacroRecord, Protocol, SessionId, SessionRecord, SnippetRecord,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -54,6 +55,14 @@ pub enum StoreError {
     SessionCatalogUnavailable,
     #[error("the saved session file has changed. Retry loading saved sessions before restoring")]
     SessionRecoveryConflict,
+    #[error(
+        "another copy of MobaRust is writing saved sessions. Try again once that write finishes"
+    )]
+    SessionCatalogBusy,
+    #[error(
+        "the session file changed since it was opened. Reopen MobaRust before editing saved sessions"
+    )]
+    SessionCatalogChanged,
     #[error("the export has duplicate session IDs")]
     SessionRecoveryDuplicateId,
     #[error("the session catalog exceeds the 64 MiB limit")]
@@ -259,6 +268,7 @@ pub struct SessionStore {
     path: PathBuf,
     sessions: Vec<SessionRecord>,
     unavailable: Option<StoreError>,
+    revision: Option<[u8; 32]>,
 }
 
 /// Versioned, non-secret application preferences stored separately from the
@@ -768,20 +778,18 @@ impl SettingsStore {
 impl SessionStore {
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, StoreError> {
         let path = path.into();
-        let exists = local_store_path_exists(&path).map_err(|source| StoreError::Read {
-            path: path.clone(),
-            source,
-        })?;
-        let sessions = if exists {
-            read_session_catalog(&read_session_catalog_bytes(&path)?, &path)?
-        } else {
-            Vec::new()
-        };
+        let bytes = read_session_catalog_if_present(&path)?;
+        let sessions = bytes
+            .as_deref()
+            .map(|bytes| read_session_catalog(bytes, &path))
+            .transpose()?
+            .unwrap_or_default();
 
         Ok(Self {
             path,
             sessions,
             unavailable: None,
+            revision: bytes.as_deref().map(session_catalog_revision),
         })
     }
 
@@ -794,6 +802,7 @@ impl SessionStore {
                 path,
                 sessions: Vec::new(),
                 unavailable: Some(error),
+                revision: None,
             },
         }
     }
@@ -806,12 +815,17 @@ impl SessionStore {
         if self.unavailable.is_none() {
             return;
         }
-        match read_session_catalog_bytes(&self.path)
-            .and_then(|bytes| read_session_catalog(&bytes, &self.path))
-        {
-            Ok(sessions) => {
+        let load = |bytes: Vec<u8>| {
+            Ok((
+                read_session_catalog(&bytes, &self.path)?,
+                session_catalog_revision(&bytes),
+            ))
+        };
+        match read_session_catalog_bytes(&self.path).and_then(load) {
+            Ok((sessions, revision)) => {
                 self.sessions = sessions;
                 self.unavailable = None;
+                self.revision = Some(revision);
             }
             Err(error) => self.unavailable = Some(error),
         }
@@ -992,12 +1006,16 @@ impl SessionStore {
         .and_then(|parent| parent.sync_all())
         .map_err(backup_error)?;
 
-        let replacement = Self {
+        let mut replacement = Self {
             path: self.path.clone(),
             sessions,
             unavailable: None,
+            revision: Some(session_catalog_revision(&original)),
         };
-        replacement.persist_if_unchanged(Some(&original))?;
+        replacement.persist().map_err(|error| match error {
+            StoreError::SessionCatalogChanged => StoreError::SessionRecoveryConflict,
+            error => error,
+        })?;
         *self = replacement;
         Ok(backup_path)
     }
@@ -1220,11 +1238,7 @@ impl SessionStore {
         })
     }
 
-    fn persist(&self) -> Result<(), StoreError> {
-        self.persist_if_unchanged(None)
-    }
-
-    fn persist_if_unchanged(&self, original: Option<&[u8]>) -> Result<(), StoreError> {
+    fn persist(&mut self) -> Result<(), StoreError> {
         let json = self.export_json()?;
         let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent).map_err(|source| StoreError::Write {
@@ -1253,19 +1267,74 @@ impl SessionStore {
             temporary.write_all(json.as_bytes()).map_err(write_error)?;
             temporary.sync_all().map_err(write_error)?;
             drop(temporary);
-            if let Some(original) = original
-                && read_session_catalog_bytes(&self.path)? != original
-            {
-                return Err(StoreError::SessionRecoveryConflict);
+            let _lock = lock_session_catalog(&parent.join(format!(".{file_name}.lock")))?;
+            let revision = read_session_catalog_if_present(&self.path)?;
+            if revision.as_deref().map(session_catalog_revision) != self.revision {
+                return Err(StoreError::SessionCatalogChanged);
             }
             replace_file(&temporary_path, &self.path).map_err(write_error)
         })();
 
-        if write_result.is_err() {
-            let _ = fs::remove_file(&temporary_path);
+        match write_result {
+            Ok(()) => {
+                self.revision = Some(session_catalog_revision(json.as_bytes()));
+                Ok(())
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&temporary_path);
+                Err(error)
+            }
         }
-        write_result
     }
+}
+
+fn session_catalog_revision(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
+
+fn lock_session_catalog(path: &Path) -> Result<fs::File, StoreError> {
+    let write_error = |source| StoreError::Write {
+        path: path.to_owned(),
+        source,
+    };
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).map_err(write_error)?;
+    if !file.metadata().map_err(write_error)?.file_type().is_file() {
+        return Err(write_error(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "session lock is not a regular file",
+        )));
+    }
+    file.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => StoreError::SessionCatalogBusy,
+        fs::TryLockError::Error(source) => write_error(source),
+    })?;
+    Ok(file)
+}
+
+fn read_session_catalog_if_present(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
+    let exists = local_store_path_exists(path).map_err(|source| StoreError::Read {
+        path: path.to_owned(),
+        source,
+    })?;
+    if exists {
+        return read_session_catalog_bytes(path).map(Some);
+    }
+    Ok(None)
 }
 
 fn read_session_catalog_bytes(path: &Path) -> Result<Vec<u8>, StoreError> {
@@ -2122,7 +2191,13 @@ mod tests {
             Err(StoreError::SessionRecoveryDuplicateId)
         ));
         assert_eq!(fs::read(&path).unwrap(), damaged);
-        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 2);
+        assert!(!fs::read_dir(directory.path()).unwrap().any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("sessions.recovery-")
+        }));
 
         let archived = store.restore_session_export(&export).unwrap();
         assert_ne!(archived, path);
@@ -2176,6 +2251,54 @@ mod tests {
         store.retry_load();
         assert!(store.load_error().is_none());
         assert_eq!(store.list(), &[session]);
+    }
+
+    #[test]
+    fn stale_session_catalog_refuses_to_overwrite_a_committed_profile() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let mut first = SessionStore::open(&path).unwrap();
+        let mut stale = SessionStore::open(&path).unwrap();
+        let profile_a = SessionRecord::local_terminal("First profile");
+        let profile_b = SessionRecord::local_terminal("Second profile");
+        first.save(profile_a.clone()).unwrap();
+
+        assert!(matches!(
+            stale.save(profile_b.clone()),
+            Err(StoreError::SessionCatalogChanged)
+        ));
+        assert!(stale.list().is_empty());
+        assert_eq!(
+            SessionStore::open(&path).unwrap().list(),
+            std::slice::from_ref(&profile_a)
+        );
+
+        let mut reopened = SessionStore::open(&path).unwrap();
+        reopened.save(profile_b.clone()).unwrap();
+        assert_eq!(
+            SessionStore::open(&path).unwrap().list(),
+            &[profile_a, profile_b]
+        );
+    }
+
+    #[test]
+    fn active_session_catalog_writer_blocks_a_second_writer_and_releases_the_lock() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let mut store = SessionStore::open(&path).unwrap();
+        let lock = lock_session_catalog(&directory.path().join(".sessions.json.lock")).unwrap();
+        let profile = SessionRecord::local_terminal("Local profile");
+        assert!(matches!(
+            store.save(profile.clone()),
+            Err(StoreError::SessionCatalogBusy)
+        ));
+        assert!(store.list().is_empty());
+        assert!(!path.exists());
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+        drop(lock);
+
+        store.save(profile.clone()).unwrap();
+        assert_eq!(SessionStore::open(&path).unwrap().list(), &[profile]);
     }
 
     #[test]

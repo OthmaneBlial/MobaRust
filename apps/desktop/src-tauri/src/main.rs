@@ -2215,9 +2215,13 @@ fn main() {
             let audit =
                 AuditStore::open(data_dir.join("audit.json")).map_err(|error| error.to_string())?;
             if store.load_error().is_none() && store.list().is_empty() {
-                store
-                    .save(SessionRecord::local_terminal("Local workstation"))
-                    .map_err(|error| error.to_string())?;
+                match store.save(SessionRecord::local_terminal("Local workstation")) {
+                    Ok(_) => {}
+                    Err(StoreError::SessionCatalogChanged | StoreError::SessionCatalogBusy) => {
+                        store = SessionStore::open_for_desktop(store.path());
+                    }
+                    Err(error) => return Err(error.to_string().into()),
+                }
             }
             app.manage(Mutex::new(store));
             app.manage(Mutex::new(settings));

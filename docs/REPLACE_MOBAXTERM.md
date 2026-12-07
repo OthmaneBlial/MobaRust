@@ -4,12 +4,12 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Recheck OpenSSH startup and frequent rekeying. [The diagnostic runs](testing/routed-ipv6-streams.md#openssh-packet-size-check-on-2026-12-07) measured excess key exchanges with narrow rekey limits. A competing listener reproduced the weakness of the TCP-only readiness probe. The separate intermittent shell closure after restart still needs a cause.
-- Fix stale writes to a shared session catalog. Two isolated native instances lost one recency update. Two separate store handles then reproduced the same overwrite with whole profiles, with both imports reporting success.
+- Improve SSH and transfer failure messages, then dock SFTP beside the terminal. The native command-line opener authenticated without requesting a directory listing in the current standalone Files design.
 
 ## Queue
 
 1. Finish baseline checks and the first native session, terminal, group, file, editor, tunnel, authentication and quit checks.
-2. Fix data loss, crashes and resource leaks first. Protect concurrent catalog writes, improve error messages and finish the transfer and connection recovery cases.
+2. Fix data loss, crashes and resource leaks first. Improve error messages and finish the transfer and connection recovery cases.
 3. Dock SFTP beside the terminal. Extend bookmark import and verify PuTTY keys. Unencrypted ECDSA v2 and v3 authenticated in the native loopback test. Both Ed25519 variants failed with valid 33-byte positive MPINT padding, which the bundled parser counts against the 32-byte seed width. Encrypted keys remain open. Finish multi-execution, bulk session editing, search, quick connect, terminal comfort and X11 guidance.
 4. Verify dark and light layouts, keyboard use and responsiveness at 200 sessions. Review Windows and Linux code and update the install and migration guidance.
 5. Run native A–I twice at the same commit, including the timed import, hours-long group and endurance checks. Run both baseline commands three times in a row and audit the README and migration guide.
@@ -29,7 +29,8 @@
 - Disposable OpenSSH fixtures now wait for their own daemon to bind in `478bb6a`. A competing listener caused startup to fail as expected, and the focused SSH suite passed.
 - After forced exit tests, a process sample caught AppKit waiting on its crash-recovery alert. The disposable launcher now requests fresh macOS window state in `3cd007c`. An isolated process launched with the option established two real SSH connections. The launcher regression verifies argument forwarding.
 - The packaged Mac app opened a local shell with both a truncated catalog and a newer catalog, and both files stayed byte-for-byte unchanged in `94e232d`. Store tests recovered a validated export, checked the private backup and refused overwriting a file repaired outside the app. Full checks and the protocol lab passed.
-- The Mac app now defaults to 15-second SSH keepalives (`fix(ssh): detect half-open sessions by default`). It retired the old socket after 59.61 seconds and authenticated again after the daemon resumed. A profile configured with zero kept its original socket.
+- The Mac app now defaults to 15-second SSH keepalives in `07e23bd`. It retired the old socket after 59.61 seconds and authenticated again after the daemon resumed. A profile configured with zero kept its original socket. The full check and protocol lab passed.
+- Two isolated native instances reproduced a lost recency update. Two store handles then reproduced lost session data with two reported import successes. A per-file lock and revision check now refuse the stale writer (`fix(store): refuse stale writes to the shared catalog`). The original bytes survived, and both imports were present after reopening and applying the second change.
 
 ## Blocked
 

@@ -91,6 +91,13 @@ validated export, the original's exact bytes in a private backup, and refusal
 to replace a newer or externally repaired file. The sidebar recovery controls
 still need a native click-through.
 
+Concurrent store evidence for H: two isolated app processes authenticated to
+separate loopback hosts using the same catalog, and one recency update was
+missing at the end. A two-handle store reproduction lost a complete profile
+after both imports reported success. After the fix the stale import failed,
+the original bytes stayed intact, and reopening before importing left both
+profiles present. The store unit suite also checked lock contention and release.
+
 Additional native process evidence for C: the command-line group opener
 authenticated to two OpenSSH daemons before both were frozen. With the old
 policy the unset profile's socket was still open at 68 seconds. With the
