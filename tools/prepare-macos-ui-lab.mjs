@@ -23,7 +23,7 @@ export function prepareMacosUiLab(bundle, outputDirectory) {
   if (!lstatSync(executable).isFile() || !(lstatSync(executable).mode & 0o111)) {
     throw Error('The source mobarust executable must be a regular executable file.');
   }
-  for (const name of ['portable.flag', 'portable-data']) {
+  for (const name of ['portable.flag', 'portable-data', 'ui-lab.flag']) {
     if (existsSync(join(dirname(executable), name))) {
       throw Error('Use a clean built bundle without portable state.');
     }
@@ -65,6 +65,7 @@ export function prepareMacosUiLab(bundle, outputDirectory) {
     writeFileSync(launcherInfo, JSON.stringify({ CFBundleIdentifier: launcherBundleId, CFBundleExecutable: 'MobaRustLabLauncher', CFBundleName: `${name} Launcher`, CFBundleDisplayName: `${name} Launcher`, CFBundlePackageType: 'APPL', CFBundleInfoDictionaryVersion: '6.0', CFBundleVersion: plist.CFBundleVersion ?? '1' }));
     plutil(['-convert', 'xml1', launcherInfo]);
     writeFileSync(join(dirname(binary), 'portable.flag'), '', { flag: 'wx', mode: 0o600 });
+    writeFileSync(join(dirname(binary), 'ui-lab.flag'), '', { flag: 'wx', mode: 0o600 });
     const data = join(dirname(binary), 'portable-data');
     mkdirSync(data, { mode: 0o700 });
     writeFileSync(join(data, 'sessions.json'), JSON.stringify({ schema_version: 1, sessions: [] }), { flag: 'wx', mode: 0o600 });

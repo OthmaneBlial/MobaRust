@@ -26,6 +26,9 @@ configuration.
   an isolated temporary file.
 - Native GUI checks use a copied portable bundle, generated profiles and a
   disposable HOME/ZDOTDIR/XDG environment with SSH-agent variables removed.
+  The preparation tool marks current-source Mac copies with `ui-lab.flag`.
+  The marked runtime refuses a mismatched home/configuration environment or
+  an inherited agent before the desktop initializes.
   On macOS, verify the actual app PID's HOME/ZDOTDIR before connecting and after
   selecting the app for automation: a Launch Services relaunch can discard the
   original process environment. Stop a copy that fails this check. Keep the app

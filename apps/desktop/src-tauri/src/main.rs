@@ -1936,6 +1936,36 @@ fn portable_data_dir_for(executable: &Path) -> Option<PathBuf> {
         .then(|| parent.join("portable-data"))
 }
 
+#[cfg(target_os = "macos")]
+fn check_ui_lab_environment(executable: &Path) -> std::io::Result<()> {
+    let refused = || std::io::Error::other("Start the isolated UI lab through its Launcher app.");
+    match executable.with_file_name("ui-lab.flag").symlink_metadata() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Ok(metadata) if metadata.is_file() => {}
+        _ => return Err(refused()),
+    }
+
+    // The launcher and the copied .app share a private parent directory.
+    let home = executable
+        .ancestors()
+        .nth(4)
+        .ok_or_else(refused)?
+        .join("home");
+    let matches = |name, path: &Path| std::env::var_os(name).as_deref() == Some(path.as_os_str());
+    if !matches("HOME", &home)
+        || !matches("ZDOTDIR", &home)
+        || !matches("XDG_CONFIG_HOME", &home.join("config"))
+        || !matches("XDG_DATA_HOME", &home.join("data"))
+        || !matches("XDG_CACHE_HOME", &home.join("cache"))
+        || ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS"]
+            .into_iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        return Err(refused());
+    }
+    Ok(())
+}
+
 fn cli_message(argument: Option<&str>) -> Option<String> {
     match argument {
         Some("--version") => Some(format!("MobaRust {}", env!("CARGO_PKG_VERSION"))),
@@ -1960,6 +1990,11 @@ fn main() {
     if let Some(message) = cli_message(std::env::args().nth(1).as_deref()) {
         println!("{message}");
         return;
+    }
+    #[cfg(target_os = "macos")]
+    if let Err(error) = std::env::current_exe().and_then(|path| check_ui_lab_environment(&path)) {
+        eprintln!("{error}");
+        std::process::exit(1);
     }
     logging::init();
     tracing::info!(
@@ -2301,6 +2336,21 @@ mod tests {
         );
 
         fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn prepared_ui_lab_refuses_a_direct_launch_with_an_ambient_home() {
+        let lab = tempfile::tempdir().expect("create isolated lab");
+        let executable = lab
+            .path()
+            .join("MobaRust UI Lab.app/Contents/MacOS/mobarust");
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        assert!(super::check_ui_lab_environment(&executable).is_ok());
+
+        fs::write(executable.with_file_name("ui-lab.flag"), b"").unwrap();
+        let error = super::check_ui_lab_environment(&executable).unwrap_err();
+        assert!(error.to_string().contains("through its Launcher app"));
     }
 
     #[test]

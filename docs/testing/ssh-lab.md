@@ -648,7 +648,9 @@ first, then select the running native app by its printed **`bundleId`**. The
 launcher replaces itself with the native runtime; its own bundle ID can disappear
 from the running-app inventory. Check the actual native PID/environment before
 interacting with it. Opening `app` or its `mobarust` binary directly bypasses
-the environment launcher. Both generated bundles are unsigned and are not
+the environment launcher. A current-source copy checks its `ui-lab.flag` at
+startup and tells you to use the launcher when the environment is wrong.
+Both generated bundles are unsigned and are not
 distributable builds.
 The tool refuses bundle symlinks and existing portable state, preserves the
 source bundle, and starts neither an app nor a listener. An optional argument

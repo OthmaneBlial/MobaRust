@@ -35,6 +35,8 @@ test('lab launcher isolates actual child environment, quotes paths and preserves
     assert.equal(readFileSync(binary, 'utf8'), probe);
     assert.equal(readFileSync(info, 'utf8'), original);
     assert.equal(existsSync(join(macos, 'portable.flag')), false);
+    assert.equal(existsSync(join(macos, 'ui-lab.flag')), false);
+    assert.equal(lstatSync(join(lab.app, 'Contents/MacOS/ui-lab.flag')).mode & 0o777, 0o600);
     const plist = spawnSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(lab.app, 'Contents/Info.plist')], { encoding: 'utf8' });
     assert.equal(plist.status, 0);
     const prepared = JSON.parse(plist.stdout);

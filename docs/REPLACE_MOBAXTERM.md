@@ -2,7 +2,7 @@
 
 ## Now
 
-- Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, and C opened ten SSH sessions. Direct first-use trust and filtered opens exposed defects.
+- Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, and C opened ten SSH sessions. Direct first-use trust and filtered opens exposed defects. A direct automation relaunch skipped the isolated environment and was stopped. Use the guarded build for the rest of the pass.
 - Investigate an intermittent OpenSSH restart-test failure at the recovered shell open. The first protocol run dropped the error detail. Direct re-execution of the whole OpenSSH test binary passed on the same transport source. The protocol runner now preserves the panic reason and surrounding lines.
 
 ## Queue
@@ -18,7 +18,8 @@
 - Verified the v0.2.0 preview assets and disabled GitHub workflows at baseline source `60c6e0d`.
 - Added the persistent OpenSSH lab, 200 bookmarks, file fixtures and a lifecycle smoke test in `3fe182f`. The smoke test and `cargo xtask test-ssh` passed. See [the lab guide](testing/ssh-lab.md#persistent-macos-lab-for-the-desktop-app).
 - Fixed clean-checkout macOS bundling by including the generated ICNS for the existing icon in `8fe295b`. `cargo xtask package-check`, workspace checking, and frontend unit tests, type checking, lint and build passed.
-- The initial `cargo xtask check` passed. The first protocol run failed in the OpenSSH restart case. A second full run passed SSH, Telnet, serial, network and desktop manager tests with no fixture process left. A synthetic failure verified that the runner now retains the panic reason (`test(lab): retain protocol test failure details`).
+- The initial `cargo xtask check` passed. The first protocol run failed in the OpenSSH restart case. A second full run passed SSH, Telnet, serial, network and desktop manager tests with no fixture process left. A synthetic failure verified that the runner now retains the panic reason in `727bfdb`.
+- The current-source Mac UI lab refuses direct activation with the wrong environment (`fix(test): prevent unsafe macOS lab relaunches`). Verified both refusal paths on the built app, followed by isolated native startup, 118 desktop tests, Clippy and the package check.
 
 ## Blocked
 

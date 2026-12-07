@@ -67,11 +67,17 @@ Native, fresh isolated debug app built from the current source with the checked-
 ICNS. `cargo xtask package-check` verified the bundle, VNC helper, checksum and
 CLI startup. The generated icon matched the bundle resource byte for byte.
 The live app PID had a disposable HOME and an empty SSH-agent socket.
+The rebuilt guarded copy refused a direct launch with a mismatched HOME and
+a separate launch with a nonempty agent socket. Neither attempt wrote any
+portable state. The same copied executable opened a native window through
+its launcher with the expected disposable environment.
 
 | Scenario | Observed | Gaps |
 |---|---|---|
 | A. First ten minutes | Native picker imported 200 bookmarks. The saved file held 20 leaf folders. A single imported profile reported the observed host key but gave no trust action. Group review verified and pinned the generated key, then a live SSH shell printed a native test marker within 109 seconds of launch. | The operator used a group workaround and knew how to verify the lab key. This does not establish a beginner's direct first connection. |
+| B. The terminal | Vim opened the known UTF-8 fixture in a real SSH PTY and rendered accented text. Adding a local split kept Vim visible. The split stayed at 50% after attempted mouse drags. | Native split dragging and the rest of the terminal suite need a recheck. |
 | C. A working day | Opened ten real SSH connections. The group banner reported 10/10 and a selected shell accepted input. A filtered button labelled “Open all 1” attempted the full group of ten. | Mixed outcomes, idle time, freeze, restart and network recovery remain open. |
+| E. Remote editing | Opened the known CRLF file in the native SFTP editor. After the original app exited, automation reopened the runtime directly. The new PID failed the lab environment check and was stopped. | No save was verified in this run. Recheck encoding, line endings, conflicts and disconnects in the guarded copy. |
 
 ## Native macOS click-through (2026-11-19)
 
