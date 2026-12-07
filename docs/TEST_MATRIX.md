@@ -115,6 +115,11 @@ port, and the SFTP protocol fixture exercised permission refusals. An injected
 local disk-full error reported the next step without exposing the private path.
 The message display still needs a native click-through.
 
+Additional fixture evidence for A: an invalid second SSH gateway, an SSH proxy
+and an SFTP proxy each produced a skip reason in the import preview. The valid
+direct bookmark remained importable. The existing SSH integration test opened
+a valid imported gateway chain against local OpenSSH.
+
 Additional evidence for D: the packaged app opened SFTP and listed the initial
 directory over the same authenticated loopback SSH transport as the shell.
 Chromium with a test backend verified the layout in both themes at 1100×680

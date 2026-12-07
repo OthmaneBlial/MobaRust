@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Verify bookmark field layouts. Incomplete SSH gateways need a clear skip reason that preserves the user's intended route.
+- Verify bookmark field layouts for the other protocols. Keep route and authentication requirements visible in the import preview.
 
 ## Queue
 
@@ -34,8 +34,8 @@
 - SSH distinguishes resolution errors before the socket opens and explains common connection, key and transfer failures in `277c262`. The SSH suite verified the error type for a malformed IPv6 address and checked that a local disk-full error excludes raw path details. The full check and protocol lab passed.
 - The loopback rekey suite now verifies repeated key exchanges during the full payload on all three hops in `8fc2ae2`. With the 1 MiB fixture threshold the focused run counted 22 exchanges per server. The 60-second deadline stayed in place.
 - The packaged Mac app listed SFTP entries after opening a shell on the same connection in `8b8165f`. Chromium checked both themes and viewport sizes, keyboard resizing, remembered visibility and drop routing. The full check and protocol lab passed.
-
-- The isolated Mac app at `d09dbb4` sustained ten live SSH sessions for 62 minutes of generated output and 20 minutes of idle, then stopped with its children and the lab. [Recorded measurements](TEST_MATRIX.md).
+- Recorded ten live SSH sessions in `998ba35`. The app at `d09dbb4` sustained 62 minutes of generated output and 20 minutes of idle, then stopped with its children and the lab. [Recorded measurements](TEST_MATRIX.md).
+- The import preview now skips malformed SSH gateway chains and SSH or SFTP proxies it cannot use (`fix(store): preserve connection routes during MobaXterm import`). The isolated parser reproduction previously returned direct profiles for all three cases.
 
 ## Blocked
 

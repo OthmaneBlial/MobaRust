@@ -1,11 +1,6 @@
-//! MobaXterm session migration (partial support).
-//!
-//! Parses the `[Bookmarks]` / `[Bookmarks_N]` sections used by exported
-//! `.mxtsessions` files and by `MobaXterm.ini`. Only SSH bookmarks (type code
-//! `109`) are imported, and only the host, port and username fields, which are
-//! consistently documented by public converters. Every other field is reported
-//! as not imported instead of being guessed. Password and credential sections
-//! are never read.
+//! Parses SSH and SFTP bookmarks in MobaXterm exports and `MobaXterm.ini`.
+//! Bookmark fields follow the community description of the 26.3 file format.
+//! Credential sections are ignored.
 
 use std::collections::BTreeSet;
 
@@ -153,9 +148,9 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
         let fields: Vec<&str> = segments[2].split('%').map(str::trim).collect();
         let field = |index: usize| fields.get(index).copied().unwrap_or_default();
         // Field indexes for the private key, gateway hosts/ports/users/keys and login command.
-        let (key_index, gateway, command_index) = match field(0) {
-            MOBAXTERM_SSH_TYPE => (14, Some([8, 9, 10, 15]), Some(7)),
-            MOBAXTERM_SFTP_TYPE => (9, None, None),
+        let (key_index, gateway, command_index, proxy_index) = match field(0) {
+            MOBAXTERM_SSH_TYPE => (14, Some([8, 9, 10, 15]), Some(7), 19),
+            MOBAXTERM_SFTP_TYPE => (9, None, None, 10),
             kind => {
                 let label = session_type_label(kind);
                 other_types.insert(label.clone());
@@ -165,6 +160,12 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
                 continue;
             }
         };
+        if !matches!(field(proxy_index), "" | "0") {
+            preview.skipped.push(format!(
+                "{key}: requires a proxy. Create the connection with a supported route before connecting."
+            ));
+            continue;
+        }
         let host = field(1);
         if host.is_empty() || host.chars().any(char::is_control) {
             preview.skipped.push(format!("{key}: missing remote host"));
@@ -205,6 +206,9 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
                 continue;
             }
             for (index, gateway_host) in hosts.iter().enumerate() {
+                if gateway_host.is_empty() || gateway_host.chars().any(char::is_control) {
+                    break;
+                }
                 let Some(gateway_port) = parse_port(ports.get(index).map_or("", String::as_str))
                 else {
                     break;
@@ -214,9 +218,6 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
                     .and_then(|user| clean_user(user))
                     .or_else(|| username.clone());
                 let Some(gateway_user) = gateway_user else {
-                    notes.push(format!(
-                        "Gateway {gateway_host} has no username; add it before connecting."
-                    ));
                     break;
                 };
                 let (gateway_auth, gateway_note) =
@@ -233,8 +234,10 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
                 });
             }
             if jump_host_profiles.len() != hosts.len() {
-                notes.push("Some SSH gateways could not be imported; check the jump hosts.".into());
-                jump_host_profiles.clear();
+                preview.skipped.push(format!(
+                    "{key}: incomplete SSH gateway settings. Check the gateway host, port and username."
+                ));
+                continue;
             }
         }
         let startup_command = command_index
@@ -499,6 +502,44 @@ mod tests {
         let existing: Vec<_> = first.candidates.iter().map(|c| c.session.clone()).collect();
         let second = parse_mobaxterm_sessions(FIXTURE, &existing);
         assert!(second.candidates.iter().all(|c| c.duplicate_of.is_some()));
+    }
+
+    #[test]
+    fn skips_bookmarks_that_would_lose_a_required_route() {
+        let mut ssh_fields = [""; 27];
+        ssh_fields[0] = MOBAXTERM_SSH_TYPE;
+        ssh_fields[1] = "127.0.0.1";
+        ssh_fields[2] = "22633";
+        ssh_fields[3] = "fixture-user";
+        ssh_fields[8] = "gateway.one__PIPE__gateway.two";
+        ssh_fields[9] = "22__PIPE__invalid";
+        ssh_fields[10] = "one__PIPE__two";
+        let incomplete = ssh_fields.join("%");
+        ssh_fields[8] = "";
+        ssh_fields[9] = "";
+        ssh_fields[10] = "";
+        let direct = ssh_fields.join("%");
+        ssh_fields[19] = "3";
+        let ssh_proxy = ssh_fields.join("%");
+        let sftp_proxy =
+            "7%127.0.0.1%22633%fixture-user%%%%%%%5%proxy.example%1080%user%IGNORED-VALUE";
+        let preview = parse_mobaxterm_sessions(
+            &format!(
+                "[Bookmarks]\nBroken=#109#{incomplete}\nSSH proxy=#109#{ssh_proxy}\nSFTP proxy=#121#{sftp_proxy}\nDirect=#109#{direct}\n"
+            ),
+            &[],
+        );
+        assert_eq!(preview.candidates.len(), 1);
+        assert_eq!(preview.candidates[0].session.name, "Direct");
+        assert_eq!(preview.skipped.len(), 3);
+        assert!(preview.skipped[0].contains("incomplete SSH gateway settings"));
+        assert!(preview.skipped[1].contains("requires a proxy"));
+        assert!(preview.skipped[2].contains("requires a proxy"));
+        assert!(
+            !serde_json::to_string(&preview)
+                .unwrap()
+                .contains("IGNORED-VALUE")
+        );
     }
 
     #[test]
