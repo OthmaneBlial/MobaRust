@@ -109,6 +109,28 @@ RDP/VNC fixtures (all 17 VNC process cases), synthetic package-layout contracts
 and fuzz compilation. The local pre-push audit also passed. These checks do
 not establish native GUI or installer acceptance for the new runtime changes.
 
+### OpenSSH packet size check on 2026-12-07
+
+The three-hop case timed out again at the existing 60-second deadline after
+downloading 5 MiB. The ordinary chain transferred the full payload. The
+slow case made progress and continued to exchange keys. Optimizing the
+vendored client in a diagnostic build did not resolve the timeout.
+
+OpenSSH 10.3p1 uses an outbound packet-length estimate in bytes against its
+cipher-block budget. With the fixture's 256 KiB limit and 32 KiB channel
+payloads, the server can start a key exchange before sending nearly every full
+channel packet. [OpenSSH block limit](https://github.com/openssh/openssh-portable/blob/V_10_3_P1/packet.c#L1023-L1047) · [Rounding macro](https://github.com/openssh/openssh-portable/blob/V_10_3_P1/misc.h#L241)
+
+The diagnostic client advertised 16 KiB channel payloads. Comparable
+instrumented runs on this Mac observed 525, 525 and 406 key exchanges across
+the three connections at 32 KiB, and 128 each at 16 KiB. The complete fixture
+time went from 30.29 s to 8.96 s. Both runs used the same OpenSSH configuration,
+payloads, deadline and cryptographic preferences. Without tracing, two 16 KiB
+runs took 51.08 s and 56.83 s and the third missed the deadline. Combining
+16 KiB with `TCP_NODELAY` on the first socket yielded one 46.05 s run. The
+diagnostic changes were removed. The gate still uses the original workload
+and deadline, and this result gives no WAN throughput measurement.
+
 ## Limits
 
 This is protocol and real-PTY evidence on macOS ARM64, not a native WebView
