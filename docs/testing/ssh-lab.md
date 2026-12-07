@@ -95,6 +95,14 @@ Unix-specific APIs; their execution has been verified on macOS ARM64 and in
 the [offline Linux ARM64 backend guest](linux-ssh-vm.md).
 The opt-in native labs and their metadata/profile/cleanup regressions are Unix-only.
 
+## Fixture listener ownership
+
+The test waits for each OpenSSH daemon to record its own PID after binding.
+Parallel fixture workers serialize port selection and startup. A regression
+starts a competing loopback listener on the selected port and verifies that a
+failed daemon cannot report readiness through that listener. The readiness
+deadline remains 2.5 seconds and the process is reaped on startup failure.
+
 ## Portable authentication-wire fixture
 
 ```bash

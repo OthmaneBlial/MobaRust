@@ -4,6 +4,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use mobarust_ssh::{
@@ -101,7 +102,6 @@ fn fixture_shell_uses_only_the_disposable_home() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options())
             .await
             .expect("connect fixture");
@@ -159,7 +159,6 @@ fn shells_sharing_one_transport_survive_each_other() {
     let runtime = tokio::runtime::Runtime::new().expect("create shared-shell runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let (first_reader, first_writer) = connection.open_shell(80, 24).await.unwrap().split();
         let output =
@@ -182,7 +181,6 @@ fn remote_editor_encoding_changes_preserve_byte_conflicts_and_permissions() {
     let runtime = tokio::runtime::Runtime::new().expect("create editor test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let path = fixture.directory.path().join("encoding.txt");
@@ -308,7 +306,6 @@ fn remote_editor_temporary_collisions_preserve_unowned_files() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let original = fixture.directory.path().join("original.txt");
@@ -396,7 +393,6 @@ fn ipv6_loopback_verifies_known_hosts_and_runs_a_shell() {
     let runtime = tokio::runtime::Runtime::new().expect("create IPv6 test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start_internal(false, true).expect("start IPv6 SSH fixture");
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.ipv6_options())
             .await
             .expect("connect over IPv6");
@@ -466,7 +462,6 @@ fn interrupted_transport_recovers_after_the_fixture_server_restarts() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH restart runtime");
     runtime.block_on(async {
         let mut fixture = LocalSshd::start().expect("start restart fixture");
-        wait_for_port(fixture.port).await;
         let original_trust = fs::read(&fixture.known_hosts).expect("read original trust");
 
         let (connection, cut_tx, bridge, _) = connect_through_interruptible_bridge(&fixture).await;
@@ -506,7 +501,6 @@ fn interrupted_transport_recovers_after_the_fixture_server_restarts() {
         ));
         fixture.child = spawn_sshd(&fixture.directory.path().join("sshd_config"))
             .expect("restart with the same generated keys and configuration");
-        wait_for_port(fixture.port).await;
         let recovered = SshConnection::connect(fixture.options())
             .await
             .expect("reconnect after server restart");
@@ -526,7 +520,6 @@ fn interrupted_large_sftp_and_scp_transfers_fail_then_retry_from_the_start() {
     let runtime = tokio::runtime::Runtime::new().expect("create interrupted transfer runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start interrupted transfer fixture");
-        wait_for_port(fixture.port).await;
         let payload = (0..16 * 1024 * 1024)
             .map(|index| (index % 251) as u8)
             .collect::<Vec<_>>();
@@ -743,7 +736,6 @@ fn sftp_local_stream_failures_remain_local_and_redacted() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let source = fixture.directory.path().join("private fixture path.bin");
         fs::write(&source, b"source stays intact").unwrap();
         let remote_source = source.to_string_lossy().into_owned();
@@ -807,7 +799,6 @@ fn dedicated_agent_rejects_empty_and_wrong_keys_then_authenticates() {
             }
             assert!(socket.exists(), "dedicated agent must create its socket");
             let fixture = LocalSshd::start().expect("start agent SSH fixture");
-            wait_for_port(fixture.port).await;
             let options = || {
                 let mut options = fixture.options();
                 options.credentials = SshCredentials::agent(fixture.username.clone());
@@ -884,7 +875,6 @@ fn encrypted_keys_authenticate_and_wrong_credentials_fail_closed() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let encrypted_key = fixture.directory.path().join("encrypted_key");
         fs::copy(&fixture.client_key, &encrypted_key).expect("copy fixture key");
         // Public test data, never an operator credential. One bcrypt round
@@ -964,7 +954,6 @@ fn distinct_jump_hosts_verify_every_key_and_reach_the_target() {
         let fixtures = [&first, &second, &target];
         let mut fingerprints = Vec::new();
         for fixture in fixtures {
-            wait_for_port(fixture.port).await;
             fingerprints.push(
                 inspect_host_key(SshFingerprintOptions {
                     host: "127.0.0.1".into(),
@@ -1103,9 +1092,6 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
             fixture.child = spawn_sshd(&config).expect("restart owned daemon with frequent rekey");
             fixture
         });
-        for fixture in &fixtures {
-            wait_for_port(fixture.port).await;
-        }
         for rejected_hop in 0..3 {
             let mut options = fixtures.each_ref().map(LocalSshd::ipv6_options);
             options[rejected_hop].host_key_policy =
@@ -1227,7 +1213,6 @@ fn automatic_reconnect_retains_the_startup_directory_without_replaying_commands(
     let runtime = tokio::runtime::Runtime::new().expect("create reconnect runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let configured_directory = fixture.directory.path().join("startup directory");
         fs::create_dir(&configured_directory).unwrap();
         let options = || {
@@ -1265,7 +1250,6 @@ fn idle_shell_survives_the_connection_timeout_without_keepalives() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let mut options = fixture.options();
         options.timeout = Duration::from_secs(2);
         let connection = SshConnection::connect(options)
@@ -1290,7 +1274,6 @@ fn deleting_remote_entries_unlinks_links_and_preserves_their_targets() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let victim = fixture.directory.path().join("delete-victim");
@@ -1392,7 +1375,6 @@ fn remote_permission_changes_require_an_explicit_non_link_target() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let victim = fixture.directory.path().join("permission-victim");
@@ -1489,7 +1471,6 @@ fn download_source_guards_keep_regular_files_and_file_symlinks_working() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let source = fixture.directory.path().join("résumé source.txt");
@@ -1596,7 +1577,6 @@ fn sftp_transfer_parts_are_private_during_copy_and_cleaned_on_errors() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let temporary = fixture.directory.path().join("private-upload.part");
@@ -1674,7 +1654,6 @@ fn sftp_transfer_parts_refuse_unowned_paths_without_truncation() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let victim = fixture.directory.path().join("victim");
@@ -1784,7 +1763,6 @@ fn scp_transfer_parts_are_private_during_copy() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let temporary = fixture.directory.path().join("private-scp.part");
         let payload = vec![b'S'; 128 * 1024];
@@ -1861,7 +1839,6 @@ fn upload_replacement_replaces_links_without_following_their_targets() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = LocalSshd::start().unwrap();
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let target_file = fixture.directory.path().join("link-target.txt");
@@ -1969,7 +1946,6 @@ fn cancelled_upload_promotion_preserves_original_and_removes_complete_part() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start loopback SSH fixture");
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options()).await.unwrap();
         let sftp = connection.open_sftp().await.unwrap();
         let destination = fixture.directory.path().join("promotion-original.txt");
@@ -2062,7 +2038,6 @@ fn fourteen_session_group_opens_with_bounded_handshakes_and_cleans_up() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let started = std::time::Instant::now();
         let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
         let mut handshakes = Vec::new();
@@ -2152,7 +2127,6 @@ fn tunnels_carry_traffic_through_real_sshd_and_release_ports() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
         let connection = SshConnection::connect(fixture.options())
             .await
             .expect("connect to local sshd");
@@ -2275,7 +2249,6 @@ fn connects_to_a_reproducible_local_sshd_fixture_with_a_real_pty_shell() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
-        wait_for_port(fixture.port).await;
 
         let unknown_hosts = fixture.directory.path().join("unknown_hosts");
         fs::write(&unknown_hosts, "").expect("create empty known_hosts file");
@@ -2938,7 +2911,6 @@ fn forwards_an_explicit_x11_channel_to_a_loopback_display_fixture() {
     let runtime = tokio::runtime::Runtime::new().expect("create SSH X11 test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start_with_x11().expect("start local sshd X11 fixture");
-        wait_for_port(fixture.port).await;
         let display = TcpListener::bind(("127.0.0.1", 0))
             .await
             .expect("bind loopback X11 display fixture");
@@ -3036,7 +3008,6 @@ fn forwards_x11_setup_to_a_disposable_xvfb_server_when_available() {
     runtime.block_on(async {
         xvfb.wait_ready().await;
         let fixture = LocalSshd::start_with_x11().expect("start local sshd X11 fixture");
-        wait_for_port(fixture.port).await;
 
         let connection = SshConnection::connect(SshConnectOptions {
             host: "127.0.0.1".into(),
@@ -3195,7 +3166,6 @@ async fn native_file_editor_lab() {
             & 0o777,
         0o700
     );
-    wait_for_port(fixture.port).await;
     let root = fixture.directory.path().to_owned();
     let files = root.join("files");
     fs::create_dir(&files).unwrap();
@@ -3276,8 +3246,6 @@ fn windows_mobaxterm_export_connects_through_its_gateway_to_local_sshd() {
     runtime.block_on(async {
         let bastion = LocalSshd::start().expect("start bastion fixture");
         let target = LocalSshd::start().expect("start target fixture");
-        wait_for_port(bastion.port).await;
-        wait_for_port(target.port).await;
         // What MobaXterm on Windows writes: Windows-1252, CRLF, `C:` stored as
         // `_CurrentDrive_`, ';' as `__PTVIRG__`, gateway lists in fields 8-10/15.
         let line = format!(
@@ -3334,6 +3302,8 @@ fn windows_mobaxterm_export_connects_through_its_gateway_to_local_sshd() {
         connection.disconnect().await.expect("disconnect imported session");
     });
 }
+
+static STARTING_SSHD: Mutex<()> = Mutex::new(());
 
 struct LocalSshd {
     child: Child,
@@ -3407,12 +3377,6 @@ impl LocalSshd {
             .take(2)
             .collect::<Vec<_>>()
             .join(" ");
-        let port = reserve_port()?;
-        fs::write(
-            &known_hosts,
-            format!("[127.0.0.1]:{port} {host_key_material}\n"),
-        )?;
-
         let x11_config = if x11 {
             let xauth =
                 find_command("xauth").ok_or("X11 fixture requires a local xauth executable")?;
@@ -3466,6 +3430,15 @@ exit "$xauth_result"
             .replace('"', "\\\"");
         let config = directory.path().join("sshd_config");
         let ipv6_listener = if ipv6 { "ListenAddress ::1\n" } else { "" };
+        // Keep parallel fixtures from selecting the same port before sshd binds.
+        let _starting = STARTING_SSHD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let port = reserve_port()?;
+        fs::write(
+            &known_hosts,
+            format!("[127.0.0.1]:{port} {host_key_material}\n"),
+        )?;
         fs::write(
             &config,
             format!(
@@ -3496,12 +3469,71 @@ fn spawn_sshd(config: &Path) -> std::io::Result<Child> {
     };
     let mut command = Command::new(sshd);
     clear_credential_environment(&mut command);
-    command
+    let mut child = command
         .args(["-D", "-e", "-f"])
         .arg(config)
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
-        .spawn()
+        .spawn()?;
+    if let Err(error) = wait_for_sshd(&mut child, &config.with_file_name("sshd.pid")) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
+    Ok(child)
+}
+
+fn wait_for_sshd(child: &mut Child, pid_file: &Path) -> std::io::Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_millis(2500);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Err(std::io::Error::other(format!(
+                "fixture sshd exited before binding its listener ({status})"
+            )));
+        }
+        // sshd records its PID after binding. A successful TCP probe could
+        // reach a foreign listener and would open an unnecessary SSH session.
+        let pid = fs::read_to_string(pid_file)
+            .ok()
+            .and_then(|value| value.trim().parse::<u32>().ok());
+        if pid == Some(child.id()) {
+            return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "fixture sshd did not record its listener",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[test]
+fn fixture_startup_rejects_a_foreign_listener_on_its_port() {
+    let fixture = LocalSshd::start().expect("start an owned sshd to generate the configuration");
+    let foreign = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = foreign.local_addr().unwrap().port();
+    let config = fixture.directory.path().join("sshd_config");
+    let conflict = fixture.directory.path().join("conflict_config");
+    fs::write(
+        &conflict,
+        fs::read_to_string(config).unwrap().replacen(
+            &format!("Port {}\n", fixture.port),
+            &format!("Port {port}\n"),
+            1,
+        ),
+    )
+    .unwrap();
+    match spawn_sshd(&conflict) {
+        Err(error) => assert!(error.to_string().contains("exited before binding")),
+        Ok(mut child) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("a foreign listener cannot make this fixture ready");
+        }
+    }
+    std::net::TcpStream::connect(foreign.local_addr().unwrap()).unwrap();
 }
 
 fn find_command(name: &str) -> Option<std::path::PathBuf> {
@@ -3584,14 +3616,4 @@ fn clear_credential_environment(command: &mut Command) {
 fn reserve_port() -> Result<u16, Box<dyn std::error::Error>> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     Ok(listener.local_addr()?.port())
-}
-
-async fn wait_for_port(port: u16) {
-    for _ in 0..100 {
-        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("local sshd did not listen on port {port}");
 }
