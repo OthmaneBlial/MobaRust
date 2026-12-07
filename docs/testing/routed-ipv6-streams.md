@@ -50,8 +50,9 @@ both verify:
 - Three separately generated OpenSSH daemons, generated keys and explicit IPv6
   trust. A wrong pin at each hop rejects the attempt before the successful chain.
   The additional rekey case sets
-  [RekeyLimit 256K](https://man.openbsd.org/sshd_config#RekeyLimit) on each daemon,
-  exercising key renewal during streams much larger than that threshold.
+  [RekeyLimit 1M](https://man.openbsd.org/sshd_config#RekeyLimit) on each daemon.
+  Its test-only logs must show at least two exchanges per hop after shell
+  setup and before the streams finish.
 - A real PTY shell emitting exactly 8 MiB of UTF-8, emoji, ANSI colour sequences
   and newlines. The test disables PTY newline conversion and compares bytes
   between output markers, then requires exit status zero.
@@ -130,6 +131,13 @@ runs took 51.08 s and 56.83 s and the third missed the deadline. Combining
 16 KiB with `TCP_NODELAY` on the first socket yielded one 46.05 s run. The
 diagnostic changes were removed. The gate still uses the original workload
 and deadline, and this result gives no WAN throughput measurement.
+
+On December 8 the 256 KiB fixture again exceeded 60 seconds during a Mac
+build. It had delivered 7 MiB and was still progressing. A 1 MiB fixture
+completed the same 8 MiB workloads, and each server logged 22 outbound
+NEWKEYS messages during the streams. The suite now checks those messages
+on all three hops. The production client, SSH algorithms and deadlines are
+the same as in the 256 KiB run.
 
 ## Limits
 

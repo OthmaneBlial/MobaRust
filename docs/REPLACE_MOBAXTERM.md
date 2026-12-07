@@ -32,6 +32,7 @@
 - The Mac app now defaults to 15-second SSH keepalives in `07e23bd`. It retired the old socket after 59.61 seconds and authenticated again after the daemon resumed. A profile configured with zero kept its original socket. The full check and protocol lab passed.
 - Two isolated native instances reproduced a lost recency update. Two store handles then reproduced lost session data with two reported import successes. A per-file lock and revision check now refuse the stale writer in `2f48102`. Both imports were present after reopening and applying the second change. Two packaged app processes also started local shells with the catalog locked and preserved its bytes.
 - SSH distinguishes resolution errors before the socket opens and explains common connection, key and transfer failures (`fix(ssh): explain connection and file failures`). The SSH suite verified the error type for a malformed IPv6 address and checked that a local disk-full error excludes raw path details.
+- The loopback rekey suite now verifies repeated key exchanges during the full payload on all three hops (`test(ssh): verify rekeys during routed transfers`). With the 1 MiB fixture threshold the focused run counted 22 exchanges per server. The 60-second deadline stayed in place.
 
 ## Blocked
 

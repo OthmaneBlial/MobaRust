@@ -499,8 +499,11 @@ fn interrupted_transport_recovers_after_the_fixture_server_restarts() {
             SshConnection::connect(fixture.options()).await,
             Err(SshError::ConnectionRefused)
         ));
-        fixture.child = spawn_sshd(&fixture.directory.path().join("sshd_config"))
-            .expect("restart with the same generated keys and configuration");
+        fixture.child = spawn_sshd(
+            &fixture.directory.path().join("sshd_config"),
+            Stdio::inherit(),
+        )
+        .expect("restart with the same generated keys and configuration");
         let recovered = SshConnection::connect(fixture.options())
             .await
             .expect("reconnect after server restart");
@@ -1091,8 +1094,12 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
             fixture.child.kill().unwrap();
             fixture.child.wait().unwrap();
             let config = fixture.directory.path().join("sshd_config");
-            fs::write(&config, format!("{}\nRekeyLimit 256K\n", fs::read_to_string(&config).unwrap())).unwrap();
-            fixture.child = spawn_sshd(&config).expect("restart owned daemon with frequent rekey");
+            let settings = fs::read_to_string(&config).unwrap().replace("LogLevel QUIET", "LogLevel DEBUG1");
+            // OpenSSH's packet-length estimate makes 256 KiB rekey before
+            // nearly every full packet at a 32 KiB maximum channel packet.
+            fs::write(&config, format!("{settings}\nRekeyLimit 1M\n")).unwrap();
+            let log = fs::File::create(fixture.directory.path().join("rekey.log")).unwrap();
+            fixture.child = spawn_sshd(&config, log.into()).expect("restart owned daemon with frequent rekey");
             fixture
         });
         for rejected_hop in 0..3 {
@@ -1134,6 +1141,13 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
         let uploaded = root.join("concurrent café 🦀.bin").to_string_lossy().into_owned();
         let sftp = connection.open_sftp().await.unwrap();
         let (mut reader, writer) = connection.open_shell(100, 30).await.unwrap().split();
+        let key_exchanges = |fixture: &LocalSshd| {
+            fs::read_to_string(fixture.directory.path().join("rekey.log"))
+                .unwrap()
+                .matches("SSH2_MSG_NEWKEYS sent")
+                .count()
+        };
+        let exchanges_before = frequent_rekey.then(|| fixtures.each_ref().map(key_exchanges));
         let command = format!(
             "stty -echo -onlcr; printf '\\nMOBARUST_STREAM_BEGIN\\n'; cat '{}'; printf '\\nMOBARUST_STREAM_END\\n'; exit\n",
             source.to_string_lossy().replace('\'', "'\\''"),
@@ -1190,6 +1204,13 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
         })
         .await
         .expect("concurrent IPv6 streams must finish without starving each other");
+        if let Some(before) = exchanges_before {
+            let completed: [usize; 3] = std::array::from_fn(|index| {
+                key_exchanges(&fixtures[index]) - before[index]
+            });
+            assert!(completed.iter().all(|count| *count > 1), "expected repeated key exchanges on every hop: {completed:?}");
+            eprintln!("routed IPv6 key exchanges during the streams: {completed:?}");
+        }
         sftp.close().await.unwrap();
         drop(reader);
         drop(writer);
@@ -3451,7 +3472,7 @@ exit "$xauth_result"
             ),
         )?;
 
-        let child = spawn_sshd(&config)?;
+        let child = spawn_sshd(&config, Stdio::inherit())?;
 
         Ok(Self {
             child,
@@ -3464,7 +3485,7 @@ exit "$xauth_result"
     }
 }
 
-fn spawn_sshd(config: &Path) -> std::io::Result<Child> {
+fn spawn_sshd(config: &Path, stderr: Stdio) -> std::io::Result<Child> {
     let sshd = if Path::new("/usr/sbin/sshd").exists() {
         "/usr/sbin/sshd"
     } else {
@@ -3476,7 +3497,7 @@ fn spawn_sshd(config: &Path) -> std::io::Result<Child> {
         .args(["-D", "-e", "-f"])
         .arg(config)
         .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
+        .stderr(stderr)
         .spawn()?;
     if let Err(error) = wait_for_sshd(&mut child, &config.with_file_name("sshd.pid")) {
         let _ = child.kill();
@@ -3528,7 +3549,7 @@ fn fixture_startup_rejects_a_foreign_listener_on_its_port() {
         ),
     )
     .unwrap();
-    match spawn_sshd(&conflict) {
+    match spawn_sshd(&conflict, Stdio::inherit()) {
         Err(error) => assert!(error.to_string().contains("exited before binding")),
         Ok(mut child) => {
             let _ = child.kill();
