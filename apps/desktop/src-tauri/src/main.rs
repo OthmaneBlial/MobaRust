@@ -15,7 +15,7 @@ use mobarust_core::{
 };
 use mobarust_network::{TcpCheckOptions, check_tcp, resolve_host};
 use mobarust_remote_desktop::HelperCommand;
-use mobarust_ssh::{SshFingerprintOptions, inspect_host_key};
+use mobarust_ssh::{SshError, SshFingerprintOptions, SshHostKeyInspection, inspect_host_key};
 use mobarust_store::{
     AuditStore, ImportDecision, MacroStore, MobaXtermPreview, OpenSshImportReport,
     SessionImportReport, SessionStore, SettingsStore, SnippetStore,
@@ -31,7 +31,7 @@ use serde::Serialize;
 use serial::{SerialConnectRequest, SerialManager};
 use ssh::{
     SshAuthRequest, SshConnectRequest, SshDynamicForwardRequest, SshLocalForwardRequest,
-    SshManager, SshRemoteForwardRequest, SshTransferRequest,
+    SshManager, SshManagerError, SshRemoteForwardRequest, SshTransferRequest,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -457,6 +457,60 @@ fn session_save(
         .map_err(|_| "session store lock poisoned".to_owned())?
         .save(session)
         .map_err(|error| error.to_string())
+}
+
+fn save_new_host_pin(
+    store: &mut SessionStore,
+    session_id: SessionId,
+    host: &str,
+    port: u16,
+    fingerprint: String,
+) -> Result<SessionRecord, String> {
+    if !fingerprint.strip_prefix("SHA256:").is_some_and(|digest| {
+        digest.len() == 43
+            && digest
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+    }) {
+        return Err("Invalid SSH host key fingerprint.".into());
+    }
+    let mut session = store
+        .list()
+        .iter()
+        .find(|session| session.id == session_id)
+        .cloned()
+        .ok_or("The saved SSH session was deleted.")?;
+    if session.protocol != Protocol::Ssh || session.hostname != host || session.port != port {
+        return Err(
+            "The saved SSH destination changed. Reopen the session before trusting its key.".into(),
+        );
+    }
+    if session.known_hosts_path.is_some() {
+        return Err(
+            "The saved SSH session already has a trust file. Review it before retrying.".into(),
+        );
+    }
+    if let Some(current) = &session.pinned_fingerprint {
+        return if current == &fingerprint {
+            Ok(session)
+        } else {
+            Err("The saved SSH session already has a different pinned key. Verify it before retrying.".into())
+        };
+    }
+    session.pinned_fingerprint = Some(fingerprint);
+    store.save(session).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn session_pin_host_key(
+    store: State<'_, Mutex<SessionStore>>,
+    session_id: SessionId,
+    host: String,
+    port: u16,
+    fingerprint: String,
+) -> Result<SessionRecord, String> {
+    let mut store = store.lock().map_err(|_| "session store lock poisoned")?;
+    save_new_host_pin(&mut store, session_id, &host, port, fingerprint)
 }
 
 #[tauri::command]
@@ -1352,6 +1406,34 @@ fn expand_user_path(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SshConnectFailure {
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observed_host_key: Option<SshHostKeyInspection>,
+}
+
+impl SshConnectFailure {
+    fn new(error: SshManagerError, untrusted_target: Option<(String, u16)>) -> Self {
+        let observed_host_key = match (&error, untrusted_target) {
+            (
+                SshManagerError::Transport(SshError::HostKeyRejected { fingerprint }),
+                Some((host, port)),
+            ) => Some(SshHostKeyInspection {
+                host,
+                port,
+                fingerprint: fingerprint.clone(),
+            }),
+            _ => None,
+        };
+        Self {
+            message: error.to_string(),
+            observed_host_key,
+        }
+    }
+}
+
 #[tauri::command]
 async fn ssh_connect(
     app: tauri::AppHandle,
@@ -1359,12 +1441,15 @@ async fn ssh_connect(
     vault: State<'_, CredentialResolver>,
     request: SshConnectRequest,
     auth_events: tauri::ipc::Channel<ssh::SshAuthEvent>,
-) -> Result<ssh::SshConnectResponse, String> {
+) -> Result<ssh::SshConnectResponse, SshConnectFailure> {
     let vault: Arc<dyn CredentialLookup> = Arc::new(vault.inner().clone());
+    let untrusted_target = (request.known_hosts_path.is_none()
+        && request.pinned_fingerprint.is_none())
+    .then(|| (request.host.clone(), request.port));
     manager
         .connect(app, vault, request, auth_events)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| SshConnectFailure::new(error, untrusted_target))
 }
 
 #[tauri::command]
@@ -2102,6 +2187,7 @@ fn main() {
             diagnostic_export,
             session_list,
             session_save,
+            session_pin_host_key,
             session_import_openssh,
             session_preview_mobaxterm,
             session_apply_import,
@@ -2240,12 +2326,79 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_NATIVE_PICKER_PATHS, cli_message, diagnostic_export, native_picker_file_name,
-        native_picker_paths, portable_data_dir_for,
+        MAX_NATIVE_PICKER_PATHS, Protocol, SessionRecord, SessionStore, SshConnectFailure,
+        SshError, cli_message, diagnostic_export, native_picker_file_name, native_picker_paths,
+        portable_data_dir_for, save_new_host_pin,
     };
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn only_a_first_target_key_rejection_is_offered_for_pinning() {
+        let target = || Some(("127.0.0.1".into(), 22633));
+        let rejection = || SshError::HostKeyRejected {
+            fingerprint: "SHA256:fixture".into(),
+        };
+        let first = SshConnectFailure::new(rejection().into(), target());
+        assert_eq!(first.observed_host_key.unwrap().port, 22633);
+        assert!(
+            SshConnectFailure::new(rejection().into(), None)
+                .observed_host_key
+                .is_none()
+        );
+        let jump = SshConnectFailure::new(
+            SshError::JumpHostKeyRejected {
+                host: "127.0.0.1".into(),
+                port: 22633,
+                fingerprint: "SHA256:jump".into(),
+            }
+            .into(),
+            target(),
+        );
+        assert!(jump.observed_host_key.is_none());
+        assert!(jump.message.contains("jump host [127.0.0.1]:22633"));
+    }
+
+    #[test]
+    fn host_pin_preserves_current_session_and_refuses_a_replacement() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let mut store = SessionStore::open(&path).unwrap();
+        let mut session = SessionRecord::local_terminal("Imported");
+        session.protocol = Protocol::Ssh;
+        session.hostname = "127.0.0.1".into();
+        session.port = 22631;
+        session.username = Some("fixture".into());
+        let id = session.id;
+        store.save(session).unwrap();
+        store.set_favorite(id, false).unwrap();
+        let fingerprint = format!("SHA256:{}", "A".repeat(43));
+        assert!(
+            save_new_host_pin(&mut store, id, "127.0.0.1", 22632, fingerprint.clone()).is_err()
+        );
+        let updated =
+            save_new_host_pin(&mut store, id, "127.0.0.1", 22631, fingerprint.clone()).unwrap();
+        assert!(!updated.favorite);
+        assert_eq!(
+            updated.pinned_fingerprint.as_deref(),
+            Some(fingerprint.as_str())
+        );
+        assert!(
+            save_new_host_pin(
+                &mut store,
+                id,
+                "127.0.0.1",
+                22631,
+                format!("SHA256:{}", "B".repeat(43))
+            )
+            .is_err()
+        );
+        assert_eq!(SessionStore::open(&path).unwrap().list(), &[updated]);
+        store.delete(id).unwrap();
+        assert!(save_new_host_pin(&mut store, id, "127.0.0.1", 22631, fingerprint).is_err());
+        assert!(store.list().is_empty());
+    }
 
     #[test]
     fn native_picker_paths_are_bounded_without_opening_the_selected_paths() {

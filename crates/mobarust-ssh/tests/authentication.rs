@@ -1850,8 +1850,14 @@ async fn distinct_challenges_are_owned_by_each_hop_and_fail_closed() {
                 connection.disconnect().await.unwrap();
                 drop(connection);
             }
-            ("trust", Some(result)) => {
+            ("trust", Some(result)) if hop == 2 => {
                 assert!(matches!(result, Err(SshError::HostKeyRejected { .. })))
+            }
+            ("trust", Some(result)) => {
+                assert!(
+                    matches!(result, Err(SshError::JumpHostKeyRejected { port, .. })
+                    if port == fixtures[hop].address.port())
+                )
             }
             ("otp", Some(result)) => {
                 assert!(matches!(result, Err(SshError::AuthenticationRejected)))

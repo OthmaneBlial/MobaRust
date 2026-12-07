@@ -319,10 +319,9 @@ type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; orig
 type TerminalOrigin = { hue?: string; savedId?: string };
 // Persisted for "Restore tabs on next launch": saved-session ids and plain local shells only, never hosts or credentials.
 type RestorableTab = { savedId: string; label: string } | { shell?: LocalShell; cwd?: string; label: string };
-type GroupRunItem = { id: string; name: string; status: "queued" | "connecting" | "connected" | "failed" | "cancelled"; error?: string };
+type GroupRunItem = { id: string; name: string; status: "queued" | "connecting" | "connected" | "failed" | "cancelled"; error?: SshConnectFailure };
 type GroupRun = { folder: string; items: GroupRunItem[]; running: boolean };
 const GROUP_OPEN_CONCURRENCY = 4;
-const OBSERVED_FINGERPRINT = /observed fingerprint: (SHA256:[A-Za-z0-9+/]+=*)/;
 
 type SplitDirection = "none" | "right" | "down";
 
@@ -725,6 +724,7 @@ type SshHostKeyInspection = {
   port: number;
   fingerprint: string;
 };
+type SshConnectFailure = { message: string; observedHostKey?: SshHostKeyInspection };
 
 type NetworkScanEvent = {
   scanId: string;
@@ -2534,14 +2534,14 @@ function App() {
     }
   }, []);
 
-  // Resolves to null on success, or an error message (used by group opening).
+  // Resolves to null on success, or a failure used by direct and group opening.
   // shareFrom: native terminal id of an open SSH tab whose authenticated connection carries the new shell.
-  const connectSsh = useCallback(async (request: SshConnectRequest, offerSave = true, label?: string, origin?: TerminalOrigin, shareFrom?: string): Promise<string | null> => {
+  const connectSsh = useCallback(async (request: SshConnectRequest, offerSave = true, label?: string, origin?: TerminalOrigin, shareFrom?: string): Promise<SshConnectFailure | null> => {
     setConnectionError(null);
     setSessionNotice(null);
     if (!IS_TAURI) {
       setConnectionError("SSH connections require the desktop runtime.");
-      return "SSH connections require the desktop runtime.";
+      return { message: "SSH connections require the desktop runtime." };
     }
     try {
       request = structuredClone(request);
@@ -2549,7 +2549,7 @@ function App() {
       const sshSettings = { ...settingsRef.current.ssh };
       const macroAtApproval = macroRunRef.current;
       const stillAllowed = () => !macroAtApproval || (!macroCancelRef.current && macroRunRef.current === macroAtApproval);
-      if (!await confirmSessionStartup(request.startupCommand, `SSH ${request.username}@${request.host}:${request.port}`, sshSettings.reconnectEnabled && sshSettings.reconnectAttempts > 0, stillAllowed) || !stillAllowed()) return "Startup command was not approved.";
+      if (!await confirmSessionStartup(request.startupCommand, `SSH ${request.username}@${request.host}:${request.port}`, sshSettings.reconnectEnabled && sshSettings.reconnectAttempts > 0, stillAllowed) || !stillAllowed()) return { message: "Startup command was not approved." };
       const authEvents = new Channel<SshAuthEvent>();
       // Installed before IPC; this channel also owns this session's reconnect
       // prompts. A closed request cannot deliver answers to another attempt.
@@ -2594,8 +2594,11 @@ function App() {
       return null;
     } catch (error) {
       recordAudit("connectionFailed", "SSH");
-      setConnectionError(String(error));
-      return String(error);
+      const failure = error && typeof error === "object" && "message" in error && typeof error.message === "string"
+        ? error as SshConnectFailure
+        : { message: String(error) };
+      setConnectionError(failure.message);
+      return failure;
     }
   }, [recordAudit, refreshSavedSessions, requestTerminalFocus]);
 
@@ -2829,7 +2832,23 @@ function App() {
     }
   }, [editingSession?.id, refreshSavedSessions]);
 
-  const connectSavedSession = useCallback(async (session: SavedSession) => {
+  const reviewSavedHostKey = useCallback(async (key: SshHostKeyInspection, sessions: SavedSession[]) => {
+    const target = key.host.includes(":") ? `[${key.host}]:${key.port}` : `${key.host}:${key.port}`;
+    const names = sessions.map((session) => session.name).join(", ");
+    const pinned: SavedSession[] = [];
+    if (!await confirmAction(`Trust the SSH host key for ${target} (${names})?\n\n${key.fingerprint}\n\nConfirm that the fingerprint matches a trusted value from the server administrator. Continuing saves this key for the listed sessions.`)) return pinned;
+    try {
+      for (const session of sessions) {
+        pinned.push(await invoke<SavedSession>("session_pin_host_key", { ...key, sessionId: session.id }));
+      }
+    } catch (error) {
+      setConnectionError(`Could not pin the host key for ${target}. ${String(error)}`);
+    }
+    if (pinned.length > 0) refreshSavedSessions();
+    return pinned;
+  }, [refreshSavedSessions]);
+
+  const connectSavedSession = useCallback(async (session: SavedSession, reviewFirstKey = false) => {
     if (session.protocol === "LOCAL") {
       return openSavedLocalSession(session);
     }
@@ -2903,10 +2922,24 @@ function App() {
     if (!request) {
       const message = session.username?.trim() ? "This SSH profile has incomplete authentication or an unresolved, cyclic, or oversized jump chain (maximum 8 hosts)." : "This SSH profile has no username; edit it before connecting.";
       setConnectionError(message);
-      return message;
+      return { message };
     }
-    return connectSsh(request, false, session.name, { hue: groupHue(session.folder), savedId: session.id });
-  }, [connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, savedSessions, touchSavedSession]);
+    const origin = { hue: groupHue(session.folder), savedId: session.id };
+    const result = await connectSsh(request, false, session.name, origin);
+    if (!reviewFirstKey || !result?.observedHostKey) return result;
+    const [trusted] = await reviewSavedHostKey(result.observedHostKey, [session]);
+    if (!trusted) return result;
+    // Routed retries need a fresh catalog to resolve any edited jump aliases.
+    if (!request.jumpHosts && trusted.jump_hosts.length === 0 && !trusted.jump_host_profiles?.length) {
+      const verifiedRequest = requestFromSavedSession(trusted, []);
+      if (verifiedRequest) {
+        return connectSsh(verifiedRequest, false, trusted.name, { ...origin, hue: groupHue(trusted.folder) });
+      }
+    }
+    setConnectionError(null);
+    setSessionNotice(`Host key pinned for ${trusted.name}. Open the session to connect.`);
+    return null;
+  }, [connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKey, savedSessions, touchSavedSession]);
 
   const reopenSpec = useCallback((spec: ReopenSpec) => {
     if (spec.kind === "ssh") void connectSsh(spec.request, false, spec.label, spec.origin);
@@ -2956,7 +2989,7 @@ function App() {
     await runBounded(members, GROUP_OPEN_CONCURRENCY, async (session) => {
       update(session.id, { status: "connecting" });
       const result = await connectSavedSession(session);
-      update(session.id, typeof result === "string" ? { status: "failed", error: result } : { status: "connected" });
+      update(session.id, result ? { status: "failed", error: result } : { status: "connected" });
     }, () => groupCancelRef.current, (session) => update(session.id, { status: "cancelled" }));
     setGroupRun((current) => current && { ...current, running: false });
   }, [connectSavedSession, groupRun?.running, savedSessions]);
@@ -2964,38 +2997,30 @@ function App() {
   // Sessions without any trust source refuse new keys. Offer an explicit, per-key
   // confirmation that pins the observed fingerprint; a changed pinned key stays refused.
   const untrustedGroupKeys = useMemo(() => {
-    const keys = new Map<string, { fingerprint: string; target: string; sessions: SavedSession[] }>();
+    const keys = new Map<string, { key: SshHostKeyInspection; sessions: SavedSession[] }>();
     for (const item of groupRun?.running ? [] : groupRun?.items ?? []) {
-      const fingerprint = item.status === "failed" ? item.error?.match(OBSERVED_FINGERPRINT)?.[1] : undefined;
-      const session = fingerprint ? savedSessions.find((candidate) => candidate.id === item.id) : undefined;
-      if (!fingerprint || !session || session.known_hosts_path || session.pinned_fingerprint) continue;
-      const target = `${session.hostname}:${session.port}`;
-      const entry = keys.get(`${target} ${fingerprint}`) ?? { fingerprint, target, sessions: [] };
+      const key = item.status === "failed" ? item.error?.observedHostKey : undefined;
+      if (!key) continue;
+      const session = savedSessions.find((candidate) => candidate.id === item.id);
+      if (!session || session.hostname !== key.host || session.port !== key.port || session.known_hosts_path || session.pinned_fingerprint) continue;
+      const id = JSON.stringify([key.host, key.port, key.fingerprint]);
+      const entry = keys.get(id) ?? { key, sessions: [] };
       entry.sessions.push(session);
-      keys.set(`${target} ${fingerprint}`, entry);
+      keys.set(id, entry);
     }
     return [...keys.values()];
   }, [groupRun, savedSessions]);
 
   const trustGroupHostKeys = useCallback(async () => {
     let pinned = 0;
-    for (const { fingerprint, target, sessions } of untrustedGroupKeys) {
-      const names = sessions.map((session) => session.name).join(", ");
-      if (!await confirmAction(`Trust this host key for ${target} (${names})?\n\n${fingerprint}\n\nAccept it only if it matches the server's own key, for example from ssh-keygen -lf on the server. It will be pinned to these sessions.`)) break;
-      try {
-        for (const session of sessions) {
-          await invoke<SavedSession>("session_save", { session: { ...session, pinned_fingerprint: fingerprint } });
-          pinned += 1;
-        }
-      } catch (error) {
-        setConnectionError(`Could not pin the host key for ${target}: ${String(error)}`);
-        break;
-      }
+    for (const { key, sessions } of untrustedGroupKeys) {
+      const approved = await reviewSavedHostKey(key, sessions);
+      pinned += approved.length;
+      if (approved.length !== sessions.length) break;
     }
     if (pinned === 0) return;
-    refreshSavedSessions();
     setSessionNotice(`Pinned host keys for ${pinned} session${pinned === 1 ? "" : "s"}. Use Retry failed to connect.`);
-  }, [refreshSavedSessions, untrustedGroupKeys]);
+  }, [reviewSavedHostKey, untrustedGroupKeys]);
 
   const launchGroupCheckedRef = useRef(false);
   useEffect(() => {
@@ -4268,7 +4293,7 @@ function App() {
                 for (const session of sessions) items.push({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: node.depth, node: (
                   <SessionRow {...session} onSelect={() => {
                     const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                    if (saved) sessionActionsRef.current.connectSavedSession(saved);
+                    if (saved) void sessionActionsRef.current.connectSavedSession(saved, true);
                   }} onEdit={session.id ? () => {
                     const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
                     if (saved) setEditingSession(saved);
@@ -4468,7 +4493,7 @@ function App() {
                         <button type="button" className="outline-button" aria-label="Dismiss group progress" onClick={() => setGroupRun(null)}><X size={12} /></button>
                       </>}
                     </div>
-                    <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}<small>{item.status}</small></li>)}</ul>
+                    <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}<small>{item.status}</small></li>)}</ul>
                   </div>}
                   <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} renderPane={renderTerminalPane} onFocus={setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                   <div className="terminal-statusbar"><span><span className="status-square" /> {terminalStatus === "connected" ? "connected" : terminalStatus}</span><span>{remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>scrollback {settings.terminal.scrollbackLines.toLocaleString()}</span><span>{settings.appearance.fontSize}px · Mod +/- zoom</span><span className="terminal-status-spacer" />{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>

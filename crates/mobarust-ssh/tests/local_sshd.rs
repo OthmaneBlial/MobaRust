@@ -984,7 +984,16 @@ fn distinct_jump_hosts_verify_every_key_and_reach_the_target() {
                 HostKeyPolicy::PinnedFingerprint("SHA256:untrusted-fixture".into());
             let [first, second, target] = options;
             match SshConnection::connect_with_jump_chain(target, vec![first, second]).await {
-                Err(SshError::HostKeyRejected { fingerprint }) => {
+                Err(SshError::JumpHostKeyRejected {
+                    host,
+                    port,
+                    fingerprint,
+                }) if rejected_hop < 2 => {
+                    assert_eq!(host, "127.0.0.1");
+                    assert_eq!(port, fixtures[rejected_hop].port);
+                    assert_eq!(fingerprint, fingerprints[rejected_hop]);
+                }
+                Err(SshError::HostKeyRejected { fingerprint }) if rejected_hop == 2 => {
                     assert_eq!(fingerprint, fingerprints[rejected_hop])
                 }
                 _ => panic!("jump chain accepted an untrusted hop"),
@@ -1104,7 +1113,12 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
             )
             .await
             .expect("IPv6 rejected-hop deadline");
-            assert!(matches!(result, Err(SshError::HostKeyRejected { .. })));
+            if rejected_hop == 2 {
+                assert!(matches!(result, Err(SshError::HostKeyRejected { .. })));
+            } else {
+                assert!(matches!(result, Err(SshError::JumpHostKeyRejected { host, port, .. })
+                    if host == "::1" && port == fixtures[rejected_hop].port));
+            }
         }
         let [first, second, target] = fixtures.each_ref().map(LocalSshd::ipv6_options);
         let trust_before = fixtures.each_ref().map(|fixture| {

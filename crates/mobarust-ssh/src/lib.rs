@@ -65,8 +65,18 @@ pub enum SshError {
     InvalidOptions,
     #[error("SSH jump chain cannot exceed 8 hosts")]
     TooManyJumpHosts,
-    #[error("SSH host key rejected; observed fingerprint: {fingerprint}")]
+    #[error(
+        "SSH host key rejected. Observed fingerprint {fingerprint}. Verify the server's key before retrying."
+    )]
     HostKeyRejected { fingerprint: String },
+    #[error(
+        "SSH host key rejected for jump host [{host}]:{port}. Observed fingerprint {fingerprint}. Verify the jump host's key before retrying."
+    )]
+    JumpHostKeyRejected {
+        host: String,
+        port: u16,
+        fingerprint: String,
+    },
     #[error("SSH authentication was rejected")]
     AuthenticationRejected,
     #[error("SSH agent authentication failed")]
@@ -1100,11 +1110,31 @@ impl SshConnection {
         };
         validate_options(first)?;
         let first = jumps.remove(0);
-        let mut upstream = Arc::new(Self::connect(first).await?);
+        let mut upstream = Arc::new(Self::connect_as_jump(first, None).await?);
         for jump in jumps {
-            upstream = Arc::new(Self::connect_via_upstream(jump, upstream).await?);
+            upstream = Arc::new(Self::connect_as_jump(jump, Some(upstream)).await?);
         }
         Self::connect_via_upstream(options, upstream).await
+    }
+
+    async fn connect_as_jump(
+        options: SshJumpOptions,
+        upstream: Option<Arc<SshConnection>>,
+    ) -> Result<Self, SshError> {
+        let host = options.host.clone();
+        let port = options.port;
+        let result = match upstream {
+            Some(upstream) => Self::connect_via_upstream(options, upstream).await,
+            None => Self::connect(options).await,
+        };
+        result.map_err(|error| match error {
+            SshError::HostKeyRejected { fingerprint } => SshError::JumpHostKeyRejected {
+                host,
+                port,
+                fingerprint,
+            },
+            error => error,
+        })
     }
 
     async fn connect_via_upstream(
