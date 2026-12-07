@@ -2217,7 +2217,11 @@ async fn run_remote_session(
                             Some(&terminal_id),
                         )
                         .await?;
-                        let shell = open_shell_at_current_size(&new_connection, &size).await?;
+                        let (cols, rows) = *size.borrow();
+                        // Delivery to the previous shell cannot prove what ran.
+                        let shell = new_connection
+                            .open_shell_after_reconnect(cols, rows)
+                            .await?;
                         Ok((new_connection, shell.split()))
                     },
                     |attempt| Duration::from_secs(1_u64 << (attempt - 1).min(5)),
@@ -2247,6 +2251,13 @@ async fn run_remote_session(
                         );
                         connection_is_live = true;
                         shell_started_at = Instant::now();
+                        if request
+                            .startup_command
+                            .as_ref()
+                            .is_some_and(|command| !command.trim().is_empty())
+                        {
+                            manager.emit_output(&app, &terminal_id, b"\r\nMobaRust: Reconnected. Run the startup command manually if needed.\r\n");
+                        }
                         manager.emit_session_state(
                             &app,
                             &terminal_id,

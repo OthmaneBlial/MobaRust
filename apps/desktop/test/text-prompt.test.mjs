@@ -89,9 +89,9 @@ for (const command of [undefined, "", "  "]) {
 assert.equal(body.children.length, dialogsBeforeStartup, "profiles without startup commands need no approval");
 const startupCommand = '<script>not markup</script>; printf "été 🦀"';
 for (const action of ["cancel", "close", "button", "pagehide", "submit"]) {
-  const startup = confirmSessionStartup(startupCommand, "SSH fixture@127.0.0.1:10001", true);
+  const startup = confirmSessionStartup(startupCommand, "SSH fixture@127.0.0.1:10001");
   const current = latest();
-  assert.equal(current.querySelector("label").textContent, "Send this profile's startup command to SSH fixture@127.0.0.1:10001? It will also run again after automatic SSH reconnects.");
+  assert.equal(current.querySelector("label").textContent, "Send this profile's startup command to SSH fixture@127.0.0.1:10001?");
   const review = current.querySelector("label").afterNode;
   assert.equal(review.textContent, startupCommand, "command stays literal and separate from the destination");
   assert.equal(review.tabIndex, 0, "the full command can be reviewed with the keyboard");
@@ -121,7 +121,7 @@ assert.equal(await localStartup, false);
 for (const phase of ["before", "during", "unchanged"]) {
   let allowed = phase !== "before";
   const before = body.children.length;
-  const startup = confirmSessionStartup("printf reviewed", "SSH fixture@127.0.0.1:10001", false, () => allowed);
+  const startup = confirmSessionStartup("printf reviewed", "SSH fixture@127.0.0.1:10001", () => allowed);
   if (phase === "before") assert.equal(body.children.length, before, "a stopped owner must not request approval");
   else {
     allowed = phase !== "during";

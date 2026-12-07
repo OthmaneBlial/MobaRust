@@ -11,12 +11,12 @@ export async function confirmAction(message: string): Promise<boolean> {
 }
 
 /** Review configured shell input before opening a local or SSH session. */
-export function confirmSessionStartup(command: string | undefined, destination: string, reconnect = false, stillAllowed: () => boolean = () => true): Promise<boolean> {
+export function confirmSessionStartup(command: string | undefined, destination: string, stillAllowed: () => boolean = () => true): Promise<boolean> {
   if (!command?.trim()) return Promise.resolve(stillAllowed());
   // Group opens connect several sessions at once: queue their reviews (each still
   // shown and approved on its own) instead of denying every one but the first.
   const ask = async () => stillAllowed()
-    && await openDialogue(`Send this profile's startup command to ${destination}?${reconnect ? " It will also run again after automatic SSH reconnects." : ""}`, undefined, { reviewText: command }) !== null
+    && await openDialogue(`Send this profile's startup command to ${destination}?`, undefined, { reviewText: command }) !== null
     && stillAllowed();
   const review = startupReviews > 0 ? startupQueue.then(ask) : ask();
   startupReviews += 1;

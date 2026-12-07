@@ -22,8 +22,9 @@
 - The current-source Mac UI lab refuses direct activation with the wrong environment in `eee64c7`. Verified both refusal paths on the built app, followed by isolated native startup, 118 desktop tests, Clippy and the package check.
 - Remote editing preserves CRLF, LF and mixed line endings in `4e813cb`. Frontend and package checks passed. Native bytes, permissions, conflict refusal and draft preservation on disconnect were verified.
 - Group and pinned-group actions use the same filtered SSH sessions as their displayed counts in `d09dbb4`. The workspace regression, frontend checks and unsigned Mac package check passed.
-- Direct saved connections can review the first key explicitly. The native error identifies a rejected jump host and only a first rejection from the final destination can be offered for pinning (`fix(ssh): verify the correct saved host key`). Pinning keeps current session settings and refuses to replace established trust. The focused SSH suite and full local check passed.
+- Direct saved connections can review the first key explicitly in `19f0ce7`. The app identifies rejected jump hosts and offers pinning only for a first rejection from the final destination. Pinning keeps current session settings and refuses to replace established trust. The full local check and protocol lab passed.
 - The native app's command-line group entry point established eight of ten loopback sessions with two recorded failures, then reconnected all eight after a freeze and a daemon restart. MobaRust refused the changed target key. See the matrix for verification limits.
+- Automatic reconnect opens the configured startup directory and leaves commands for explicit user action (`fix(ssh): prevent startup command replay on reconnect`). The OpenSSH regression recorded two writes before the fix and one after it. The SSH suite still needs a clean run after its intermittent shell-setup failure.
 
 ## Blocked
 

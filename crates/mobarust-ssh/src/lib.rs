@@ -1232,6 +1232,25 @@ impl SshConnection {
     }
 
     pub async fn open_shell(&self, cols: u32, rows: u32) -> Result<SshShell, SshError> {
+        self.open_shell_with_command(cols, rows, self.startup_command.as_deref())
+            .await
+    }
+
+    /// Opens a fresh shell in the configured startup directory after transport recovery.
+    pub async fn open_shell_after_reconnect(
+        &self,
+        cols: u32,
+        rows: u32,
+    ) -> Result<SshShell, SshError> {
+        self.open_shell_with_command(cols, rows, None).await
+    }
+
+    async fn open_shell_with_command(
+        &self,
+        cols: u32,
+        rows: u32,
+        command: Option<&str>,
+    ) -> Result<SshShell, SshError> {
         let deadline = tokio::time::Instant::now() + self.connect_timeout;
         let mut channel = tokio::time::timeout_at(deadline, self.handle.channel_open_session())
             .await
@@ -1302,10 +1321,7 @@ impl SshConnection {
             finished: false,
         };
         let writer = SshShellWriter { channel: writer };
-        if let Some(startup) = build_startup_input(
-            self.startup_directory.as_deref(),
-            self.startup_command.as_deref(),
-        ) {
+        if let Some(startup) = build_startup_input(self.startup_directory.as_deref(), command) {
             let write = tokio::time::timeout_at(
                 deadline,
                 write_shell_startup(&mut reader, &writer, startup, &mut buffered_bytes),

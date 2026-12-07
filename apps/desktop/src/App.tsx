@@ -2549,7 +2549,7 @@ function App() {
       const sshSettings = { ...settingsRef.current.ssh };
       const macroAtApproval = macroRunRef.current;
       const stillAllowed = () => !macroAtApproval || (!macroCancelRef.current && macroRunRef.current === macroAtApproval);
-      if (!await confirmSessionStartup(request.startupCommand, `SSH ${request.username}@${request.host}:${request.port}`, sshSettings.reconnectEnabled && sshSettings.reconnectAttempts > 0, stillAllowed) || !stillAllowed()) return { message: "Startup command was not approved." };
+      if (!await confirmSessionStartup(request.startupCommand, `SSH ${request.username}@${request.host}:${request.port}`, stillAllowed) || !stillAllowed()) return { message: "Startup command was not approved." };
       const authEvents = new Channel<SshAuthEvent>();
       // Installed before IPC; this channel also owns this session's reconnect
       // prompts. A closed request cannot deliver answers to another attempt.
@@ -2796,7 +2796,7 @@ function App() {
     const startupCommand = session.startup_command?.trim();
     const macroAtApproval = macroRunRef.current;
     const stillAllowed = () => !macroAtApproval || (!macroCancelRef.current && macroRunRef.current === macroAtApproval);
-    if (!await confirmSessionStartup(startupCommand, "the new local shell", false, stillAllowed) || !stillAllowed()) return;
+    if (!await confirmSessionStartup(startupCommand, "the new local shell", stillAllowed) || !stillAllowed()) return;
     recordAudit("sessionOpened", "LOCAL", session.id);
     touchSavedSession(session.id);
     startNewTerminal({

@@ -20,6 +20,10 @@ async fn shell_output(connection: &SshConnection, command: &[u8]) -> String {
         .open_shell(80, 24)
         .await
         .expect("open fixture PTY");
+    read_shell_output(shell, command).await
+}
+
+async fn read_shell_output(shell: mobarust_ssh::SshShell, command: &[u8]) -> String {
     let (mut reader, writer) = shell.split();
     writer.write(command).await.expect("send fixture command");
     let mut output = Vec::new();
@@ -1215,6 +1219,44 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
         }
         assert!(homes.iter().all(|home| !home.exists()));
         eprintln!("routed IPv6: 8 MiB PTY output and byte-matched SFTP upload/download via two bastions; frequent_rekey={frequent_rekey}");
+    });
+}
+
+#[test]
+fn automatic_reconnect_retains_the_startup_directory_without_replaying_commands() {
+    let runtime = tokio::runtime::Runtime::new().expect("create reconnect runtime");
+    runtime.block_on(async {
+        let fixture = LocalSshd::start().expect("start local sshd fixture");
+        wait_for_port(fixture.port).await;
+        let configured_directory = fixture.directory.path().join("startup directory");
+        fs::create_dir(&configured_directory).unwrap();
+        let options = || {
+            let mut options = fixture.options();
+            options.startup_directory = Some(configured_directory.to_string_lossy().into_owned());
+            options.startup_command = Some("printf 'once\\n' >> startup-count.txt".into());
+            options
+        };
+        let verify_directory = b"printf 'MOBARUST_%s=%s\\n' 'CWD' \"$PWD\"; exit\n";
+        let expected = format!("MOBARUST_CWD={}\r\n", configured_directory.display());
+        let first = SshConnection::connect(options()).await.unwrap();
+        assert!(
+            shell_output(&first, verify_directory)
+                .await
+                .contains(&expected)
+        );
+        first.disconnect().await.unwrap();
+        let reconnect = SshConnection::connect(options()).await.unwrap();
+        let shell = reconnect.open_shell_after_reconnect(80, 24).await.unwrap();
+        assert!(
+            read_shell_output(shell, verify_directory)
+                .await
+                .contains(&expected)
+        );
+        assert_eq!(
+            fs::read(configured_directory.join("startup-count.txt")).unwrap(),
+            b"once\n"
+        );
+        reconnect.disconnect().await.unwrap();
     });
 }
 

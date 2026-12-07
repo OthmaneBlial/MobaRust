@@ -20,7 +20,7 @@ Run all real-localhost suites with cleanup check: `./tools/local-protocol-lab.sh
 | SSH auth (key, agent, password, keyboard-interactive, wrong credentials) | Real local: `authentication.rs`, `local_sshd.rs` | Native UI prompts not re-checked this round |
 | SSH PTY shell, resize, startup command, env | Real local | — |
 | 14 concurrent SSH sessions (group open) | Real local: 14 sessions, bound 4, connect 209 ms, shells done 496 ms | Native picker and group run driven on 2026-11-19 (2 of 3 hosts, unreachable test hosts fail per host with Retry failed); a native group open against real `sshd` was not clicked |
-| Reconnect after server restart | Real local: `interrupted_transport_recovers_after_the_fixture_server_restarts` | — |
+| Reconnect after server restart | Real local: `interrupted_transport_recovers_after_the_fixture_server_restarts`. A separate OpenSSH regression verifies that a fresh shell retains the startup directory and the startup command writes once across both connections. | An intermittent restarted fixture closed its shell request. See the work log. |
 | Handshake timeout / cancel | Real local | — |
 | SFTP / SCP transfers, interruption and retry, permissions, links | Real local: `local_sshd.rs`, `sftp_bounds.rs`, `sftp_metadata.rs` | — |
 | Remote text editing (encodings, conflicts, permissions) | Real local: `remote_editor.rs` | — |

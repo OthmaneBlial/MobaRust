@@ -488,3 +488,18 @@ Native other-failure retry stops, OpenSSH/PAM restart, sustained workloads,
 broader output ordering and Windows/Linux remain open. Startup can still run
 again after a later approved reconnect; this is not exactly-once execution
 across connection loss.
+
+## Automatic reconnect keeps startup commands explicit (2026-12-07)
+
+An approved startup command opens the first shell. Automatic recovery opens
+another shell in the configured startup directory and displays a reminder for
+profiles with a command. An explicit new connection can ask for approval again.
+
+The local OpenSSH regression opens a shell, writes a marker with its startup
+command, reconnects and prints the working directory. Before the correction
+the marker was written twice. After the correction the directory still
+matched and the marker contained one write.
+
+```sh
+cargo test --locked -p mobarust-ssh --test local_sshd automatic_reconnect_retains_the_startup_directory_without_replaying_commands
+```
