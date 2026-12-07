@@ -1,11 +1,12 @@
-//! Parses SSH and SFTP bookmarks in MobaXterm exports and `MobaXterm.ini`.
+//! Parses MobaXterm exports and `MobaXterm.ini` bookmarks.
 //! Bookmark fields follow the community description of the 26.3 file format.
 //! Credential sections are ignored.
 
 use std::collections::BTreeSet;
 
 use mobarust_core::{
-    AuthMethod, JumpHostRecord, MAX_SSH_JUMP_HOSTS, Protocol, SessionId, SessionRecord,
+    AuthMethod, JumpHostRecord, MAX_SSH_JUMP_HOSTS, Protocol, SerialProfile, SessionId,
+    SessionRecord, TelnetProfile,
 };
 use serde::{Deserialize, Serialize};
 
@@ -147,35 +148,61 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
         }
         let fields: Vec<&str> = segments[2].split('%').map(str::trim).collect();
         let field = |index: usize| fields.get(index).copied().unwrap_or_default();
-        // Field indexes for the private key, gateway hosts/ports/users/keys and login command.
-        let (key_index, gateway, command_index, proxy_index) = match field(0) {
-            MOBAXTERM_SSH_TYPE => (14, Some([8, 9, 10, 15]), Some(7), 19),
-            MOBAXTERM_SFTP_TYPE => (9, None, None, 10),
-            kind => {
+        let kind = field(0);
+        let protocol = match kind {
+            MOBAXTERM_SSH_TYPE | MOBAXTERM_SFTP_TYPE => Protocol::Ssh,
+            "1" => Protocol::Telnet,
+            "8" => Protocol::Serial,
+            _ => {
                 let label = session_type_label(kind);
                 other_types.insert(label.clone());
-                preview.skipped.push(format!(
-                    "{key}: {label} sessions are not imported (SSH and SFTP only)"
-                ));
+                preview
+                    .skipped
+                    .push(format!("{key}: {label} bookmarks are not supported"));
                 continue;
             }
         };
-        if !matches!(field(proxy_index), "" | "0") {
+        if let Some(reason) = match kind {
+            MOBAXTERM_SSH_TYPE if !matches!(field(19), "" | "0") => Some("requires a proxy"),
+            MOBAXTERM_SFTP_TYPE if !matches!(field(10), "" | "0") => Some("requires a proxy"),
+            "1" if !is_direct_telnet_bookmark(&fields) => Some("has unrecognized Telnet options"),
+            _ => None,
+        } {
             preview.skipped.push(format!(
-                "{key}: requires a proxy. Create the connection with a supported route before connecting."
+                "{key}: {reason}. Check how the original bookmark reaches the server."
             ));
             continue;
         }
-        let host = field(1);
+        let serial_profile = if protocol == Protocol::Serial {
+            let Some(profile) = import_serial_profile(&fields) else {
+                preview.skipped.push(format!(
+                    "{key}: serial bookmark needs a recognized device, speed and line settings"
+                ));
+                continue;
+            };
+            Some(profile)
+        } else {
+            None
+        };
+        let host = serial_profile
+            .as_ref()
+            .map_or_else(|| field(1), |profile| profile.device.as_str());
         if host.is_empty() || host.chars().any(char::is_control) {
             preview.skipped.push(format!("{key}: missing remote host"));
             continue;
         }
-        let Some(port) = parse_port(field(2)) else {
+        let port = match protocol {
+            Protocol::Serial => Some(0),
+            Protocol::Telnet => parse_port(field(2), 23),
+            _ => parse_port(field(2), 22),
+        };
+        let Some(port) = port else {
             preview.skipped.push(format!("{key}: invalid port"));
             continue;
         };
-        let username = clean_user(field(3));
+        let username = (protocol == Protocol::Ssh)
+            .then(|| clean_user(field(3)))
+            .flatten();
         if !seen.insert((folder.clone(), key.to_owned())) {
             preview
                 .skipped
@@ -183,21 +210,25 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
             continue;
         }
         let mut notes = vec!["Imported from MobaXterm.".to_owned()];
-        if username.is_none() {
+        if protocol == Protocol::Ssh && username.is_none() {
             notes.push(
                 "No username was saved (MobaXterm default login); set one before connecting."
                     .into(),
             );
         }
-        let (auth, key_note) = key_auth(field(key_index));
+        let (auth, key_note) = match kind {
+            MOBAXTERM_SSH_TYPE => key_auth(field(14)),
+            MOBAXTERM_SFTP_TYPE => key_auth(field(9)),
+            _ => (AuthMethod::None, None),
+        };
         notes.extend(key_note);
         let mut jump_host_profiles = Vec::new();
-        if let Some([hosts, ports, users, keys]) = gateway {
-            let hosts = split_pipe(field(hosts));
+        if kind == MOBAXTERM_SSH_TYPE {
+            let hosts = split_pipe(field(8));
             let (ports, users, keys) = (
-                split_pipe(field(ports)),
-                split_pipe(field(users)),
-                split_pipe(field(keys)),
+                split_pipe(field(9)),
+                split_pipe(field(10)),
+                split_pipe(field(15)),
             );
             if hosts.len() > MAX_SSH_JUMP_HOSTS {
                 preview
@@ -209,7 +240,8 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
                 if gateway_host.is_empty() || gateway_host.chars().any(char::is_control) {
                     break;
                 }
-                let Some(gateway_port) = parse_port(ports.get(index).map_or("", String::as_str))
+                let Some(gateway_port) =
+                    parse_port(ports.get(index).map_or("", String::as_str), 22)
                 else {
                     break;
                 };
@@ -240,9 +272,21 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
                 continue;
             }
         }
-        let startup_command = command_index
-            .map(|index| unescape(field(index)))
+        let startup_command = (kind == MOBAXTERM_SSH_TYPE)
+            .then(|| unescape(field(7)))
             .filter(|command| !command.trim().is_empty());
+        let telnet_profile = (protocol == Protocol::Telnet).then(|| {
+            notes.push("Telnet sends traffic unencrypted.".into());
+            TelnetProfile {
+                terminal: "xterm-256color".into(),
+                encoding: "utf-8".into(),
+                columns: 120,
+                rows: 32,
+            }
+        });
+        if serial_profile.is_some() {
+            notes.push("Serial defaults to 8N1 with no flow control. Check the device path and line settings before connecting.".into());
+        }
         notes.extend(
             segments
                 .get(5)
@@ -252,7 +296,7 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
         let session = SessionRecord {
             id: SessionId::new(),
             name: key.to_owned(),
-            protocol: Protocol::Ssh,
+            protocol,
             hostname: host.to_owned(),
             port,
             username,
@@ -275,8 +319,8 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
                 .collect(),
             jump_host_profiles,
             notes: Some(notes.join(" ")),
-            serial_profile: None,
-            telnet_profile: None,
+            serial_profile,
+            telnet_profile,
             remote_desktop_profile: None,
         };
         if let Err(error) = session.validate() {
@@ -297,7 +341,7 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
     }
     if !preview.candidates.is_empty() {
         preview.warnings.push(
-            "Imported: name, folder, host, port, username, login command, SSH gateways and private-key file names (mapped to ~/.ssh). Never imported: passwords, X11, proxy, terminal and font settings.".into(),
+            "Supported bookmarks keep their folders and connection settings. SSH keys are matched by filename. The importer skips passwords, X11, proxies, and terminal and font preferences.".into(),
         );
     }
     if !ignored_sections.is_empty() {
@@ -348,11 +392,55 @@ pub fn use_agent_for_missing_keys(
     }
 }
 
-fn parse_port(value: &str) -> Option<u16> {
+fn parse_port(value: &str, default: u16) -> Option<u16> {
     if value.is_empty() {
-        return Some(22);
+        return Some(default);
     }
     value.parse::<u16>().ok().filter(|port| *port > 0)
+}
+
+fn is_direct_telnet_bookmark(fields: &[&str]) -> bool {
+    // The verified direct export has these defaults after host and port.
+    const DEFAULTS: &[&str] = &["", "", "2", "", "", "", "", "0", "0", "", "1080", ""];
+    fields
+        .iter()
+        .skip(3)
+        .enumerate()
+        .all(|(index, value)| value.is_empty() || Some(value) == DEFAULTS.get(index))
+}
+
+fn import_serial_profile(fields: &[&str]) -> Option<SerialProfile> {
+    if fields.iter().skip(3).any(|value| !value.is_empty()) {
+        return None;
+    }
+    let label = *fields.get(1)?;
+    let port = label.split_once(" (").map_or(label, |(port, _)| port);
+    let device = if port
+        .get(..3)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("COM"))
+        && port
+            .get(3..)
+            .and_then(|digits| digits.parse::<u32>().ok())
+            .is_some_and(|number| number > 0)
+    {
+        port.to_ascii_uppercase()
+    } else if label.starts_with("/dev/")
+        && !label.chars().any(char::is_control)
+        && !label.split('/').any(|part| matches!(part, "." | ".."))
+    {
+        label.into()
+    } else {
+        return None;
+    };
+    Some(SerialProfile {
+        device,
+        baud_rate: fields.get(2)?.parse().ok()?,
+        data_bits: "eight".into(),
+        stop_bits: "one".into(),
+        parity: "none".into(),
+        flow_control: "none".into(),
+        line_ending: "cr-lf".into(),
+    })
 }
 
 /// "<default>" means MobaXterm's global default login, which is not exported.
@@ -444,10 +532,12 @@ fn find_duplicate(existing: &[SessionRecord], session: &SessionRecord) -> Option
     existing
         .iter()
         .find(|item| {
-            item.protocol == Protocol::Ssh
+            item.protocol == session.protocol
                 && ((item.hostname.eq_ignore_ascii_case(&session.hostname)
                     && item.port == session.port
-                    && item.username == session.username)
+                    && item.username == session.username
+                    && (item.protocol != Protocol::Serial
+                        || item.serial_profile == session.serial_profile))
                     || (item.name == session.name && item.folder == session.folder))
         })
         .map(|item| item.id)
@@ -481,7 +571,7 @@ mod tests {
             preview
                 .skipped
                 .iter()
-                .any(|s| s.contains("RDP sessions are not imported"))
+                .any(|s| s.contains("RDP bookmarks are not supported"))
         );
         assert!(preview.skipped.iter().any(|s| s.contains("invalid port")));
         assert!(
@@ -540,6 +630,57 @@ mod tests {
                 .unwrap()
                 .contains("IGNORED-VALUE")
         );
+    }
+
+    #[test]
+    fn imports_known_direct_telnet_and_serial_bookmarks() {
+        let export = r"[Bookmarks]
+SubRep=Lab\Console
+Router=#98#1%127.0.0.1%%%%2%%%%%0%0%%1080%#monospace
+Console=#131#8%COM3 (USB Serial Port (COM3))%115200#monospace
+Proxy=#98#1%127.0.0.1%23%%%2%%%%%0%1%proxy.example%1080%#monospace
+Legacy serial=#131#8%-2%100115200%3%0%0%1%2%COM2#monospace";
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let mut store = crate::SessionStore::open(&path).unwrap();
+        let preview = store.preview_mobaxterm_bytes(export.as_bytes()).unwrap();
+        assert_eq!(preview.candidates.len(), 2);
+        let telnet = &preview.candidates[0].session;
+        assert_eq!((telnet.protocol, telnet.port), (Protocol::Telnet, 23));
+        assert_eq!(telnet.auth, AuthMethod::None);
+        assert_eq!(telnet.folder.as_deref(), Some("Lab/Console"));
+        assert!(telnet.telnet_profile.is_some());
+        let serial = &preview.candidates[1].session;
+        let profile = serial.serial_profile.as_ref().unwrap();
+        assert_eq!((serial.protocol, serial.port), (Protocol::Serial, 0));
+        assert_eq!(
+            (profile.device.as_str(), profile.baud_rate),
+            ("COM3", 115200)
+        );
+        assert_eq!(preview.skipped.len(), 2);
+        assert!(preview.skipped[0].contains("Telnet options"));
+        assert!(preview.skipped[1].contains("serial bookmark"));
+        let report = store
+            .apply_import(
+                preview
+                    .candidates
+                    .into_iter()
+                    .map(|candidate| ImportDecision {
+                        session: candidate.session,
+                        action: ImportAction::Add,
+                        replace_id: None,
+                    })
+                    .collect(),
+            )
+            .unwrap();
+        assert_eq!(report.imported_count, 2);
+        let reopened = crate::SessionStore::open(&path).unwrap();
+        let saved = reopened.list();
+        assert_eq!(saved[0].protocol, Protocol::Telnet);
+        assert_eq!(saved[1].serial_profile.as_ref().unwrap().device, "COM3");
+        let second = reopened.preview_mobaxterm_bytes(export.as_bytes()).unwrap();
+        assert_eq!(second.candidates[0].duplicate_of, Some(saved[0].id));
+        assert_eq!(second.candidates[1].duplicate_of, Some(saved[1].id));
     }
 
     #[test]

@@ -120,6 +120,11 @@ and an SFTP proxy each produced a skip reason in the import preview. The valid
 direct bookmark remained importable. The existing SSH integration test opened
 a valid imported gateway chain against local OpenSSH.
 
+A mixed fixture saved and reopened a direct Telnet profile and a Windows
+serial profile. Its unknown Telnet options and coded serial layout produced
+skip reasons. Chromium verified the mixed preview and its saved decisions with
+a test backend. The serial import has no physical-device evidence.
+
 Additional evidence for D: the packaged app opened SFTP and listed the initial
 directory over the same authenticated loopback SSH transport as the shell.
 Chromium with a test backend verified the layout in both themes at 1100×680

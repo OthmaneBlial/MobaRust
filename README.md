@@ -62,7 +62,10 @@ mobarust --open-group "Production/Web"
 
 The name can be a full path, a case-insensitive match, or a unique leaf folder name. When a name is ambiguous, MobaRust lists the matches instead of guessing.
 
-## What works today
+## What works on main
+
+The feature list describes the current source. Use the versioned download
+matrix below to check which preview installers are available.
 
 | Area | Status |
 | --- | --- |
@@ -71,7 +74,7 @@ The name can be a full path, a case-insensitive match, or a unique leaf folder n
 | SFTP/SCP transfers, remote text editing | Working against local OpenSSH. Connecting by SSH opens a resizable SFTP panel beside the terminal. The panel remembers its width and visibility |
 | Local, remote and SOCKS5 tunnels | Working; traffic tested through real OpenSSH |
 | One-click groups (open all, open selected, `--open-group`) | Working; 14 concurrent sessions tested on loopback |
-| MobaXterm import | Working for SSH and SFTP bookmarks: folders, host, port, user, login command, SSH gateways, key file names. Windows exports open on any OS. Tested end to end against real local OpenSSH with synthetic exports. RDP, VNC, Telnet and serial bookmarks are listed, not imported |
+| MobaXterm import | SSH, SFTP, direct Telnet and basic serial bookmarks. Folders and supported settings are preserved. The preview explains skipped bookmarks. Synthetic SSH exports were tested with local OpenSSH |
 | Telnet, serial | Working; unencrypted transports are labelled |
 | VNC, RDP | **Experimental**; RDP is not in normal installers |
 
