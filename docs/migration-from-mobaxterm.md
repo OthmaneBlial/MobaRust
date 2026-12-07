@@ -16,6 +16,10 @@ The desktop session list exposes an import action. It reads the user-selected co
 
 Unsupported directives must remain visible in an import report. Imports create configuration and credential references, never silently copied passwords.
 
+SSH profiles with a blank keepalive interval send a probe every 15 seconds
+during silence. Enter `0` to disable probes for a profile. MobaRust preserves
+an explicit `ServerAliveInterval 0` during OpenSSH import.
+
 ## Back up or restore saved sessions
 
 Use **Export MobaRust sessions** in the session sidebar and save the JSON from

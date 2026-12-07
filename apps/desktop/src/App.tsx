@@ -5554,13 +5554,14 @@ function SessionEditor({ session, onClose, onSave }: { session: SavedSession; on
       : "",
   );
   const [keyRef, setKeyRef] = useState(session.auth.kind === "privateKey" ? session.auth.keyRef : "");
-  const [serverAliveInterval, setServerAliveInterval] = useState(String(session.server_alive_interval ?? 0));
+  const [serverAliveInterval, setServerAliveInterval] = useState(session.server_alive_interval?.toString() ?? "");
   const [authError, setAuthError] = useState<string | null>(null);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const normalizedTags = [...new Set(tags.split(",").map((tag) => tag.trim()).filter(Boolean))];
     let auth = session.auth;
+    const parsedServerAliveInterval = serverAliveInterval.trim() ? Number(serverAliveInterval) : null;
     let environment = session.environment ?? [];
     if (supportsStartup || isRemoteDesktop) setAuthError(null);
     if (supportsStartup) {
@@ -5572,9 +5573,8 @@ function SessionEditor({ session, onClose, onSave }: { session: SavedSession; on
       }
     }
     if (isSsh) {
-      const parsedServerAliveInterval = Number(serverAliveInterval);
-      if (!Number.isInteger(parsedServerAliveInterval) || parsedServerAliveInterval < 0 || parsedServerAliveInterval > MAX_SERVER_ALIVE_INTERVAL_SECONDS) {
-        setAuthError(`ServerAliveInterval must be between 0 and ${MAX_SERVER_ALIVE_INTERVAL_SECONDS} seconds.`);
+      if (parsedServerAliveInterval !== null && (!Number.isInteger(parsedServerAliveInterval) || parsedServerAliveInterval < 0 || parsedServerAliveInterval > MAX_SERVER_ALIVE_INTERVAL_SECONDS)) {
+        setAuthError(`The keepalive interval must be a whole number between 0 and ${MAX_SERVER_ALIVE_INTERVAL_SECONDS} seconds.`);
         return;
       }
       if (authKind === "password" || authKind === "keyboardInteractive") {
@@ -5627,7 +5627,7 @@ function SessionEditor({ session, onClose, onSave }: { session: SavedSession; on
       environment,
       auth,
       remote_desktop_profile: remoteDesktopProfile,
-      server_alive_interval: isSsh && Number(serverAliveInterval) === 0 ? null : isSsh ? Number(serverAliveInterval) : session.server_alive_interval ?? null,
+      server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
     });
   };
 
@@ -5758,9 +5758,9 @@ function SessionEditor({ session, onClose, onSave }: { session: SavedSession; on
           <span className="settings-section-label">SSH authentication</span>
           <div className="session-editor-grid">
             <label className="quick-connect-wide">
-              ServerAliveInterval <span className="optional">optional · seconds</span>
-              <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} onChange={(event) => setServerAliveInterval(event.target.value)} />
-              <small>0 disables SSH keepalives. The bounded value is applied by the native SSH transport.</small>
+              Keepalive interval <span className="optional">optional · seconds</span>
+              <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
+              <small>Leave blank for the 15-second default. Enter 0 to disable keepalives.</small>
             </label>
             <label className="quick-connect-wide">
               Remote environment <span className="optional">optional · NAME=value per line</span>
@@ -5964,7 +5964,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
   const [x11Enabled, setX11Enabled] = useState(false);
   const [x11Display, setX11Display] = useState("");
   const [x11SingleConnection, setX11SingleConnection] = useState(false);
-  const [serverAliveInterval, setServerAliveInterval] = useState("0");
+  const [serverAliveInterval, setServerAliveInterval] = useState("");
   const [environmentText, setEnvironmentText] = useState("");
   const [jumpHost, setJumpHost] = useState("");
   const [jumpPort, setJumpPort] = useState("22");
@@ -6094,9 +6094,9 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
           ? { method: "keyboardInteractive" as const, credentialId }
         : { method: "password" as const, credentialId };
     const parsedJumpPort = Number(jumpPort);
-    const parsedServerAliveInterval = Number(serverAliveInterval);
-    if (!Number.isInteger(parsedServerAliveInterval) || parsedServerAliveInterval < 0 || parsedServerAliveInterval > MAX_SERVER_ALIVE_INTERVAL_SECONDS) {
-      setUriError(`ServerAliveInterval must be between 0 and ${MAX_SERVER_ALIVE_INTERVAL_SECONDS} seconds.`);
+    const parsedServerAliveInterval = serverAliveInterval.trim() ? Number(serverAliveInterval) : undefined;
+    if (parsedServerAliveInterval !== undefined && (!Number.isInteger(parsedServerAliveInterval) || parsedServerAliveInterval < 0 || parsedServerAliveInterval > MAX_SERVER_ALIVE_INTERVAL_SECONDS)) {
+      setUriError(`The keepalive interval must be a whole number between 0 and ${MAX_SERVER_ALIVE_INTERVAL_SECONDS} seconds.`);
       return;
     }
     let environment: Array<[string, string]>;
@@ -6318,9 +6318,9 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                     <input value={pinnedFingerprint} onChange={(event) => setPinnedFingerprint(event.target.value)} placeholder="SHA256:... (for deliberate first trust)" />
                   </label>
                   <label className="quick-connect-wide">
-                    ServerAliveInterval <span className="optional">optional · seconds</span>
-                    <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} onChange={(event) => setServerAliveInterval(event.target.value)} />
-                    <small>0 disables SSH keepalives. The value is applied inside the native SSH layer.</small>
+                    Keepalive interval <span className="optional">optional · seconds</span>
+                    <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
+                    <small>Leave blank for the 15-second default. Enter 0 to disable keepalives.</small>
                   </label>
                   <label className="quick-connect-wide">
                     Remote environment <span className="optional">optional · NAME=value per line</span>

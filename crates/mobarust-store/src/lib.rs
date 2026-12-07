@@ -1076,7 +1076,7 @@ impl SessionStore {
             let server_alive_interval = options
                 .get("serveraliveinterval")
                 .and_then(|interval| interval.parse::<u64>().ok())
-                .filter(|seconds| *seconds > 0 && *seconds <= MAX_SERVER_ALIVE_INTERVAL_SECONDS);
+                .filter(|seconds| *seconds <= MAX_SERVER_ALIVE_INTERVAL_SECONDS);
             let session = SessionRecord {
                 id: SessionId::new(),
                 name: alias.clone(),
@@ -2667,7 +2667,7 @@ mod tests {
     }
 
     #[test]
-    fn imports_keepalive_zero_or_out_of_range_values_without_applying_them() {
+    fn preserves_disabled_keepalives_and_uses_the_default_for_out_of_range_values() {
         let directory = tempdir().unwrap();
         let path = directory.path().join("config");
         fs::write(
@@ -2683,7 +2683,7 @@ mod tests {
         let report = store.import_openssh_config(&path).unwrap();
 
         assert_eq!(report.imported.len(), 2);
-        assert_eq!(report.imported[0].server_alive_interval, None);
+        assert_eq!(report.imported[0].server_alive_interval, Some(0));
         assert_eq!(report.imported[1].server_alive_interval, None);
         assert_eq!(
             report.imported[0].notes.as_deref(),

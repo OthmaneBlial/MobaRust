@@ -91,6 +91,13 @@ validated export, the original's exact bytes in a private backup, and refusal
 to replace a newer or externally repaired file. The sidebar recovery controls
 still need a native click-through.
 
+Additional native process evidence for C: the command-line group opener
+authenticated to two OpenSSH daemons before both were frozen. With the old
+policy the unset profile's socket was still open at 68 seconds. With the
+15-second default it retired in 59.61 seconds and authenticated on a new socket
+after resume. The explicit-zero profile kept its socket throughout. Window
+status and scrollback still need a native click-through.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

@@ -44,6 +44,7 @@ const TRANSFER_PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(100);
 const TRANSFER_PROGRESS_MIN_BYTES: u64 = 8 * 1024 * 1024;
 const DEFAULT_SSH_RECONNECT_ATTEMPTS: u8 = 3;
 const DEFAULT_SSH_CONNECT_TIMEOUT_MS: u64 = 12_000;
+const DEFAULT_SSH_KEEPALIVE_SECONDS: u64 = 15;
 const SSH_STABLE_SHELL_DURATION: Duration = Duration::from_secs(30);
 const X11_CHANNEL_LIMIT: usize = 8;
 const TUNNEL_PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -63,7 +64,7 @@ pub struct SshConnectRequest {
     pub jump_hosts: Vec<SshJumpHostRequest>,
     #[serde(default)]
     pub x11: Option<SshX11Request>,
-    /// OpenSSH `ServerAliveInterval` value in seconds. Zero disables it.
+    /// SSH keepalive seconds. Omission uses the desktop default. Zero disables it.
     #[serde(default)]
     pub server_alive_interval: Option<u64>,
     /// Explicit environment entries for the target shell. Values are
@@ -152,8 +153,8 @@ pub struct SshJumpHostRequest {
     pub known_hosts_path: Option<String>,
     #[serde(default)]
     pub pinned_fingerprint: Option<String>,
-    /// OpenSSH `ServerAliveInterval` value in seconds for this hop. Zero
-    /// disables it.
+    /// SSH keepalive seconds for this hop. Omission uses the desktop default.
+    /// Zero disables it.
     #[serde(default)]
     pub server_alive_interval: Option<u64>,
 }
@@ -1923,13 +1924,13 @@ async fn connect_transport(
 fn server_alive_interval_duration(
     seconds: Option<u64>,
 ) -> Result<Option<Duration>, SshManagerError> {
-    match seconds {
-        None | Some(0) => Ok(None),
-        Some(seconds) if seconds <= MAX_SERVER_ALIVE_INTERVAL_SECONDS => {
+    match seconds.unwrap_or(DEFAULT_SSH_KEEPALIVE_SECONDS) {
+        0 => Ok(None),
+        seconds if seconds <= MAX_SERVER_ALIVE_INTERVAL_SECONDS => {
             Ok(Some(Duration::from_secs(seconds)))
         }
-        Some(_) => Err(SshManagerError::InvalidRequest(format!(
-            "ServerAliveInterval must be between 1 and {MAX_SERVER_ALIVE_INTERVAL_SECONDS} seconds"
+        _ => Err(SshManagerError::InvalidRequest(format!(
+            "ServerAliveInterval must be between 0 and {MAX_SERVER_ALIVE_INTERVAL_SECONDS} seconds"
         ))),
     }
 }
@@ -4565,7 +4566,10 @@ mod tests {
 
     #[test]
     fn server_alive_interval_maps_to_a_bounded_native_duration() {
-        assert_eq!(server_alive_interval_duration(None).unwrap(), None);
+        assert_eq!(
+            server_alive_interval_duration(None).unwrap(),
+            Some(Duration::from_secs(15))
+        );
         assert_eq!(server_alive_interval_duration(Some(0)).unwrap(), None);
         assert_eq!(
             server_alive_interval_duration(Some(30)).unwrap(),

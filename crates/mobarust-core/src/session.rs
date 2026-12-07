@@ -272,8 +272,8 @@ pub struct JumpHostRecord {
     pub known_hosts_path: Option<String>,
     #[serde(default)]
     pub pinned_fingerprint: Option<String>,
-    /// SSH keepalive interval in seconds for this hop. `None` or `Some(0)`
-    /// disables it.
+    /// SSH keepalive interval in seconds for this hop. `None` uses the client
+    /// default. `Some(0)` disables it.
     #[serde(default)]
     pub server_alive_interval: Option<u64>,
 }
@@ -300,7 +300,8 @@ pub struct SessionRecord {
     pub x11_display: Option<String>,
     #[serde(default)]
     pub x11_single_connection: bool,
-    /// SSH keepalive interval in seconds. `None` or `Some(0)` disables it.
+    /// SSH keepalive interval in seconds. `None` uses the client default.
+    /// `Some(0)` disables it.
     #[serde(default)]
     pub server_alive_interval: Option<u64>,
     pub folder: Option<String>,
