@@ -504,6 +504,9 @@ type SessionImportReport = {
   skipped: string[];
 };
 
+type SessionListProblem = { message: string; canRestore: boolean };
+type SessionListResponse = { sessions: SavedSession[]; problem: SessionListProblem | null };
+
 type SessionNotice = string | { message: string; details: string[]; total: number };
 
 type SnippetRecord = {
@@ -1532,7 +1535,7 @@ function App() {
   const zoomPersistTimerRef = useRef<number | null>(null);
   const [portableVaultStatus, setPortableVaultStatus] = useState<PortableVaultStatus | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
-  const [sessionListError, setSessionListError] = useState<string | null>(null);
+  const [sessionListError, setSessionListError] = useState<SessionListProblem | null>(null);
   const [sessionNotice, setSessionNotice] = useState<SessionNotice | null>(null);
   const [closing, setClosing] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 720px)").matches);
@@ -2192,14 +2195,14 @@ function App() {
 
   const refreshSavedSessions = useCallback(() => {
     if (!IS_TAURI) return;
-    void invoke<SavedSession[]>("session_list")
-      .then((sessions) => {
-        sessionsLoadedRef.current = true;
+    void invoke<SessionListResponse>("session_list")
+      .then(({ sessions, problem }) => {
+        sessionsLoadedRef.current = !problem;
         setSavedSessions(sessions);
         setSessionRows(sessions.map(toSessionListItem));
-        setSessionListError(null);
+        setSessionListError(problem);
       })
-      .catch((error) => setSessionListError(`Saved sessions could not be loaded: ${String(error)}`));
+      .catch((error) => setSessionListError({ message: `Saved sessions could not be loaded: ${String(error)}`, canRestore: false }));
   }, []);
 
   const refreshSettings = useCallback(() => {
@@ -2770,6 +2773,19 @@ function App() {
       setConnectionError(null);
     } catch (error) {
       setConnectionError(`Session import failed: ${String(error)}`);
+    }
+  }, [refreshSavedSessions]);
+
+  const restoreSessions = useCallback(async () => {
+    const json = await promptText("Paste a saved MobaRust session export. Restoring it will keep a copy of the damaged session file.", "", { multiline: true });
+    if (!json?.trim()) return;
+    try {
+      const backup = await invoke<string>("session_restore", { payload: { json } });
+      refreshSavedSessions();
+      setSessionNotice(`Sessions restored. The original file was saved at ${backup}.`);
+      setConnectionError(null);
+    } catch (error) {
+      setConnectionError(`Session recovery failed: ${String(error)}`);
     }
   }, [refreshSavedSessions]);
 
@@ -4401,10 +4417,14 @@ function App() {
           </nav>
 
           <div className="session-list">
-            <div className="list-heading"><span>{recentOnly ? "Recent sessions" : favoritesOnly ? "Favorite sessions" : "Sessions"}</span><span className="list-actions"><button aria-label="Import MobaXterm sessions" title="Import MobaXterm sessions (.mxtsessions / MobaXterm.ini)" onClick={() => setMobaXtermImportOpen(true)}><FolderPlus size={14} /></button><button aria-label="Import OpenSSH config" title="Import OpenSSH config" onClick={importOpenSshConfig}><Upload size={14} /></button><button aria-label="Import MobaRust session export" title="Import MobaRust session export" onClick={importSessions}><ArrowDownToLine size={14} /></button><button aria-label="Export MobaRust sessions" title="Export secret-free session definitions" onClick={exportSessions}><ArrowUpFromLine size={14} /></button></span></div>
-            {sessionListError && <div className="connect-error" role="alert"><span>{sessionListError}</span><button type="button" className="outline-button" onClick={refreshSavedSessions}>Retry</button></div>}
+            <div className="list-heading"><span>{recentOnly ? "Recent sessions" : favoritesOnly ? "Favorite sessions" : "Sessions"}</span><span className="list-actions"><button aria-label="Import MobaXterm sessions" title="Import MobaXterm sessions (.mxtsessions / MobaXterm.ini)" onClick={() => setMobaXtermImportOpen(true)} disabled={!!sessionListError}><FolderPlus size={14} /></button><button aria-label="Import OpenSSH config" title="Import OpenSSH config" onClick={importOpenSshConfig} disabled={!!sessionListError}><Upload size={14} /></button><button aria-label="Import MobaRust session export" title="Import MobaRust session export" onClick={importSessions} disabled={!!sessionListError}><ArrowDownToLine size={14} /></button><button aria-label="Export MobaRust sessions" title="Export secret-free session definitions" onClick={exportSessions} disabled={!!sessionListError}><ArrowUpFromLine size={14} /></button></span></div>
+            {sessionListError && <div className="connect-error" role="alert">
+              <span>{sessionListError.message}</span>
+              <div><button type="button" className="outline-button" onClick={refreshSavedSessions}>Retry</button>{" "}
+                {sessionListError.canRestore && <button type="button" className="outline-button" onClick={restoreSessions}>Restore export</button>}</div>
+            </div>}
             {sessionTree}
-            {filteredSessions.length === 0 && <div className="empty-search">No matching sessions</div>}
+            {!sessionListError && filteredSessions.length === 0 && <div className="empty-search">No matching sessions</div>}
           </div>
 
           <div className="sidebar-footer">

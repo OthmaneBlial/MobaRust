@@ -18,7 +18,7 @@ use mobarust_remote_desktop::HelperCommand;
 use mobarust_ssh::{SshError, SshFingerprintOptions, SshHostKeyInspection, inspect_host_key};
 use mobarust_store::{
     AuditStore, ImportDecision, MacroStore, MobaXtermPreview, OpenSshImportReport,
-    SessionImportReport, SessionStore, SettingsStore, SnippetStore,
+    SessionImportReport, SessionStore, SettingsStore, SnippetStore, StoreError,
 };
 use mobarust_vault::{
     CredentialId, CredentialLookup, PlatformVault, PortableVault, SecretMaterial, VaultError,
@@ -410,11 +410,40 @@ fn diagnostic_export() -> Result<String, String> {
 }
 
 #[tauri::command]
-fn session_list(store: State<'_, Mutex<SessionStore>>) -> Result<Vec<SessionRecord>, String> {
-    store
+fn session_list(store: State<'_, Mutex<SessionStore>>) -> Result<SessionListResponse, String> {
+    let mut store = store
         .lock()
-        .map_err(|_| "session store lock poisoned".to_owned())
-        .map(|store| store.list().to_vec())
+        .map_err(|_| "session store lock poisoned".to_owned())?;
+    store.retry_load();
+    let problem = store.load_error().map(|error| SessionListProblem {
+        message: match error {
+            StoreError::UnsupportedSchema { version, .. } => format!(
+                "Saved sessions use catalog version {version}. Open them in a compatible version of MobaRust."
+            ),
+            error if error.allows_session_restore() => {
+                "Saved sessions are damaged. Restore a MobaRust export to recover them. The original file will be kept as a backup.".to_owned()
+            }
+            _ => "MobaRust could not read saved sessions. Check the session data file and its permissions, then retry.".to_owned(),
+        },
+        can_restore: error.allows_session_restore(),
+    });
+    Ok(SessionListResponse {
+        sessions: store.list().to_vec(),
+        problem,
+    })
+}
+
+#[derive(Serialize)]
+struct SessionListResponse {
+    sessions: Vec<SessionRecord>,
+    problem: Option<SessionListProblem>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionListProblem {
+    message: String,
+    can_restore: bool,
 }
 
 fn validate_session_credential_references(session: &SessionRecord) -> Result<(), String> {
@@ -647,6 +676,23 @@ fn session_import(
         .map_err(|_| "session store lock poisoned".to_owned())?
         .import_json(&payload.json)
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn session_restore(
+    app: tauri::AppHandle,
+    payload: ImportSessionRequest,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Mutex<SessionStore>>()
+            .lock()
+            .map_err(|_| "session store lock poisoned".to_owned())?
+            .restore_session_export(&payload.json)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "session recovery could not finish".to_owned())?
 }
 
 #[tauri::command]
@@ -2159,8 +2205,7 @@ fn main() {
                 path: data_dir.join("vault.bin"),
                 vault: portable_vault,
             });
-            let mut store = SessionStore::open(data_dir.join("sessions.json"))
-                .map_err(|error| error.to_string())?;
+            let mut store = SessionStore::open_for_desktop(data_dir.join("sessions.json"));
             let settings = SettingsStore::open(data_dir.join("settings.json"))
                 .map_err(|error| error.to_string())?;
             let snippets = SnippetStore::open(data_dir.join("snippets.json"))
@@ -2169,7 +2214,7 @@ fn main() {
                 .map_err(|error| error.to_string())?;
             let audit =
                 AuditStore::open(data_dir.join("audit.json")).map_err(|error| error.to_string())?;
-            if store.list().is_empty() {
+            if store.load_error().is_none() && store.list().is_empty() {
                 store
                     .save(SessionRecord::local_terminal("Local workstation"))
                     .map_err(|error| error.to_string())?;
@@ -2194,6 +2239,7 @@ fn main() {
             launch_open_group,
             session_export,
             session_import,
+            session_restore,
             session_set_favorite,
             session_touch,
             settings_get,

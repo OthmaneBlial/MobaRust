@@ -27,6 +27,7 @@
 - Automatic reconnect opens the configured startup directory and leaves commands for explicit user action in `9b59a73`. The OpenSSH regression recorded two writes before the fix and one after it. The SSH suite passed with the fixture readiness correction.
 - Disposable OpenSSH fixtures now wait for their own daemon to bind (`test(ssh): verify fixture listener ownership`). A competing listener caused startup to fail as expected, and the focused SSH suite passed.
 - After forced exit tests, a process sample caught AppKit waiting on its crash-recovery alert. The disposable launcher now requests fresh macOS window state (`fix(test): bypass AppKit window restoration in the lab`). An isolated process launched with the option established two real SSH connections. The launcher regression verifies argument forwarding.
+- The packaged Mac app opened a local shell with both a truncated catalog and a newer catalog, and both files stayed byte-for-byte unchanged (`fix(store): recover saved sessions without discarding the original`). Store tests recovered a validated export, checked the private backup and refused overwriting a file repaired outside the app. Full checks and the protocol lab passed.
 
 ## Blocked
 

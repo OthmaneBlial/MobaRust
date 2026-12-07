@@ -83,6 +83,14 @@ its launcher with the expected disposable environment.
 | G. Security refusals | The command-line group opener did not establish a connection to a loopback daemon after its key changed from the saved pin. The isolated audit recorded both fixture failures. Wire tests distinguish final-target and bastion rejections and require verification before authentication. | Observe the changed-key message in the window and exercise native password and passphrase prompts, Escape and concurrent requests. |
 | H. Leaving | Native menu Quit released an active app PID and its local SSH forward. A separate command-line run stopped the packaged app with `SIGKILL` while a session-store temporary file existed. The committed file retained all 200 generated profiles. Relaunch opened a saved loopback profile, and the recorded child PIDs exited. | Quit during a transfer and a full repeat against the final source remain open. |
 
+Store recovery evidence for H: the packaged app opened a local shell with a
+truncated catalog and again with a newer catalog whose record format differed.
+Both original files stayed byte-for-byte unchanged. Stopping each of those
+test launches ended its recorded shell. Rust tests verified restoring from a
+validated export, the original's exact bytes in a private backup, and refusal
+to replace a newer or externally repaired file. The sidebar recovery controls
+still need a native click-through.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

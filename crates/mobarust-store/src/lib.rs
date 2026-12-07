@@ -50,6 +50,21 @@ pub enum StoreError {
     SessionImportTooLarge,
     #[error("session store uses an unsupported schema version {version}")]
     UnsupportedSchema { path: PathBuf, version: u32 },
+    #[error("saved sessions are unavailable. See the session sidebar for recovery options")]
+    SessionCatalogUnavailable,
+    #[error("the saved session file has changed. Retry loading saved sessions before restoring")]
+    SessionRecoveryConflict,
+    #[error("the export has duplicate session IDs")]
+    SessionRecoveryDuplicateId,
+    #[error("the session catalog exceeds the 64 MiB limit")]
+    SessionCatalogTooLarge,
+    #[error(
+        "could not back up the original session file. Check available disk space and write permissions"
+    )]
+    SessionRecoveryBackup {
+        #[source]
+        source: io::Error,
+    },
     #[error("saved session is invalid: {0}")]
     InvalidSession(#[from] mobarust_core::SessionValidationError),
     #[error("could not serialize session store")]
@@ -161,11 +176,22 @@ impl fmt::Debug for StoreError {
     }
 }
 
+impl StoreError {
+    pub fn allows_session_restore(&self) -> bool {
+        matches!(self, Self::Decode { .. } | Self::InvalidSession(_))
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoreFile {
     schema_version: u32,
     sessions: Vec<SessionRecord>,
+}
+
+#[derive(Deserialize)]
+struct StoreVersion {
+    schema_version: u32,
 }
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 1;
@@ -232,6 +258,7 @@ struct OpenSshHostBlock {
 pub struct SessionStore {
     path: PathBuf,
     sessions: Vec<SessionRecord>,
+    unavailable: Option<StoreError>,
 }
 
 /// Versioned, non-secret application preferences stored separately from the
@@ -746,30 +773,55 @@ impl SessionStore {
             source,
         })?;
         let sessions = if exists {
-            let bytes = read_local_store_file(&path).map_err(|source| StoreError::Read {
-                path: path.clone(),
-                source,
-            })?;
-            let file: StoreFile =
-                serde_json::from_slice(&bytes).map_err(|source| StoreError::Decode {
-                    path: path.clone(),
-                    source,
-                })?;
-            if file.schema_version != CURRENT_SCHEMA_VERSION {
-                return Err(StoreError::UnsupportedSchema {
-                    path,
-                    version: file.schema_version,
-                });
-            }
-            for session in &file.sessions {
-                session.validate()?;
-            }
-            file.sessions
+            read_session_catalog(&read_session_catalog_bytes(&path)?, &path)?
         } else {
             Vec::new()
         };
 
-        Ok(Self { path, sessions })
+        Ok(Self {
+            path,
+            sessions,
+            unavailable: None,
+        })
+    }
+
+    /// Keep the desktop usable when its catalog cannot be loaded.
+    pub fn open_for_desktop(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        match Self::open(path.clone()) {
+            Ok(store) => store,
+            Err(error) => Self {
+                path,
+                sessions: Vec::new(),
+                unavailable: Some(error),
+            },
+        }
+    }
+
+    pub fn load_error(&self) -> Option<&StoreError> {
+        self.unavailable.as_ref()
+    }
+
+    pub fn retry_load(&mut self) {
+        if self.unavailable.is_none() {
+            return;
+        }
+        match read_session_catalog_bytes(&self.path)
+            .and_then(|bytes| read_session_catalog(&bytes, &self.path))
+        {
+            Ok(sessions) => {
+                self.sessions = sessions;
+                self.unavailable = None;
+            }
+            Err(error) => self.unavailable = Some(error),
+        }
+    }
+
+    fn check_available(&self) -> Result<(), StoreError> {
+        if self.unavailable.is_some() {
+            return Err(StoreError::SessionCatalogUnavailable);
+        }
+        Ok(())
     }
 
     pub fn path(&self) -> &Path {
@@ -781,6 +833,7 @@ impl SessionStore {
     }
 
     pub fn save(&mut self, session: SessionRecord) -> Result<SessionRecord, StoreError> {
+        self.check_available()?;
         session.validate()?;
         let previous = self.sessions.clone();
         if let Some(existing) = self.sessions.iter_mut().find(|item| item.id == session.id) {
@@ -796,6 +849,7 @@ impl SessionStore {
     }
 
     pub fn delete(&mut self, id: SessionId) -> Result<bool, StoreError> {
+        self.check_available()?;
         let previous = self.sessions.clone();
         let original_len = self.sessions.len();
         self.sessions.retain(|session| session.id != id);
@@ -808,6 +862,7 @@ impl SessionStore {
     }
 
     pub fn set_favorite(&mut self, id: SessionId, favorite: bool) -> Result<bool, StoreError> {
+        self.check_available()?;
         let previous = self.sessions.clone();
         let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) else {
             return Ok(false);
@@ -829,6 +884,7 @@ impl SessionStore {
     }
 
     pub fn touch_at(&mut self, id: SessionId, timestamp: u64) -> Result<bool, StoreError> {
+        self.check_available()?;
         let previous = self.sessions.clone();
         let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) else {
             return Ok(false);
@@ -844,32 +900,24 @@ impl SessionStore {
     /// Serializes only the versioned session catalog. The format contains
     /// credential references, never credential material.
     pub fn export_json(&self) -> Result<String, StoreError> {
-        serde_json::to_string_pretty(&StoreFile {
+        self.check_available()?;
+        let json = serde_json::to_string_pretty(&StoreFile {
             schema_version: CURRENT_SCHEMA_VERSION,
             sessions: self.sessions.clone(),
         })
-        .map_err(StoreError::Encode)
+        .map_err(StoreError::Encode)?;
+        if json.len() > MAX_LOCAL_STORE_FILE_BYTES {
+            return Err(StoreError::SessionCatalogTooLarge);
+        }
+        Ok(json)
     }
 
     /// Adds new sessions from a previously exported secret-free catalog.
     /// Existing IDs are kept unchanged; malformed or unknown-schema input
     /// fails before the current store is changed.
     pub fn import_json(&mut self, json: &str) -> Result<SessionImportReport, StoreError> {
-        if json.len() > MAX_IMPORT_JSON_BYTES {
-            return Err(StoreError::SessionImportTooLarge);
-        }
-        let source = PathBuf::from("<session-import>");
-        let file: StoreFile =
-            serde_json::from_str(json).map_err(|decode_error| StoreError::Decode {
-                path: source.clone(),
-                source: decode_error,
-            })?;
-        if file.schema_version != CURRENT_SCHEMA_VERSION {
-            return Err(StoreError::UnsupportedSchema {
-                path: source,
-                version: file.schema_version,
-            });
-        }
+        self.check_available()?;
+        let file = decode_session_export(json)?;
         let mut imported_count = 0;
         let mut skipped = Vec::new();
         let mut changed = false;
@@ -898,6 +946,62 @@ impl SessionStore {
         })
     }
 
+    /// Replace a damaged catalog only after saving its original bytes.
+    pub fn restore_session_export(&mut self, json: &str) -> Result<PathBuf, StoreError> {
+        if !self
+            .load_error()
+            .is_some_and(StoreError::allows_session_restore)
+        {
+            return Err(StoreError::SessionRecoveryConflict);
+        }
+        let sessions = decode_session_export(json)?.sessions;
+        let mut ids = HashSet::with_capacity(sessions.len());
+        for session in &sessions {
+            session.validate()?;
+            if !ids.insert(session.id) {
+                return Err(StoreError::SessionRecoveryDuplicateId);
+            }
+        }
+        let original = read_session_catalog_bytes(&self.path)?;
+        match read_session_catalog(&original, &self.path) {
+            Ok(_) => return Err(StoreError::SessionRecoveryConflict),
+            Err(error) if !error.allows_session_restore() => return Err(error),
+            Err(_) => {}
+        }
+
+        let backup_path = self
+            .path
+            .with_file_name(format!("sessions.recovery-{}.json", Uuid::new_v4()));
+        let backup_error = |source| StoreError::SessionRecoveryBackup { source };
+        let mut backup = private_temp_options()
+            .open(&backup_path)
+            .map_err(backup_error)?;
+        let backup_written = backup.write_all(&original).and_then(|()| backup.sync_all());
+        drop(backup);
+        if let Err(source) = backup_written {
+            let _ = fs::remove_file(&backup_path);
+            return Err(backup_error(source));
+        }
+        #[cfg(unix)]
+        fs::File::open(
+            self.path
+                .parent()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+        )
+        .and_then(|parent| parent.sync_all())
+        .map_err(backup_error)?;
+
+        let replacement = Self {
+            path: self.path.clone(),
+            sessions,
+            unavailable: None,
+        };
+        replacement.persist_if_unchanged(Some(&original))?;
+        *self = replacement;
+        Ok(backup_path)
+    }
+
     /// Imports the commonly used, secret-free connection fields from an
     /// OpenSSH config. Unsupported directives are returned in the report so a
     /// user can see the boundary instead of receiving a misleadingly partial
@@ -906,6 +1010,7 @@ impl SessionStore {
         &mut self,
         path: impl Into<PathBuf>,
     ) -> Result<OpenSshImportReport, StoreError> {
+        self.check_available()?;
         let path = path.into();
         let contents = read_openssh_config(&path)?;
         let (blocks, unsupported_directives) = parse_openssh_config(&contents);
@@ -1029,6 +1134,7 @@ impl SessionStore {
         &self,
         path: impl Into<PathBuf>,
     ) -> Result<MobaXtermPreview, StoreError> {
+        self.check_available()?;
         let path = path.into();
         let bytes = read_import_bytes(&path)?;
         self.preview_mobaxterm_bytes(&bytes)
@@ -1036,6 +1142,7 @@ impl SessionStore {
 
     /// Parses MobaXterm export bytes chosen by the user (bounded to 1 MiB).
     pub fn preview_mobaxterm_bytes(&self, bytes: &[u8]) -> Result<MobaXtermPreview, StoreError> {
+        self.check_available()?;
         if bytes.len() > MAX_OPENSSH_CONFIG_BYTES {
             return Err(StoreError::ImportTooLarge(PathBuf::from(
                 "<mobaxterm-import>",
@@ -1058,6 +1165,7 @@ impl SessionStore {
         &mut self,
         decisions: Vec<ImportDecision>,
     ) -> Result<SessionImportReport, StoreError> {
+        self.check_available()?;
         let previous = self.sessions.clone();
         let mut imported_count = 0;
         let mut skipped = Vec::new();
@@ -1113,17 +1221,16 @@ impl SessionStore {
     }
 
     fn persist(&self) -> Result<(), StoreError> {
+        self.persist_if_unchanged(None)
+    }
+
+    fn persist_if_unchanged(&self, original: Option<&[u8]>) -> Result<(), StoreError> {
+        let json = self.export_json()?;
         let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent).map_err(|source| StoreError::Write {
             path: parent.to_path_buf(),
             source,
         })?;
-
-        let bytes = serde_json::to_vec_pretty(&StoreFile {
-            schema_version: CURRENT_SCHEMA_VERSION,
-            sessions: self.sessions.clone(),
-        })
-        .map_err(StoreError::Encode)?;
 
         let file_name = self
             .path
@@ -1138,23 +1245,69 @@ impl SessionStore {
                 source,
             })?;
 
-        let write_result = (|| -> io::Result<()> {
-            temporary.write_all(&bytes)?;
-            temporary.sync_all()?;
-            drop(temporary);
-            replace_file(&temporary_path, &self.path)
-        })();
-
-        if let Err(source) = write_result {
-            let _ = fs::remove_file(&temporary_path);
-            return Err(StoreError::Write {
+        let write_result = (|| -> Result<(), StoreError> {
+            let write_error = |source| StoreError::Write {
                 path: self.path.clone(),
                 source,
-            });
-        }
+            };
+            temporary.write_all(json.as_bytes()).map_err(write_error)?;
+            temporary.sync_all().map_err(write_error)?;
+            drop(temporary);
+            if let Some(original) = original
+                && read_session_catalog_bytes(&self.path)? != original
+            {
+                return Err(StoreError::SessionRecoveryConflict);
+            }
+            replace_file(&temporary_path, &self.path).map_err(write_error)
+        })();
 
-        Ok(())
+        if write_result.is_err() {
+            let _ = fs::remove_file(&temporary_path);
+        }
+        write_result
     }
+}
+
+fn read_session_catalog_bytes(path: &Path) -> Result<Vec<u8>, StoreError> {
+    read_local_store_file(path).map_err(|source| StoreError::Read {
+        path: path.to_owned(),
+        source,
+    })
+}
+
+fn read_session_catalog(bytes: &[u8], path: &Path) -> Result<Vec<SessionRecord>, StoreError> {
+    let file = decode_session_catalog(bytes, path)?;
+    for session in &file.sessions {
+        session.validate()?;
+    }
+    Ok(file.sessions)
+}
+
+fn decode_session_export(json: &str) -> Result<StoreFile, StoreError> {
+    if json.len() > MAX_IMPORT_JSON_BYTES {
+        return Err(StoreError::SessionImportTooLarge);
+    }
+    decode_session_catalog(json.as_bytes(), Path::new("<session-import>"))
+}
+
+fn decode_session_catalog(bytes: &[u8], path: &Path) -> Result<StoreFile, StoreError> {
+    let version = match serde_json::from_slice::<StoreFile>(bytes) {
+        Ok(file) if file.schema_version == CURRENT_SCHEMA_VERSION => return Ok(file),
+        Ok(file) => file.schema_version,
+        Err(source) => match serde_json::from_slice::<StoreVersion>(bytes) {
+            Ok(header) if header.schema_version != CURRENT_SCHEMA_VERSION => header.schema_version,
+            _ => {
+                return Err(StoreError::Decode {
+                    path: path.to_owned(),
+                    source,
+                });
+            }
+        },
+    };
+    Err(StoreError::UnsupportedSchema {
+        path: path.to_owned(),
+        version,
+    })
 }
 
 fn parse_openssh_config(contents: &str) -> (Vec<OpenSshHostBlock>, Vec<String>) {
@@ -1942,6 +2095,87 @@ mod tests {
         assert!(store.delete(id).unwrap());
         assert!(!store.delete(id).unwrap());
         assert!(SessionStore::open(&path).unwrap().list().is_empty());
+    }
+
+    #[test]
+    fn damaged_session_store_only_accepts_a_valid_export_and_archives_original() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let damaged = b"{\"schema_version\":1,\"sessions\":[";
+        fs::write(&path, damaged).unwrap();
+        let mut store = SessionStore::open_for_desktop(&path);
+        assert!(store.load_error().unwrap().allows_session_restore());
+
+        let session = remote_session();
+        let mut backup_source = SessionStore::open(directory.path().join("source.json")).unwrap();
+        backup_source.save(session.clone()).unwrap();
+        let export = backup_source.export_json().unwrap();
+        let duplicate =
+            serde_json::json!({ "schema_version": 1, "sessions": [&session, &session] });
+
+        assert!(store.save(session.clone()).is_err());
+        assert!(store.export_json().is_err());
+        assert!(store.import_json(&export).is_err());
+        assert!(store.restore_session_export("{").is_err());
+        assert!(matches!(
+            store.restore_session_export(&duplicate.to_string()),
+            Err(StoreError::SessionRecoveryDuplicateId)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), damaged);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 2);
+
+        let archived = store.restore_session_export(&export).unwrap();
+        assert_ne!(archived, path);
+        assert_eq!(fs::read(&archived).unwrap(), damaged);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&archived).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        assert!(store.load_error().is_none());
+        assert_eq!(SessionStore::open(&path).unwrap().list(), &[session]);
+    }
+
+    #[test]
+    fn session_recovery_refuses_newer_schema_and_an_externally_repaired_file() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let export = r#"{"schema_version":1,"sessions":[]}"#;
+        fs::write(&path, b"{").unwrap();
+        let mut store = SessionStore::open_for_desktop(&path);
+        let newer = br#"{"schema_version":99,"books":{"v2":[]}}"#;
+        fs::write(&path, newer).unwrap();
+        assert!(matches!(
+            store.restore_session_export(export),
+            Err(StoreError::UnsupportedSchema { version: 99, .. })
+        ));
+        store.retry_load();
+        assert!(matches!(
+            store.load_error(),
+            Some(StoreError::UnsupportedSchema { version: 99, .. })
+        ));
+        assert!(!store.load_error().unwrap().allows_session_restore());
+        assert!(store.restore_session_export(export).is_err());
+        assert_eq!(fs::read(&path).unwrap(), newer);
+
+        fs::write(&path, b"{").unwrap();
+        store.retry_load();
+        let session = remote_session();
+        let repaired =
+            serde_json::json!({ "schema_version": 1, "sessions": [&session] }).to_string();
+        fs::write(&path, &repaired).unwrap();
+        assert!(matches!(
+            store.restore_session_export(export),
+            Err(StoreError::SessionRecoveryConflict)
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), repaired);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+        store.retry_load();
+        assert!(store.load_error().is_none());
+        assert_eq!(store.list(), &[session]);
     }
 
     #[test]
