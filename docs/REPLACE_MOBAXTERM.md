@@ -10,7 +10,7 @@
 
 1. Finish baseline checks and the first native session, terminal, group, file, editor, tunnel, authentication and quit checks.
 2. Fix data loss, crashes and resource leaks first. Improve error messages and finish the transfer and connection recovery cases.
-3. Extend bookmark import and verify PuTTY keys. Synthetic unencrypted ECDSA v2 and v3 files authenticated natively. PuTTYgen 0.85 produced clear and encrypted Ed25519 files in both versions using the same generated seed. The locked parser refused all four because it treated the fixed-width seed as an SSH integer. Fix and rerun with those files. Finish multi-execution, bulk session editing, search, quick connect, terminal comfort and X11 guidance.
+3. Extend bookmark import and verify PuTTY keys. Synthetic unencrypted ECDSA v2 and v3 files authenticated natively. PuTTYgen 0.85 produced clear and encrypted Ed25519 files in both versions using the same generated seed. The locked parser refused all four because it treated the fixed-width seed as an SSH integer. Fix and rerun with those files. Finish multi-execution, bulk session editing, search, terminal comfort and X11 guidance.
 4. Verify dark and light layouts, keyboard use and responsiveness at 200 sessions. Review Windows and Linux code and update the install and migration guidance.
 5. Run native A–I twice at the same commit, including the timed import, hours-long group and endurance checks. Run both baseline commands three times in a row and audit the README and migration guide.
 
@@ -35,7 +35,8 @@
 - The loopback rekey suite now verifies repeated key exchanges during the full payload on all three hops in `8fc2ae2`. With the 1 MiB fixture threshold the focused run counted 22 exchanges per server. The 60-second deadline stayed in place.
 - The packaged Mac app listed SFTP entries after opening a shell on the same connection in `8b8165f`. Chromium checked both themes and viewport sizes, keyboard resizing, remembered visibility and drop routing. The full check and protocol lab passed.
 - Recorded ten live SSH sessions in `998ba35`. The app at `d09dbb4` sustained 62 minutes of generated output and 20 minutes of idle, then stopped with its children and the lab. [Recorded measurements](TEST_MATRIX.md).
-- The import preview now skips malformed SSH gateway chains and SSH or SFTP proxies it cannot use (`fix(store): preserve connection routes during MobaXterm import`). The isolated parser reproduction previously returned direct profiles for all three cases.
+- The import preview now skips malformed SSH gateway chains and SSH or SFTP proxies it cannot use in `69a996b`. The isolated parser reproduction previously returned direct profiles for all three cases.
+- Quick Connect accepts `user@host:port` and bracketed IPv6 addresses (`feat(ui): accept SSH shorthand in Quick Connect`). Chromium checked the keyboard flow and the target sent to the test backend. Malformed input and inline passwords did not send a connection request.
 
 ## Blocked
 

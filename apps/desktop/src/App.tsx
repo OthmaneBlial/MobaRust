@@ -6021,6 +6021,7 @@ function SettingsModal({ settings, error, portableVaultStatus, onClose, onSave, 
 }
 
 function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onConnectSerial, onConnectRemoteDesktop }: { error: string | null; onClose: () => void; onConnectSsh: (request: SshConnectRequest) => void; onConnectTelnet: (request: TelnetConnectRequest) => void; onConnectSerial: (request: SerialConnectRequest) => void; onConnectRemoteDesktop: (request: RemoteDesktopConnectRequest) => void }) {
+  const hostInput = useRef<HTMLInputElement>(null);
   const [uri, setUri] = useState("");
   const [uriError, setUriError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -6088,6 +6089,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
       setDesktopReconnectAttempts("3");
       setUriError(null);
       setValidationError(null);
+      requestAnimationFrame(() => hostInput.current?.focus());
     } catch (parseError) {
       setUri("");
       setUriError(parseError instanceof Error ? parseError.message : "The URI could not be applied.");
@@ -6242,9 +6244,19 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
         </div>
 
         <div className="quick-connect-uri">
-          <label htmlFor="quick-connect-uri-input">Paste a connection URI <span className="optional">optional</span></label>
-          <div className="quick-connect-uri-row"><input id="quick-connect-uri-input" value={uri} onChange={(event) => { setUri(event.target.value); setUriError(null); }} placeholder="ssh://ops@example.com:22" autoComplete="off" /><button type="button" className="outline-button" onClick={applyUri} disabled={!uri.trim()}>Apply</button></div>
-          <small>Supported: ssh://, telnet://, rdp://, and vnc://. Passwords and query options are never accepted in a URI.</small>
+          <label htmlFor="quick-connect-uri-input">SSH shorthand or connection URI <span className="optional">optional</span></label>
+          <div className="quick-connect-uri-row">
+            <input id="quick-connect-uri-input" autoFocus autoComplete="off" value={uri}
+              onChange={(event) => { setUri(event.target.value); setUriError(null); }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  applyUri();
+                }
+              }} placeholder="ops@example.com:22" />
+            <button type="button" className="outline-button" onClick={applyUri} disabled={!uri.trim()}>Apply</button>
+          </div>
+          <small>Press Enter to fill in the connection. Supported links use ssh://, telnet://, rdp:// or vnc://.</small>
           {uriError && <small className="connect-error-inline" role="alert">{uriError}</small>}
         </div>
 
@@ -6328,7 +6340,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
             <>
               <label>
                 Host
-                <input autoFocus required value={host} onChange={(event) => setHost(event.target.value)} placeholder="bastion.example.com" />
+                <input ref={hostInput} required value={host} onChange={(event) => setHost(event.target.value)} placeholder="bastion.example.com" />
                 {protocol === "rdp" ? <small>RDP accepts a hostname or IP through native certificate validation; untrusted certificates fail closed. Real-server interoperability remains experimental.</small> : protocol === "vnc" ? <small>{allowInsecureVnc ? "Unencrypted TCP is explicitly enabled for this target; prefer an SSH tunnel or TLS-capable VNC server." : "Safe default: use 127.0.0.1 or ::1, including a local SSH-tunnel endpoint. Remote targets stay blocked until you opt in."}</small> : null}
               </label>
               <label>

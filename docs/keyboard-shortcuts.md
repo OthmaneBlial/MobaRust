@@ -23,6 +23,10 @@ credential vault.
 | Open macros | `Mod+Shift+M` |
 | Disable broadcast | `Escape` |
 
+In **Quick Connect**, type `user@host:port` and press Enter to fill in the
+SSH connection. Check the target and authentication, then press Enter again or
+choose **Connect SSH**. Use brackets around an IPv6 address.
+
 While a terminal has focus, standard zoom keys remain available even though
 xterm uses an internal editable element: `Mod+=` or `Mod++` increases the font,
 `Mod+-` decreases it, and `Mod+0` resets it to 13 px. The value is bounded to

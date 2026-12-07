@@ -346,6 +346,14 @@ assert.match(
   /Reconnect attempts/,
 );
 
+assert.deepEqual(parseQuickConnectUri("ops@server.example:2222"), {
+  protocol: "ssh", host: "server.example", port: 2222, username: "ops",
+});
+assert.deepEqual(parseQuickConnectUri("ops@[::1]:22631"), {
+  protocol: "ssh", host: "::1", port: 22631, username: "ops",
+});
+assert.throws(() => parseQuickConnectUri("ops:secret@localhost:22"), /Passwords in URIs/);
+assert.throws(() => parseQuickConnectUri("ops@exam\nple.invalid:22"), /address is invalid/);
 assert.deepEqual(parseQuickConnectUri("rdp://fixture@[::1]:3389"), {
   protocol: "rdp",
   host: "::1",

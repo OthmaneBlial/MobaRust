@@ -18,10 +18,11 @@ function containsControlCharacter(value: string): boolean {
 
 export function parseQuickConnectUri(value: string): QuickConnectUri {
   const input = value.trim();
-  if (!input) throw new Error("Enter an SSH, Telnet, RDP, or VNC URI.");
+  if (!input) throw new Error("Enter user@host:port or an SSH, Telnet, RDP, or VNC URI.");
+  if (containsControlCharacter(input)) throw new Error("The connection address is invalid.");
   let parsed: URL;
   try {
-    parsed = new URL(input);
+    parsed = new URL(!input.includes("://") && input.includes("@") ? `ssh://${input}` : input);
   } catch {
     throw new Error("The URI format is invalid.");
   }
