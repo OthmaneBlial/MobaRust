@@ -24,6 +24,44 @@ export function remoteEditorSaveNotice(path: string, backupCleanupFailed = false
     : `Saved ${path}.`;
 }
 
+/** Textareas expose LF, even for files with CRLF or mixed line endings. */
+export function applyRemoteEditorInput(previous: string, value: string, original = previous): string {
+  const endings = previous.match(/\r\n?|\n/g) ?? [];
+  const defaultEnding = endings[0] ?? original.match(/\r\n?|\n/)?.[0] ?? "\n";
+  if (endings.every((ending) => ending === defaultEnding)) {
+    return defaultEnding === "\n" ? value : value.replaceAll("\n", defaultEnding);
+  }
+
+  const normalized = previous.replace(/\r\n?/g, "\n");
+  let start = 0;
+  while (start < normalized.length && start < value.length && normalized[start] === value[start]) start += 1;
+  let oldEnd = normalized.length;
+  let newEnd = value.length;
+  while (oldEnd > start && newEnd > start && normalized[oldEnd - 1] === value[newEnd - 1]) {
+    oldEnd -= 1;
+    newEnd -= 1;
+  }
+
+  let before = 0;
+  let changed = normalized.slice(0, start).match(/\n/g)?.length ?? 0;
+  let after = endings.length - (normalized.slice(oldEnd).match(/\n/g)?.length ?? 0);
+  const changedLimit = after;
+  const localEnding = endings[changed] ?? endings[changed - 1] ?? defaultEnding;
+  let lastOffset = -2;
+  let lastEnding = "";
+  return value.replace(/\n/g, (_, offset: number) => {
+    let ending = localEnding;
+    if (offset < start) ending = endings[before++];
+    else if (offset >= newEnd) ending = endings[after++];
+    else if (changed < changedLimit) ending = endings[changed++];
+    // Keep adjacent CR and LF breaks distinct when their intervening text is removed.
+    if (offset === lastOffset + 1 && lastEnding === "\r" && ending === "\n") ending = "\r\n";
+    lastOffset = offset;
+    lastEnding = ending;
+    return ending;
+  });
+}
+
 function textMatchPattern(query: string, matchCase: boolean): RegExp {
   const literal = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(literal, matchCase ? "gu" : "giu");

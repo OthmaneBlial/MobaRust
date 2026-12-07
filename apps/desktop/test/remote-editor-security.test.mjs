@@ -36,7 +36,7 @@ import {
   remoteDesktopSizeChanged,
   vncKeysymForText,
 } from "../src/remote-desktop-input.ts";
-import { countTextMatches, highlightRemoteCode, remoteEditorLanguage, remoteEditorSaveNotice, reloadRemoteEditorDocument, replaceTextMatches } from "../src/remote-editor.ts";
+import { applyRemoteEditorInput, countTextMatches, highlightRemoteCode, remoteEditorLanguage, remoteEditorSaveNotice, reloadRemoteEditorDocument, replaceTextMatches } from "../src/remote-editor.ts";
 import { isRemoteMonitorRefreshInterval, REMOTE_MONITOR_REFRESH_INTERVALS } from "../src/remote-monitor.ts";
 import { remoteChildPath, remoteParentPath } from "../src/remote-path.ts";
 import { quoteRemotePromptPath } from "../src/remote-prompt.ts";
@@ -109,6 +109,15 @@ assert.equal(countTextMatches("İx.x", "x", false), 2);
 assert.equal(replaceTextMatches("İx.x", "x", "$&", false), "İ$&.$&");
 assert.equal(replaceTextMatches("İx.x", ".", "!", false), "İx!x");
 assert.equal(replaceTextMatches("A a", "a", "b", true), "A b");
+assert.equal(applyRemoteEditorInput("café\r\nsecond line\r\n", "Zcafé\nsecond line\n"), "Zcafé\r\nsecond line\r\n");
+assert.equal(applyRemoteEditorInput("a\rb\r", "a\nb!\n"), "a\rb!\r");
+assert.equal(applyRemoteEditorInput("a\nb\n", "a\nb!\n"), "a\nb!\n");
+assert.equal(applyRemoteEditorInput("", "replacement\nline\n", "source\r\n"), "replacement\r\nline\r\n");
+const mixedEndings = "café\r\nold\nthird\r\nlast\r";
+assert.equal(applyRemoteEditorInput(mixedEndings, "café\nold\nthird\nlast\n"), mixedEndings);
+assert.equal(applyRemoteEditorInput(mixedEndings, "café\nupdated\nadded\nthird\nlast\n"), "café\r\nupdated\nadded\nthird\r\nlast\r");
+assert.equal(applyRemoteEditorInput(mixedEndings, "café\nthird\nlast\n"), "café\r\nthird\r\nlast\r");
+assert.equal(applyRemoteEditorInput("a\rX\nb", "a\n\nb"), "a\r\r\nb");
 assert.deepEqual(REMOTE_MONITOR_REFRESH_INTERVALS, [15, 30, 60]);
 assert.equal(isRemoteMonitorRefreshInterval(15), true);
 assert.equal(isRemoteMonitorRefreshInterval(60), true);

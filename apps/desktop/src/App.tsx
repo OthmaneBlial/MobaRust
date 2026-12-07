@@ -10,7 +10,7 @@ import {
   experimentalDesktopTargetError,
 } from "./connection-safety";
 import { parseQuickConnectUri } from "./connection-uri";
-import { countTextMatches, highlightRemoteCode, remoteEditorLanguage, remoteEditorSaveNotice, reloadRemoteEditorDocument, replaceTextMatches } from "./remote-editor";
+import { applyRemoteEditorInput, countTextMatches, highlightRemoteCode, remoteEditorLanguage, remoteEditorSaveNotice, reloadRemoteEditorDocument, replaceTextMatches } from "./remote-editor";
 import {
   parseRemoteDesktopProfile,
   remoteDesktopCanResize,
@@ -4793,7 +4793,8 @@ function RemoteEditorModal({ document, onClose, onReload, onSave, onSaveAs }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = content !== document.content || encoding !== document.encoding;
-  const lineCount = content.split(/\r?\n/).length;
+  const editorText = content.replace(/\r\n?/g, "\n");
+  const lineCount = editorText.split("\n").length;
   const matchCount = countTextMatches(content, searchQuery, matchCase);
   const language = remoteEditorLanguage(document.path);
 
@@ -4865,8 +4866,8 @@ function RemoteEditorModal({ document, onClose, onReload, onSave, onSaveAs }: { 
     {error && <div className="connect-error remote-editor-error" role="alert"><CircleX size={14} /><span>{error.includes("changed since") ? "The remote file changed after it was opened. Reload it before saving to avoid overwriting someone else’s work." : error.includes("target already exists") ? "That remote target already exists. Choose Replace when using Save as if overwriting is intentional." : error}</span></div>}
     {document.backupCleanupFailed && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>{remoteEditorSaveNotice(document.path, true)}</span></div>}
     <div className="remote-editor-code-shell">
-      <pre ref={highlightRef} className="remote-editor-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightRemoteCode(content, language) }} />
-      <textarea className="remote-editor-textarea" value={content} onChange={(event) => setContent(event.target.value)} onScroll={syncHighlightScroll} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Remote file contents" disabled={busy} />
+      <pre ref={highlightRef} className="remote-editor-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightRemoteCode(editorText, language) }} />
+      <textarea className="remote-editor-textarea" value={editorText} onChange={({ currentTarget: { value } }) => setContent((current) => applyRemoteEditorInput(current, value, document.content))} onScroll={syncHighlightScroll} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Remote file contents" disabled={busy} />
     </div>
     <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> Conflict check + recovery copy</span><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Close</button><button type="button" className="outline-button" onClick={() => void reload()} disabled={busy}>Reload from server</button><button type="button" className="outline-button" onClick={() => void saveAs()} disabled={busy}>{busy ? "Working…" : "Save as"}</button><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Saving…" : "Save remote file"}</button></div></div>
   </section></div>;
