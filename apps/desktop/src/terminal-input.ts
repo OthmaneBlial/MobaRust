@@ -5,7 +5,7 @@ const MAX_PENDING_INPUT_WRITES = 128;
 export class TerminalInputQueue {
   private pending = new Map<string, { tail: Promise<unknown>; bytes: number; count: number; failure?: unknown }>();
 
-  enqueue(terminalId: string, data: string, send: () => Promise<unknown>): Promise<unknown> {
+  enqueue(terminalId: string, data: string, send: () => Promise<unknown>, canDispatch?: () => boolean): Promise<unknown> {
     const bytes = new TextEncoder().encode(data).byteLength;
     const entry = this.pending.get(terminalId) ?? { tail: Promise.resolve(), bytes: 0, count: 0 };
     if (entry.bytes + bytes > MAX_PENDING_INPUT_BYTES || entry.count >= MAX_PENDING_INPUT_WRITES) {
@@ -18,6 +18,7 @@ export class TerminalInputQueue {
     this.pending.set(terminalId, entry);
     const write = entry.tail.then(() => {
       if (entry.failure) throw entry.failure;
+      if (canDispatch?.() === false) return;
       return send();
     }).catch((error: unknown) => {
       entry.failure = error;

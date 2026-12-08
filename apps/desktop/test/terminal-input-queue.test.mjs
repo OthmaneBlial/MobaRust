@@ -61,6 +61,22 @@ cancelled = true;
 cancelGate.resolve();
 assert.equal((await cancelledResult)[1].status, "rejected");
 
+// Reusing the same recipients starts a distinct broadcast from the retired queue.
+const broadcastGate = deferred();
+const recipients = ["pane", "other"];
+let activeRecipients = recipients;
+const inFlightBroadcast = queue.enqueue("pane", "a", () => broadcastGate.promise);
+const oldBroadcast = queue.enqueue("pane", "b", async () => {
+  assert.fail("sent queued input from a retired broadcast");
+}, () => activeRecipients === recipients);
+activeRecipients = null;
+activeRecipients = [...recipients];
+let nextBroadcastSent = false;
+const newBroadcast = queue.enqueue("pane", "c", async () => { nextBroadcastSent = true; });
+broadcastGate.resolve();
+await Promise.all([inFlightBroadcast, oldBroadcast, newBroadcast]);
+assert.equal(nextBroadcastSent, true);
+
 // Byte pressure uses UTF-8 bytes, not JS string length. Overflow cancels queued
 // input, but the one write already in flight can have been partially delivered.
 for (const limit of ["bytes", "count"]) {

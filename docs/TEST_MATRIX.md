@@ -130,6 +130,13 @@ one-pixel split divider left the ratio at 50% in Chromium. With the wider
 hit area, both directions reached 65% from the same offset and both arrow
 keys resized their panes. Native split dragging remains open.
 
+Chromium with a test backend held one broadcast write per target, queued
+another, then stopped with Escape and re-enabled the same targets. The old
+app subsequently sent both queued writes. With the fix, releasing the backend
+discarded those writes and delivered new input to both chosen targets. The
+input queue test also exercises a new write after cancellation. Native
+broadcast input remains open.
+
 The direct desktop fixture mapped RDP username, domain, resolution and color
 depth and a direct VNC endpoint. RDP gateway and restricted credential modes
 and VNC TLS and view-only settings produced skip reasons. Imported profiles

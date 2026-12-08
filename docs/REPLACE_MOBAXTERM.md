@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Cancel queued broadcast input when the user presses Escape. Chromium reproduced delivery of two queued writes after disabling and restarting the same broadcast.
+- Give active broadcast targets their own visible terminal panes. Reuse mounted panes so enabling and stopping keeps the shells and scrollback.
 
 ## Queue
 
@@ -40,7 +40,8 @@
 - Direct Telnet and basic serial bookmarks now import with their folders in `636a212`. A fixture exercised preview, save, reopen, duplicate identification and skip reasons. Chromium checked the protocol labels and import decisions with a test backend.
 - The importer previews direct RDP and VNC endpoints in `d6babcc`. Fixtures checked RDP domain, resolution and depth, the skip reasons for incompatible gateway and security options, and that VNC requires the existing plaintext opt-in outside loopback. Full checks and the protocol lab passed.
 - Terminal split dividers are easier to grab in `efccd8b`. Chromium reproduced a missed drag near the visible line, then resized both orientations by mouse and keyboard.
-- The packaged Mac app authenticated with Ed25519 and ECDSA keys from PuTTYgen 0.85 in both clear PPK versions (`fix(ssh): read PuTTY Ed25519 key files`). The previous app refused both Ed25519 files. The decoder also verified encrypted v2 and v3 files, and the importer maps available PPK paths.
+- The packaged Mac app authenticated with Ed25519 and ECDSA keys from PuTTYgen 0.85 in both clear PPK versions in `b370636`. The previous app refused both Ed25519 files. The decoder also verified encrypted v2 and v3 files, and the importer maps available PPK paths.
+- Escape and the stop button cancel pending broadcast input (`fix(ui): cancel queued broadcast input on stop`). With a test backend holding two writes, Chromium reproduced stale input after stopping and re-enabling. The fixed UI discarded both stale writes and delivered fresh input to the chosen targets.
 
 ## Blocked
 
