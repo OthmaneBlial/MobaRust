@@ -23,7 +23,7 @@ import {
 import { formatSessionEnvironment, parseSessionEnvironment } from "./session-environment";
 import { createTerminalHttpLinkProvider } from "./terminal-links";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
-import { approveTerminalPaste, prepareTerminalPaste, settleTerminalWrites, TerminalInputQueue } from "./terminal-input";
+import { approveTerminalPaste, listenTerminalInput, prepareTerminalPaste, settleTerminalWrites, TerminalInputQueue } from "./terminal-input";
 import { sanitizeTerminalTitle } from "./terminal-title";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
@@ -292,7 +292,7 @@ type TerminalViewportProps = {
   confirmMultilinePaste: boolean;
   onStatusChange: (workspaceId: string, status: TerminalStatus) => void;
   onNativeTerminalId: (workspaceId: string, terminalId: string | null) => void;
-  onInput: (workspaceId: string, terminalId: string, data: string) => void;
+  onInput: (workspaceId: string, terminalId: string, data: string, fromUser: boolean | undefined) => void;
   onTerminalPaste: (workspaceId: string, nativeId: string | null, data: string, confirmationEnabled: boolean) => Promise<boolean>;
   onTerminalReady: (workspaceId: string, terminal: Terminal, searchAddon: SearchAddon) => void;
   onTerminalDisposed: (workspaceId: string) => void;
@@ -905,17 +905,13 @@ function TerminalViewport({ label, colorTheme, workspaceId, instanceKey, remoteS
     resizeObserver.observe(host);
     const initialFitFrame = window.requestAnimationFrame(fit);
 
-    const sendTerminalInput = (data: string) => {
+    const input = listenTerminalInput(terminal, (data, fromUser) => {
       const terminalId = terminalIdRef.current;
       if (!IS_TAURI || !terminalId) {
-        terminal.write(data.replace(/\r/g, "\r\n"));
+        if (fromUser) terminal.write(data.replace(/\r/g, "\r\n"));
         return;
       }
-      onInput(workspaceId, terminalId, data);
-    };
-
-    const input = terminal.onData((data) => {
-      sendTerminalInput(data);
+      onInput(workspaceId, terminalId, data, fromUser);
     });
 
     const onPaste = (event: ClipboardEvent) => {
@@ -1944,8 +1940,12 @@ function App() {
     setMacroRecording(next);
   }, []);
 
-  const handleTerminalInput = useCallback((workspaceId: string, terminalId: string, data: string) => {
-    const broadcast = broadcastTargetsRef.current;
+  const handleTerminalInput = useCallback((workspaceId: string, terminalId: string, data: string, fromUser: boolean | undefined) => {
+    if (fromUser === undefined && broadcastTargetsRef.current) {
+      setConnectionError("Broadcast cannot identify keyboard input. Stop broadcast to continue typing in one terminal.");
+      return;
+    }
+    const broadcast = fromUser ? broadcastTargetsRef.current : null;
     const selectedTargets = broadcast ?? [workspaceId];
     const targetIds = [...new Set(selectedTargets)];
     if (targetIds.length === 0) {
@@ -1961,7 +1961,7 @@ function App() {
       setConnectionError(`Input was not sent: ${unavailable.length} selected terminal${unavailable.length === 1 ? " is" : "s are"} not ready.`);
       return;
     }
-    recordTerminalInput(workspaceId, data);
+    if (fromUser) recordTerminalInput(workspaceId, data);
     void settleTerminalWrites(targets.map((target) => writeTerminalInput(target.workspaceId, target.nativeId!, data, undefined, broadcast ?? undefined)))
       .catch((error) => setConnectionError(`Terminal input failed: ${String(error)}. Some selected terminals may have received it; check before retrying.`));
   }, [recordTerminalInput, writeTerminalInput]);

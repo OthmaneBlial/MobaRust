@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import { setImmediate } from "node:timers";
-import { TerminalInputQueue } from "../src/terminal-input.ts";
+import xterm from "@xterm/xterm";
+import { listenTerminalInput, TerminalInputQueue } from "../src/terminal-input.ts";
 import { pinMacroTargets, macroTargetsStillBound } from "../src/macro-recording.ts";
 
 const deferred = () => {
@@ -10,6 +11,18 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+// Exercise the pinned xterm implementation rather than assuming onData is keyboard-only.
+const terminal = new xterm.Terminal();
+const origins = [];
+const listener = listenTerminalInput(terminal, (data, origin) => origins.push([data, origin]));
+terminal.input("typed é", true);
+terminal.input("terminal reply", false);
+terminal.input("typed 水", true);
+listener.dispose();
+terminal.input("after disposal", true);
+terminal.dispose();
+assert.deepEqual(origins, [["typed é", true], ["terminal reply", false], ["typed 水", true]]);
 
 // A paste, keystroke and macro share one FIFO, while another pane stays usable.
 const queue = new TerminalInputQueue();

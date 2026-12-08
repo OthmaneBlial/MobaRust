@@ -1,5 +1,20 @@
+import type { IDisposable, Terminal } from "@xterm/xterm";
+
 const MAX_PENDING_INPUT_BYTES = 1024 * 1024;
 const MAX_PENDING_INPUT_WRITES = 128;
+
+export function listenTerminalInput(terminal: Terminal, onInput: (data: string, fromUser: boolean | undefined) => void): IDisposable {
+  // shortcut: the pinned xterm only exposes the input origin internally, use the public signal when available.
+  const { _core } = terminal as unknown as { _core?: { coreService?: { onUserInput?: (listener: () => void) => IDisposable } } };
+  let fromUser = false;
+  const userInput = _core?.coreService?.onUserInput?.(() => { fromUser = true; });
+  const dataInput = terminal.onData((data) => {
+    const origin = userInput ? fromUser : undefined;
+    fromUser = false;
+    onInput(data, origin);
+  });
+  return { dispose() { userInput?.dispose(); dataInput.dispose(); } };
+}
 
 /** Keep one IPC write in flight per native terminal, including paste and macros. */
 export class TerminalInputQueue {

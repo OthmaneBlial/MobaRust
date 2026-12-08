@@ -136,6 +136,8 @@ app subsequently sent both queued writes. With the fix, releasing the backend
 discarded those writes and delivered new input to both chosen targets. The
 input queue test also exercises a new write after cancellation. Native
 broadcast input remains open.
+An xterm unit test distinguishes user input from emulator data. Broadcast
+input and macro recording use that signal.
 
 The direct desktop fixture mapped RDP username, domain, resolution and color
 depth and a direct VNC endpoint. RDP gateway and restricted credential modes

@@ -41,7 +41,8 @@
 - The importer previews direct RDP and VNC endpoints in `d6babcc`. Fixtures checked RDP domain, resolution and depth, the skip reasons for incompatible gateway and security options, and that VNC requires the existing plaintext opt-in outside loopback. Full checks and the protocol lab passed.
 - Terminal split dividers are easier to grab in `efccd8b`. Chromium reproduced a missed drag near the visible line, then resized both orientations by mouse and keyboard.
 - The packaged Mac app authenticated with Ed25519 and ECDSA keys from PuTTYgen 0.85 in both clear PPK versions in `b370636`. The previous app refused both Ed25519 files. The decoder also verified encrypted v2 and v3 files, and the importer maps available PPK paths.
-- Escape and the stop button cancel pending broadcast input (`fix(ui): cancel queued broadcast input on stop`). With a test backend holding two writes, Chromium reproduced stale input after stopping and re-enabling. The fixed UI discarded both stale writes and delivered fresh input to the chosen targets.
+- Escape and the stop button cancel pending broadcast input in `dfe12e4`. With a test backend holding two writes, Chromium reproduced stale input after stopping and re-enabling. The fixed UI discarded both stale writes and delivered fresh input to the chosen targets.
+- Terminal protocol replies stay with their own session and out of macro recordings (`fix(terminal): keep protocol replies in their own session`). A test using the pinned xterm verifies the input-origin signal.
 
 ## Blocked
 
