@@ -2112,6 +2112,51 @@ where
     }
 }
 
+#[cfg(target_os = "macos")]
+mod session_activity {
+    use objc2::rc::{Retained, autoreleasepool};
+    use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+
+    const ACTIVITY_OPTIONS: NSActivityOptions =
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep;
+
+    pub(super) struct SshActivity(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+
+    // SAFETY: The token is opaque and only used with the thread-safe NSProcessInfo.
+    unsafe impl Send for SshActivity {}
+
+    impl SshActivity {
+        pub(super) fn begin() -> Self {
+            // App Nap may delay replies to a server's keepalives while the app is hidden.
+            autoreleasepool(|_| {
+                let reason = NSString::from_str("MobaRust SSH session");
+                Self(
+                    NSProcessInfo::processInfo()
+                        .beginActivityWithOptions_reason(ACTIVITY_OPTIONS, &reason),
+                )
+            })
+        }
+    }
+
+    impl Drop for SshActivity {
+        fn drop(&mut self) {
+            // SAFETY: This is the token returned by beginActivityWithOptions:reason:.
+            autoreleasepool(|_| unsafe { NSProcessInfo::processInfo().endActivity(&self.0) });
+        }
+    }
+
+    #[test]
+    fn ssh_activity_allows_idle_sleep_and_can_end_on_another_worker() {
+        assert!(!ACTIVITY_OPTIONS.intersects(
+            NSActivityOptions::IdleSystemSleepDisabled
+                | NSActivityOptions::IdleDisplaySleepDisabled
+        ));
+        let activity = SshActivity::begin();
+        std::thread::spawn(move || drop(activity)).join().unwrap();
+    }
+}
+
 async fn run_remote_session(
     context: RemoteSessionContext,
     mut connection: Arc<SshConnection>,
@@ -2119,6 +2164,9 @@ async fn run_remote_session(
     mut writer: mobarust_ssh::SshShellWriter,
     mut commands: mpsc::Receiver<SshCommand>,
 ) {
+    #[cfg(target_os = "macos")]
+    let _activity = session_activity::SshActivity::begin();
+
     let RemoteSessionContext {
         app,
         manager,

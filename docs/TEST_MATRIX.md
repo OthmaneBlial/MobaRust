@@ -252,7 +252,7 @@ Apple Silicon app, its VNC helper and its checksum manifest.
 | B. Real local SSH PTY | Vim displayed UTF-8 and saw the SSH terminal resize. Less returned to the shell after Q, top returned after Ctrl+C, and tmux opened a nested PTY and exited. The fixture tmux server and socket stopped. |
 | B. Packaged Mac terminal and real local OpenSSH | Two xterm panes answered their own cursor-position queries. One fixture shell sent 200,000 lines before receiving its final reply. The other received all nine replies during that output, with a maximum emulator round trip of 7.48 ms over loopback. Native keyboard latency still needs checking. |
 | C. Native process and real local OpenSSH | The packaged app opened eight shells in 2.49 seconds and reported the two expected failures. One profile had a wrong host pin, and one loopback endpoint closed before the handshake. A fresh launch opened ten shells in 2.91 seconds. |
-| C. Native process idle | All 91 samples over 30 minutes had ten established sockets. The strict OpenSSH fixture timed out three of the original sockets about 15 minutes in, and the app opened three replacements between samples. The follow-up compares the same fixture with the stock OpenSSH client. |
+| C. Native process idle | All 91 samples over 30 minutes had ten established sockets. The strict OpenSSH fixture timed out three of the original sockets about 15 minutes in, and the app opened three replacements between samples. See the App Nap comparison below. |
 | C. Native process recovery | A frozen OpenSSH transport retired after 60.21 seconds with default keepalives. Resuming the daemon reopened its shell. A second fault stopped the daemon entirely. The shell reopened 10.88 seconds after restart and the other session kept its original socket throughout. The isolated process and lab stopped. |
 | D. Real local SFTP | A 500,000,000-byte upload left the original file in place until the completed upload was promoted. After download, the source, committed remote file and local copy all matched SHA-256. The disposable files were removed. |
 | G. Native process authentication | The packaged app opened four shells using clear Ed25519 and ECDSA keys from PuTTYgen in PPK v2 and v3. The four generated fixtures were removed after the process stopped. |
@@ -262,6 +262,31 @@ point. Native window interaction for the final A–I repeat remains open because
 the computer-control tool returned `cgWindowNotFound`. Finder drag, clipboard
 and authentication dialogs still need native interaction. Physical sleep,
 network changes and reboot remain open alongside Windows and Linux runtime tests.
+
+## Native endurance and App Nap on macOS (2026-12-08)
+
+The earlier native package at `b370636` opened ten loopback OpenSSH sessions
+in 4.5 seconds. Each produced 7,200 rounds at 40 lines per second. It held all
+ten SSH sessions for another 20 minutes idle and recorded ten successful
+connections in total. Main process RSS peaked at 128.3 MiB and had a 66.2 MiB
+idle median. Mean idle CPU was 0.26% of one core. The app, its children and
+the lab stopped.
+
+On `3c6f54f`, the timeout recurred with two strict native sessions in a
+comparison that sampled individual sockets once a second. The stock
+OpenSSH client on the same strict daemon and the app's ordinary session kept
+their sockets. A direct MobaRust SSH transport stayed responsive on that
+strict daemon after 25 minutes idle. macOS reported the native app as
+suppressed while the stock client remained unsuppressed.
+
+The patched app declares a macOS process activity while an SSH session is
+open. The activity allows system idle sleep. In the native regression, the
+original package entered suppression and the patched package kept its
+original strict and ordinary sockets. Closing the two strict shells left
+the ordinary shell and its activity in place. Closing the last shell restored
+the app's eligibility for suppression. The Rust test checks the sleep
+options and ends a real activity on a different worker thread.
+[Apple's App Nap guidance](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/power_efficiency_guidelines_osx/PrioritizeWorkAtTheAppLevel.html)
 
 ## Native macOS click-through (2026-11-19)
 

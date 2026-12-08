@@ -2875,6 +2875,8 @@ dependencies = [
  "mobarust-store",
  "mobarust-telnet",
  "mobarust-vault",
+ "objc2",
+ "objc2-foundation",
  "portable-pty",
  "rfd",
  "russh",

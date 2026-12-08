@@ -2,8 +2,7 @@
 
 ## Now
 
-- Finish the running native endurance checks and add their measurements to [the test matrix](TEST_MATRIX.md).
-- Compare idle sessions in the packaged app, the SSH transport and the stock OpenSSH client. The strict fixture timed out three native sessions during the 30-minute group check. The app opened replacement sockets before the next sample.
+- Finish the longer comparison and the fixed package's ten-session strict OpenSSH endurance check. Record the measurements in [the test matrix](TEST_MATRIX.md).
 - Continue the native A–H pass when the window is observable. The earlier pass imported 200 profiles, opened ten SSH sessions, browsed the large directory, checked editing and carried real tunnel traffic.
 - The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs.
 
@@ -64,6 +63,8 @@
 - The migration guide distinguishes v0.2.0 downloads from current source features in `3c6f54f`. It covers install, import, first trust, workspace use and recovery.
 - On the exact `3c6f54f` source, the package check passed and both full suites passed three times in a row. The packaged app reopened a frozen and a restarted loopback session, and it connected with four PPK formats. The real SFTP round trip matched all 500,000,000 bytes. See [the current-source evidence](TEST_MATRIX.md#current-source-checks-on-macos-2026-12-08).
 - In the same package, two native terminal panes each returned their own xterm cursor reports over SSH. Nine replies reached the control shell while the other fixture shell sent 200,000 lines.
+- The native package at `b370636` kept ten sessions open through two hours of generated output and 20 minutes idle. It recorded ten successful connections in total and released the fixture processes.
+- The strict OpenSSH timeouts recurred when macOS suppressed the original native app. The SSH session now holds a macOS activity that allows system idle sleep. The native regression verified the activity through overlapping sessions and its release after the last shell exited.
 
 ## Blocked
 
