@@ -570,6 +570,14 @@ bundle and the packaged VNC helper. The app executable SHA-256 was
 The package check measured process launch. The native A–I flows still need
 two complete passes on a single build.
 
+## Repeated checks after SFTP drag changes at a2fce63 (2026-12-08)
+
+With isolated homes, a short temporary directory, the local account name and
+no SSH agent, `cargo xtask check` and `./tools/local-protocol-lab.sh`
+each passed three consecutive times on `a2fce63`. Each protocol pass ran
+126 desktop manager tests and reported no fixture SSH processes left.
+These checks do not exercise an actual Finder drop.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format

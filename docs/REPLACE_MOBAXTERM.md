@@ -93,6 +93,7 @@
 - macOS Wry supplies native drag positions in points. The dock hit test now compares those positions to CSS bounds without multiplying by the display scale. The full Files view still accepts drops anywhere. Retest both views with Finder after unlocking the console.
 - Wry's GTK drag callbacks also provide logical widget coordinates. The dock comparison uses display scaling for Windows and logical coordinates on macOS and Linux. Native Linux drag testing remains open.
 - `cargo xtask package-check` rebuilt and inspected the unsigned Apple Silicon app and its VNC helper at `ebfb7b6`. The app executable SHA-256 is `5a1247c5335863271e3eff1910a8d597f32249c3c9ff5b58a3bc3414d4365a57`. The check covered the package and process startup.
+- At `a2fce63`, the full check and local protocol lab passed three times with isolated homes and generated keys. Each protocol pass verified that no fixture SSH processes remained. [Repeated checks](TEST_MATRIX.md#repeated-checks-after-sftp-drag-changes-at-a2fce63-2026-12-08)
 - A fresh `22721d3` package reached a live SSH shell from a generated import. The direct host-key prompt matched the fixture key, and the shell wrote a marker over the SSH connection. [Native import and Finder control](TEST_MATRIX.md#native-import-and-finder-drag-at-22721d3)
 
 ## Blocked
