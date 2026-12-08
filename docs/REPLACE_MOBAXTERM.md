@@ -2,17 +2,17 @@
 
 ## Now
 
-- Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
-- The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs under full-suite load.
-- Build the final Mac bundle and run the complete checks three times on its source. Finish the running native endurance test and record both sets of results.
+- Finish the running native endurance checks and add their measurements to [the test matrix](TEST_MATRIX.md).
+- Continue the native A–H pass when the window is observable. The earlier pass imported 200 profiles, opened ten SSH sessions, browsed the large directory, checked editing and carried real tunnel traffic.
+- The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs.
 
 ## Queue
 
-1. Finish baseline checks and the first native session, terminal, group, file, editor, tunnel, authentication and quit checks.
-2. Fix data loss, crashes and resource leaks first. Improve error messages and finish the transfer and connection recovery cases.
-3. Recheck native migration with a file written by MobaXterm when one is available, and repeat the new broadcast, bulk editing and terminal controls in the native window.
-4. Verify dark and light layouts, keyboard use and responsiveness at 200 sessions. Review Windows and Linux code and update the install and migration guidance.
-5. Run native A–I twice at the same commit, including the timed import, hours-long group and endurance checks. Run both baseline commands three times in a row and audit the README and migration guide.
+1. Finish the first native terminal, transfer, authentication and Quit checks. Verify the direct trust flow and the group failure and retry controls.
+2. Fix any data loss, crash or resource leak found in those checks before continuing.
+3. Use a file written by MobaXterm for the migration check. Repeat broadcast, bulk editing and keyboard-only use in the native window.
+4. Run native A–I twice on one commit, including a timed first import, physical sleep and wake, network changes and reboot.
+5. Hand-test the Windows and Linux builds on those platforms and verify a signed Mac build when signing is available.
 
 ## Done
 
@@ -60,10 +60,12 @@
 - The local tab and session brief use the chosen shell name where available in `e6ed8f9`. Chromium checked the default and explicit zsh, PowerShell and bash views with platform settings for macOS, Windows and Linux.
 - Quick Connect keeps its main action visible while the fields scroll in `5addd94`. Chromium checked the action at 1100×680 and 1440×900, applied SSH shorthand, filled an advanced option and reached the saved-profile prompt. Both full checks passed.
 - The remote editor can save a local UTF-8 draft even after disconnect in `064cbad`. Chromium checked cancellation, refusal, mixed newline bytes and keyboard focus after the picker action. The native writer test confirmed that an existing file stays intact.
-- The migration guide distinguishes v0.2.0 downloads from current source features (`docs: explain migration and verified workflows`). It covers install, import, first trust, workspace use and recovery.
+- The migration guide distinguishes v0.2.0 downloads from current source features in `3c6f54f`. It covers install, import, first trust, workspace use and recovery.
+- On the exact `3c6f54f` source, the package check passed and both full suites passed three times in a row. The packaged app reopened a frozen and a restarted loopback session, and it connected with four PPK formats. The real SFTP round trip matched all 500,000,000 bytes. See [the current-source evidence](TEST_MATRIX.md#current-source-checks-on-macos-2026-12-08).
 
 ## Blocked
 
 - Code signing awaits the maintainer's credentials. Windows and Linux hand-testing requires those machines.
 - OpenSSH password checks require system account authentication. Use the existing in-process test server for native password and keyboard-interactive checks.
 - macOS computer control reports `cgWindowNotFound` even when the isolated process opens two real SSH connections. The browser access host is also unavailable. Resume mouse and keyboard checks when the window is observable.
+- Physical sleep, Wi-Fi changes and reboot need a Mac that can undergo those tests. Loopback daemon faults exercise SSH recovery independently.

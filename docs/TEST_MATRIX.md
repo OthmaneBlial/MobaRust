@@ -38,11 +38,11 @@ shell checks in 870 ms under suite load. No fixture `sshd` remained.
 | Restore tabs on next launch | Browser preview: on → 4 tabs restored after reload with no duplicate shell; off → 1 tab | Native relaunch kept imported sessions; tab restore itself not re-checked natively |
 | Pinned groups | Browser preview with 300 sessions: pin, survive reload, counts, picker and Open all from the strip, unpin. Unit-tested parser drops malformed storage | Native not driven |
 | Contrast and minimum text size | Browser preview, scripted audit of every view and dialog in dark and light: no text under 4.5:1 or under 10.5px after token fixes | Native rendering not compared |
-| `--open-group` parsing and resolution | Unit | Native launch not tested |
+| `--open-group` parsing and resolution | Unit tests and the packaged Mac app against loopback OpenSSH. See the current-source checks below. | Native window status and retry still need a click-through. |
 | Terminal-first layout, focus mode, tab menu | Browser preview at 1440×900 and 1100×680 | Native screenshots blocked (no Screen Recording permission for the shell) |
 | Application shortcut modifiers | Unit checks distinguish Command on macOS, Control on Windows/Linux and explicit Control chords. Chromium selected each platform and observed the matching Quick Connect gesture. Mac-mode xterm sent the expected Control-K, W, F and N bytes to the test backend. | Native WebView and Windows/Linux shell shortcuts remain unverified in this pass. |
 | Workspace dialog focus and layout | Chromium with a test backend inspected seven workspace views and 12 dialogs in dark and light at 1100×680 and 1440×900, with no horizontal overflow in those captures. Forward and reverse Tab stayed in the open dialog. Escape returned focus, including returning to the remote draft after cancelling discard. | Native WebView focus and window chrome still need a click-through. |
-| Desktop managers (PTY, SSH manager, backpressure, shutdown) | `cargo test -p mobarust`: 117 passed | — |
+| Desktop managers (PTY, SSH manager, backpressure, shutdown) | 123 tests passed in each current-source protocol run. | — |
 | Native macOS app (release build) | Native: DMG `hdiutil verify` VALID, arm64 ad hoc bundle; window in 370 ms warm / 1.49 s first launch; idle CPU 0.1–0.2 %; 105 MB RSS main plus WebKit helpers; SIGTERM exit about 100 ms with no helpers left (`benchmarks/2026-11-19-native-macos.md`) | Screenshots and clicks in the native window are blocked: no Screen Recording or input-automation access in this session |
 | Linux / Windows | At `d953bdb`, macOS type-checked the Windows x64 GNU workspace and all test targets after cross-building and staging the Windows VNC helper. Linux x64 musl type-checked the core, store, SSH, Telnet, serial and network crates and their test targets. Chromium checked the shell labels for each platform. | Linux Tauri, both native GUIs, shell runtimes and installers still need checks. Quality and Release remain disabled. |
 
@@ -85,7 +85,7 @@ its launcher with the expected disposable environment.
 | F. Tunnels | Native local, remote and SOCKS5 forwards each carried an exact HTTP response and showed a connection and byte count. A duplicate bind reported “Address already in use.” Killing the server released all three ports. After restart, a new local forward opened, and native menu Quit released it and the app PID. | Repeat against the final source and verify the other tunnel modes during normal Quit. |
 | G. Security refusals | The command-line group opener did not establish a connection to a loopback daemon after its key changed from the saved pin. The isolated audit recorded both fixture failures. Wire tests distinguish final-target and bastion rejections and require verification before authentication. | Observe the changed-key message in the window and exercise native password and passphrase prompts, Escape and concurrent requests. |
 | H. Leaving | Native menu Quit released an active app PID and its local SSH forward. A separate command-line run stopped the packaged app with `SIGKILL` while a session-store temporary file existed. The committed file retained all 200 generated profiles. Relaunch opened a saved loopback profile, and the recorded child PIDs exited. | Quit during a transfer and a full repeat against the final source remain open. |
-| I. Endurance | The isolated Mac app at `d09dbb4` opened ten loopback OpenSSH sessions in 4.3 seconds. Each produced 3,720 rounds at 40 lines per second. All ten sockets and shells remained for a further 20 minutes idle. App RSS peaked at 127.3 MiB on startup, with 84.3 MiB median idle and 81.1 MiB at the end. Mean app CPU during idle was 0.22% of one core. Teardown stopped the app, its children and the lab. | Process, socket and fixture measurements. Repeat on the final source and verify native input latency during output. |
+| I. Endurance | The isolated Mac app at `d09dbb4` opened ten loopback OpenSSH sessions in 4.3 seconds. Each produced 3,720 rounds at 40 lines per second. All ten sockets and shells remained for a further 20 minutes idle. App RSS peaked at 127.3 MiB on startup, with 84.3 MiB median idle and 81.1 MiB at the end. Mean app CPU during idle was 0.22% of one core. Teardown stopped the app, its children and the lab. | Process, socket and fixture measurements. Native input latency during output still needs testing. |
 
 Store recovery evidence for H: the packaged app opened a local shell with a
 truncated catalog and again with a newer catalog whose record format differed.
@@ -237,6 +237,29 @@ Chromium with a test backend verified the layout in both themes at 1100×680
 and 1440×900, width and visibility persistence, keyboard resizing, and drop
 routing at 2× scale. A drop in the panel opened upload review. Finder drag
 remains open.
+
+## Current-source checks on macOS (2026-12-08)
+
+The source stayed at `3c6f54f` for three consecutive passes of
+`cargo xtask check` followed by `./tools/local-protocol-lab.sh`.
+Each protocol run passed 123 desktop manager tests and reported no fixture
+`sshd` left behind. The routed transfer verified at least 21 key exchanges per
+hop on each pass. Separately, `cargo xtask package-check` verified the unsigned
+Apple Silicon app, its VNC helper and its checksum manifest.
+
+| Scenario and evidence | Observed |
+| --- | --- |
+| B. Real local SSH PTY | Vim displayed UTF-8 and saw the SSH terminal resize. Less returned to the shell after Q, top returned after Ctrl+C, and tmux opened a nested PTY and exited. The fixture tmux server and socket stopped. |
+| C. Native process and real local OpenSSH | The packaged app opened eight shells in 2.49 seconds and reported the two expected failures. One profile had a wrong host pin, and one loopback endpoint closed before the handshake. A fresh launch opened ten shells in 2.91 seconds. |
+| C. Native process recovery | A frozen OpenSSH transport retired after 60.21 seconds with default keepalives. Resuming the daemon reopened its shell. A second fault stopped the daemon entirely. The shell reopened 10.88 seconds after restart and the other session kept its original socket throughout. The isolated process and lab stopped. |
+| D. Real local SFTP | A 500,000,000-byte upload left the original file in place until the completed upload was promoted. After download, the source, committed remote file and local copy all matched SHA-256. The disposable files were removed. |
+| G. Native process authentication | The packaged app opened four shells using clear Ed25519 and ECDSA keys from PuTTYgen in PPK v2 and v3. The four generated fixtures were removed after the process stopped. |
+
+These process runs used the packaged app's isolated command-line group entry
+point. Native window interaction for the final A–I repeat remains open because
+the computer-control tool returned `cgWindowNotFound`. Finder drag, clipboard
+and authentication dialogs still need native interaction. Physical sleep,
+network changes and reboot remain open alongside Windows and Linux runtime tests.
 
 ## Native macOS click-through (2026-11-19)
 
