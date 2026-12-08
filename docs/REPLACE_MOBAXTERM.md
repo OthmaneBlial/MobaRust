@@ -91,6 +91,7 @@
 - The `3a9bfc4` native endurance run kept ten original SSH sockets through an hour of output and 20 minutes idle. The app averaged 0.124% of one core while idle, and teardown cleared all 13 lab ports. [Endurance measurements](TEST_MATRIX.md#native-authentication-files-and-terminal-follow-up-at-3a9bfc4-2026-12-08)
 - The README begins with installers and first connection. The improved website source puts the workspace and demo next to downloads. Chromium and WebKit passed the layout and navigation checks. [Website review](WEBSITE_DESIGN.md#finish-review-2026-12-08)
 - macOS Wry supplies native drag positions in points. The dock hit test now compares those positions to CSS bounds without multiplying by the display scale. The full Files view still accepts drops anywhere. Retest both views with Finder after unlocking the console.
+- Wry's GTK drag callbacks also provide logical widget coordinates. The dock comparison uses display scaling for Windows and logical coordinates on macOS and Linux. Native Linux drag testing remains open.
 - A fresh `22721d3` package reached a live SSH shell from a generated import. The direct host-key prompt matched the fixture key, and the shell wrote a marker over the SSH connection. [Native import and Finder control](TEST_MATRIX.md#native-import-and-finder-drag-at-22721d3)
 
 ## Blocked

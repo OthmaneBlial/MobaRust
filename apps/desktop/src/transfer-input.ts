@@ -4,10 +4,10 @@ export function dropHitsPanel(
   position: { x: number; y: number },
   panel: Pick<DOMRectReadOnly, "left" | "right" | "top" | "bottom">,
   devicePixelRatio: number,
-  isMac: boolean,
+  isWindows: boolean,
 ): boolean {
   const { x, y } = position;
-  const scale = isMac ? 1 : devicePixelRatio;
+  const scale = isWindows ? devicePixelRatio : 1;
   return x >= panel.left * scale && x < panel.right * scale
     && y >= panel.top * scale && y < panel.bottom * scale;
 }
