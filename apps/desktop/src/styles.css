@@ -95,7 +95,7 @@ button:not(:disabled) { cursor: pointer; }
 .terminal-layout-pane { position: absolute; z-index: 1; display: block !important; min-width: 0; min-height: 0; padding: 15px 16px 12px; background: var(--term-bg); overflow: hidden; }
 .terminal-pane-hidden { display: none !important; }
 .terminal-frame-has-layout .terminal-layout-pane:focus-within { outline: 1px solid color-mix(in srgb, var(--amber) 70%, transparent); outline-offset: -1px; }
-.broadcast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); grid-auto-rows: minmax(112px, 1fr); gap: 1px; overflow: auto; background: var(--line); }
+.broadcast-grid { display: grid; grid-template-columns: repeat(var(--broadcast-columns), minmax(0, 1fr)); grid-auto-rows: minmax(112px, 1fr); gap: 1px; overflow: auto; background: var(--line); }
 .broadcast-grid .broadcast-pane { position: relative; display: flex !important; flex-direction: column; height: auto; padding: 0; }
 .broadcast-pane .terminal-host { flex: 1 1 0; height: auto; min-height: 0; padding: 6px 9px; }
 .terminal-toolbar-actions .terminal-broadcast-button { white-space: nowrap; }
@@ -173,7 +173,7 @@ button:not(:disabled) { cursor: pointer; }
 .remote-file-action { display: grid; flex: 0 0 34px; place-items: center; min-height: 42px; border: 0; border-left: 1px solid color-mix(in srgb, var(--text) 7%, transparent); background: transparent; color: var(--faint); }
 .remote-file-action:hover, .transfer-cancel:hover { background: color-mix(in srgb, var(--amber) 10%, transparent); color: var(--amber); }
 .remote-editor-modal { display: flex; flex-direction: column; width: min(1000px, calc(100vw - 40px)); height: min(760px, calc(100vh - 48px)); padding: 22px; border: 1px solid var(--line-strong); background: var(--panel-raised); box-shadow: 0 25px 80px rgba(0, 0, 0, .45); }
-.remote-editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 10px 0; color: var(--faint); font-family: var(--mono); font-size: 11px; text-transform: uppercase; }
+.remote-editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 10px 0; color: var(--faint); font-size: 12px; }
 .remote-editor-search, .remote-editor-meta { display: flex; align-items: center; gap: 8px; }
 .remote-editor-search { min-width: 0; flex: 1; }
 .remote-editor-search input:not([type="checkbox"]) { width: 130px; min-width: 0; padding: 7px 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 10.5px; }
@@ -729,3 +729,31 @@ label small { font-size: 11px; }
 .tab-badge { margin-left: 2px; }
 .quick-connect-advanced > summary { padding: 6px 0; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .quick-connect-advanced > .quick-connect-grid { padding: 12px 0 0; }
+
+.sidebar .search-box { flex: none; }
+.session-copy strong { min-width: 0; }
+.workspace > .workspace-notice { justify-content: flex-start; font-family: inherit; font-size: 12px; }
+.workspace > .workspace-notice svg { flex: none; }
+
+/* Docked files: one compact line each, actions on hover or keyboard focus. */
+.remote-files-docked .remote-files-toolbar strong { font-family: inherit; font-weight: 600; }
+.remote-files-docked .remote-files-toolbar-actions button { border-color: transparent; border-radius: 6px; background: transparent; }
+.remote-files-docked .remote-files-toolbar-actions button:hover { background: var(--panel-raised); }
+.remote-files-docked .remote-files-list { padding: 0 6px 6px; }
+.remote-files-docked .remote-file-row { min-height: 28px; height: 28px; border: 0; border-radius: 6px; font-family: inherit; font-size: 12.5px; color: var(--text); }
+.remote-files-docked .remote-file-main { min-height: 28px; grid-template-columns: 16px minmax(0, 1fr) auto; }
+.remote-files-docked .remote-file-main > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-files-docked .remote-file-main small { display: block; color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.remote-files-docked .remote-file-row.parent small { display: none; }
+.remote-files-docked .remote-file-icon { color: var(--muted); }
+.remote-files-docked .remote-file-row:is(.directory, .parent) .remote-file-icon { color: var(--amber); }
+.remote-files-docked .remote-file-action { display: none; min-height: 28px; border: 0; border-radius: 6px; }
+.remote-files-docked .remote-file-row:is(:hover, :focus-within) .remote-file-action { display: grid; }
+.terminal-tab { min-width: 92px; flex: none; }
+.terminal-tab-meta:empty { display: none; }
+.remote-editor-code-shell, .remote-editor-modal { border-radius: 10px; }
+.remote-editor-highlight, .remote-editor-textarea { font-size: 13px; }
+.remote-editor-safety { color: var(--muted); font-family: inherit; font-size: 12px; }
+.quick-connect-footer > span { font-family: inherit; color: var(--faint); }
+.workspace > .workspace-notice { position: absolute; z-index: 20; right: 16px; bottom: 40px; max-width: min(520px, calc(100% - 32px)); margin: 0; padding: 10px 14px; border-color: var(--line-strong); border-radius: 10px; background: var(--panel-raised); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
+.workspace > .workspace-notice > svg { color: var(--mint); }

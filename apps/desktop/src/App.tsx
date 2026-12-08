@@ -81,6 +81,7 @@ import {
   Command,
   Copy,
   Download,
+  FileText,
   ExternalLink,
   Folder,
   FolderOpen,
@@ -331,7 +332,7 @@ type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; orig
 type TerminalOrigin = { hue?: string; savedId?: string };
 // Persisted for "Restore tabs on next launch": saved-session ids and plain local shells only, never hosts or credentials.
 type RestorableTab = { savedId: string; label: string } | { shell?: LocalShell; cwd?: string; label: string };
-type GroupRunItem = { id: string; name: string; status: "queued" | "connecting" | "connected" | "failed" | "cancelled"; error?: SshConnectFailure };
+type GroupRunItem = { id: string; name: string; status: "queued" | "connecting" | "new server" | "connected" | "failed" | "cancelled"; error?: SshConnectFailure };
 type GroupRun = { folder: string; items: GroupRunItem[]; running: boolean };
 const GROUP_OPEN_CONCURRENCY = 4;
 
@@ -1506,7 +1507,7 @@ function TerminalLayoutView({
     </div>;
   };
 
-  return <div className={`terminal-layout-root${broadcastTargets ? " broadcast-grid" : ""}`} inert={configuringBroadcast} aria-label={broadcastTargets ? "Broadcast terminals" : undefined} role={broadcastTargets ? "group" : undefined}>
+  return <div className={`terminal-layout-root${broadcastTargets ? " broadcast-grid" : ""}`} style={broadcastTargets ? { "--broadcast-columns": broadcastTargets.length <= 3 ? broadcastTargets.length : Math.ceil(Math.sqrt(broadcastTargets.length)) } as CSSProperties : undefined} inert={configuringBroadcast} aria-label={broadcastTargets ? "Broadcast terminals" : undefined} role={broadcastTargets ? "group" : undefined}>
     {terminals.map((terminal) => {
       const bounds = paneBounds.get(terminal.id);
       const receiving = broadcastTargets?.includes(terminal.id);
@@ -1602,7 +1603,13 @@ function App() {
   const [focusMode, setFocusMode] = useState(false);
   const [closedTabs, setClosedTabs] = useState<ReopenSpec[]>([]);
   const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set(parsePinnedGroups(readUiPref("collapsedFolders"), 1000)));
+  useEffect(() => {
+    if (typeof sessionNotice !== "string") return;
+    const timer = window.setTimeout(() => setSessionNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [sessionNotice]);
+  useEffect(() => writeUiPref("collapsedFolders", JSON.stringify([...collapsedFolders])), [collapsedFolders]);
   const [pinnedGroups, setPinnedGroups] = useState<string[]>(() => parsePinnedGroups(readUiPref("pinnedGroups")));
   const togglePinnedGroup = useCallback((path: string) => setPinnedGroups((current) => {
     const next = current.includes(path) ? current.filter((item) => item !== path) : [...current, path];
@@ -2783,7 +2790,7 @@ function App() {
   const connectNewSsh = useCallback(async (request: SshConnectRequest) => {
     for (;;) {
       const key = (await connectSsh(request))?.observedHostKey;
-      if (!key || !await confirmAction(hostKeyQuestion(key))) return;
+      if (!key || !await confirmAction(hostKeyQuestion([key]), "Trust this server?", "Trust and connect")) return;
       const pinned = pinObservedHostKey(request, key);
       if (!pinned) return;
       request = pinned;
@@ -3052,22 +3059,25 @@ function App() {
     }
   }, [editingSession?.id, refreshSavedSessions, updateSessionAccent]);
 
-  const reviewSavedHostKey = useCallback(async (key: SshHostKeyInspection, sessions: SavedSession[]) => {
-    const target = `${key.host}:${key.port}`;
-    const pinned: SavedSession[] = [];
-    if (!await confirmAction(hostKeyQuestion(key, sessions.map((session) => session.name)))) return pinned;
-    try {
+  const reviewSavedHostKeys = useCallback(async (reviews: Array<{ key: SshHostKeyInspection; sessions: SavedSession[] }>) => {
+    const question = hostKeyQuestion(reviews.map(({ key, sessions }) => ({ ...key, sessions: sessions.map((session) => session.name) })));
+    if (!await confirmAction(question, reviews.length === 1 ? "Trust this server?" : `Trust these ${reviews.length} servers?`, "Trust and connect")) return false;
+    let pinned = false;
+    for (const { key, sessions } of reviews) {
       for (const session of sessions) {
-        pinned.push(await invoke<SavedSession>("session_pin_host_key", { ...key, sessionId: session.id }));
+        try {
+          await invoke<SavedSession>("session_pin_host_key", { ...key, sessionId: session.id });
+          pinned = true;
+        } catch (error) {
+          setConnectionError(`Could not save the host key for ${key.host}:${key.port}. ${String(error)}`);
+        }
       }
-    } catch (error) {
-      setConnectionError(`Could not pin the host key for ${target}. ${String(error)}`);
     }
-    if (pinned.length > 0) refreshSavedSessions();
+    if (pinned) refreshSavedSessions();
     return pinned;
   }, [refreshSavedSessions]);
 
-  const connectSavedSession = useCallback(async (session: SavedSession, reviewFirstKey = false) => {
+  const connectSavedSession = useCallback(async (session: SavedSession, reviewFirstKey = false, catalog = savedSessions) => {
     if (session.protocol === "LOCAL") {
       return openSavedLocalSession(session);
     }
@@ -3138,7 +3148,6 @@ function App() {
       }, false, session.id);
     }
     const origin = { hue: groupHue(session.folder), savedId: session.id };
-    let catalog = savedSessions;
     let current = session;
     for (;;) {
       const request = requestFromSavedSession(current, catalog);
@@ -3150,7 +3159,7 @@ function App() {
       const result = await connectSsh(request, false, current.name, origin);
       const key = result?.observedHostKey;
       const owner = key && hostKeyOwner(key, current, catalog);
-      if (!reviewFirstKey || !owner || (await reviewSavedHostKey(key, [owner])).length === 0) return result;
+      if (!reviewFirstKey || !owner || !await reviewSavedHostKeys([{ key, sessions: [owner] }])) return result;
       // Pinning changed the stored profile, so continue from the saved copy.
       try {
         catalog = (await invoke<SessionListResponse>("session_list")).sessions;
@@ -3163,7 +3172,7 @@ function App() {
       if (!saved) return result;
       current = saved;
     }
-  }, [connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKey, savedSessions, touchSavedSession]);
+  }, [connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
 
   const reopenSpec = useCallback((spec: ReopenSpec) => {
     if (spec.kind === "ssh") void connectSsh(spec.request, false, spec.label, spec.origin);
@@ -3210,42 +3219,42 @@ function App() {
     groupCancelRef.current = false;
     const update = (id: string, patch: Partial<GroupRunItem>) => setGroupRun((current) => current && { ...current, items: current.items.map((item) => item.id === id ? { ...item, ...patch } : item) });
     setGroupRun({ folder: path, running: true, items: members.map((session) => ({ id: session.id, name: session.name, status: "queued" })) });
-    await runBounded(members, GROUP_OPEN_CONCURRENCY, async (session) => {
-      update(session.id, { status: "connecting" });
-      const result = await connectSavedSession(session);
-      update(session.id, result ? { status: "failed", error: result } : { status: "connected" });
-    }, () => groupCancelRef.current, (session) => update(session.id, { status: "cancelled" }));
-    setGroupRun((current) => current && { ...current, running: false });
-  }, [connectSavedSession, groupRun?.running, savedSessions]);
-
-  // Sessions without any trust source refuse new keys. Offer an explicit, per-key
-  // confirmation that pins the observed fingerprint; a changed pinned key stays refused.
-  const untrustedGroupKeys = useMemo(() => {
-    const keys = new Map<string, { key: SshHostKeyInspection; sessions: SavedSession[] }>();
-    for (const item of groupRun?.running ? [] : groupRun?.items ?? []) {
-      const key = item.status === "failed" ? item.error?.observedHostKey : undefined;
-      if (!key) continue;
-      const session = savedSessions.find((candidate) => candidate.id === item.id);
-      const owner = session && hostKeyOwner(key, session, savedSessions);
-      if (!owner) continue;
-      const id = JSON.stringify([key.host, key.port, key.fingerprint]);
-      const entry = keys.get(id) ?? { key, sessions: [] };
-      if (!entry.sessions.includes(owner)) entry.sessions.push(owner);
-      keys.set(id, entry);
+    let catalog = savedSessions;
+    let pending = members;
+    while (pending.length > 0) {
+      const refused = new Set<string>();
+      const reviews = new Map<string, { key: SshHostKeyInspection; sessions: SavedSession[] }>();
+      await runBounded(pending, GROUP_OPEN_CONCURRENCY, async (session) => {
+        update(session.id, { status: "connecting" });
+        const result = await connectSavedSession(session, false, catalog);
+        const key = result?.observedHostKey;
+        const owner = key && hostKeyOwner(key, session, catalog);
+        if (owner) {
+          const id = JSON.stringify([key.host, key.port, key.fingerprint]);
+          const review = reviews.get(id) ?? { key, sessions: [] };
+          if (!review.sessions.includes(owner)) review.sessions.push(owner);
+          reviews.set(id, review);
+          refused.add(session.id);
+        }
+        update(session.id, owner ? { status: "new server", error: result } : result ? { status: "failed", error: result } : { status: "connected" });
+      }, () => groupCancelRef.current, (session) => update(session.id, { status: "cancelled" }));
+      if (refused.size === 0 || groupCancelRef.current) break;
+      // Servers seen for the first time: ask once for the whole group, then continue.
+      setConnectionError(null);
+      if (!await reviewSavedHostKeys([...reviews.values()])) break;
+      try {
+        catalog = (await invoke<SessionListResponse>("session_list")).sessions;
+      } catch (error) {
+        setConnectionError(String(error));
+        break;
+      }
+      pending = catalog.filter((session) => refused.has(session.id));
     }
-    return [...keys.values()];
-  }, [groupRun, savedSessions]);
-
-  const trustGroupHostKeys = useCallback(async () => {
-    let pinned = 0;
-    for (const { key, sessions } of untrustedGroupKeys) {
-      const approved = await reviewSavedHostKey(key, sessions);
-      pinned += approved.length;
-      if (approved.length !== sessions.length) break;
-    }
-    if (pinned === 0) return;
-    setSessionNotice(`Pinned host keys for ${pinned} session${pinned === 1 ? "" : "s"}. Use Retry failed to connect.`);
-  }, [reviewSavedHostKey, untrustedGroupKeys]);
+    // Nothing left to act on: the connected tabs speak for themselves.
+    setGroupRun((current) => current?.items.some((item) => item.status !== "connected")
+      ? { ...current, running: false, items: current.items.map((item) => item.status === "new server" ? { ...item, status: "failed" } : item) }
+      : null);
+  }, [connectSavedSession, groupRun?.running, reviewSavedHostKeys, savedSessions]);
 
   const launchGroupCheckedRef = useRef(false);
   useEffect(() => {
@@ -4504,10 +4513,11 @@ function App() {
     sessionActionsRef.current = { savedSessions, connectSavedSession, openSavedLocalSession, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup };
   });
   const groupRunning = Boolean(groupRun?.running);
+  const activeSavedId = activeTerminal?.savedId ?? activeTerminal?.profileId;
   const sessionTree = useMemo(() => <>
             {localSessionCount > 0 && <div className="folder-heading"><ChevronDown size={13} /> Local terminals <span>{localSessionCount}</span></div>}
             {filteredSessions.filter((session) => session.type === "LOCAL").map((session) => (
-              <SessionRow key={session.id ?? session.name} {...session} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
+              <SessionRow key={session.id ?? session.name} {...session} active={session.id === activeSavedId} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
                 const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
                 if (saved) sessionActionsRef.current.openSavedLocalSession(saved);
                 else sessionActionsRef.current.startNewTerminal();
@@ -4544,7 +4554,7 @@ function App() {
                   <span>{node.total}</span>
                 </div>) });
                 for (const session of sessions) items.push({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: node.depth, node: (
-                  <SessionRow {...session} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
+                  <SessionRow {...session} active={session.id === activeSavedId} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
                     const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
                     if (saved) void sessionActionsRef.current.connectSavedSession(saved, true);
                   }} onEdit={session.id ? () => {
@@ -4570,7 +4580,7 @@ function App() {
                 <VirtualRows items={items} />
               </>;
             })()}
-  </>, [collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, sessionAccents, togglePinnedGroup]);
+  </>, [activeSavedId, collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, sessionAccents, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const activeTunnelCount = tunnels.filter((tunnel) => !["stopped", "failed"].includes(tunnel.state)).length;
   const isDesktopTab = remoteProtocol === "rdp" || remoteProtocol === "vnc";
@@ -4753,7 +4763,7 @@ function App() {
                           <button type="button" className="terminal-tab-select" aria-pressed={selected} onClick={() => showTerminalTab(terminal.id)}>
                             <span className={`terminal-tab-dot terminal-tab-dot-${terminal.status}`} />
                             <span>{terminal.label}</span>
-                            <span className="terminal-tab-meta">{terminal.status === "connected" ? terminal.remoteProtocol ?? localShellLabel(terminal.localTarget) ?? "local" : terminal.status}</span>
+                            <span className="terminal-tab-meta">{terminal.status === "connected" && terminal.remoteProtocol === "ssh" ? null : terminal.status === "connected" ? terminal.remoteProtocol ?? localShellLabel(terminal.localTarget) ?? "local" : terminal.status}</span>
                           </button>
                           <button type="button" className="terminal-tab-close" aria-label={`Close ${terminal.label}`} title={`Close ${terminal.label}`} onClick={() => { closeTerminal(terminal.id); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".terminal-tab.selected .terminal-tab-select")?.focus()); }}><X size={13} /></button>
                         </div>
@@ -4785,11 +4795,10 @@ function App() {
                       <span className="terminal-status-spacer" />
                       {groupRun.running ? <button type="button" className="outline-button" onClick={() => { groupCancelRef.current = true; }}><Square size={12} /> Cancel queued</button> : <>
                         {groupRun.items.some((item) => item.status === "failed" || item.status === "cancelled") && <button type="button" className="outline-button" onClick={() => void openSessionGroup(groupRun.folder, groupRun.items.filter((item) => item.status === "failed" || item.status === "cancelled").map((item) => item.id))}><RefreshCw size={12} /> Retry failed</button>}
-                        {untrustedGroupKeys.length > 0 && <button type="button" className="outline-button" onClick={() => void trustGroupHostKeys()}><ShieldCheck size={12} /> Trust host keys…</button>}
                         <button type="button" className="outline-button" aria-label="Dismiss group progress" onClick={() => setGroupRun(null)}><X size={12} /></button>
                       </>}
                     </div>
-                    <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}<small>{item.status}</small></li>)}</ul>
+                    <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}{item.status !== "connected" && <small>{item.status}</small>}</li>)}</ul>
                   </div>}
                   <div className="terminal-workspace-content">
                     <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} background={terminalTheme.background} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
@@ -5194,7 +5203,7 @@ function RemoteFilesView({ docked, entries, path, status, error, localDropActive
   const [transferProtocol, setTransferProtocol] = useState<TransferProtocol>("sftp");
   const [openEncoding, setOpenEncoding] = useState<RemoteTextDocument["encoding"]>("utf-8");
   const [sort, setSort] = useState<RemoteFileSort>("name");
-  const [showHidden, setShowHidden] = useState(true);
+  const [showHidden, setShowHidden] = useState(!docked);
   const parentPath = remoteParentPath(path);
   const visibleEntries = useMemo(() => entries
     .filter((entry) => showHidden || !entry.name.startsWith("."))
@@ -5211,7 +5220,7 @@ function RemoteFilesView({ docked, entries, path, status, error, localDropActive
     }), [entries, showHidden, sort]);
   return <section className={`remote-files${docked ? " remote-files-docked" : ""}`} aria-label="Remote files">
       <div className="remote-files-toolbar">
-      <div><span className="eyebrow">SFTP</span><strong title={path}>{docked && path === "." ? "Initial directory" : path}</strong></div>
+      <div>{!docked && <span className="eyebrow">SFTP</span>}<strong title={path}>{docked && path === "." ? "Home folder" : path}</strong></div>
       <div className="remote-files-toolbar-actions">
         <button className="outline-button" aria-label={docked ? "Expand files" : "Open terminal"} title={docked ? "Expand files" : "Open terminal"} onClick={onSwitchView}>{docked ? <Maximize2 size={14} /> : <TerminalIcon size={14} />}<span>{docked ? "Expand files" : "Open terminal"}</span></button>
         {!docked && <>
@@ -5232,8 +5241,8 @@ function RemoteFilesView({ docked, entries, path, status, error, localDropActive
     <div className="remote-files-list">
       <div className="remote-file-row parent"><button className="remote-file-main" aria-label="Parent directory" title="Parent directory" onClick={() => onNavigate(parentPath)} disabled={status !== "ready"}><span className="remote-file-icon"><Folder size={15} /></span><span>..</span><small>parent directory</small></button></div>
       {visibleEntries.map((entry) => <div className={`remote-file-row ${entry.isDirectory ? "directory" : ""}`} key={entry.path}>
-        <button className="remote-file-main" onClick={() => entry.isDirectory ? onNavigate(entry.path) : undefined} aria-label={entry.isDirectory ? `Open ${entry.name}` : entry.name}>
-          <span className="remote-file-icon">{entry.isDirectory ? <Folder size={15} /> : <ArrowDownToLine size={15} />}</span><span>{entry.name}</span><small>{remoteEntryDetails(entry)}</small>
+        <button className="remote-file-main" onClick={() => entry.isDirectory ? onNavigate(entry.path) : undefined} onDoubleClick={() => entry.isRegular && onEdit(entry, openEncoding)} aria-label={entry.isDirectory ? `Open ${entry.name}` : entry.name} title={entry.isRegular ? `${entry.name} · double-click to edit` : entry.name}>
+          <span className="remote-file-icon">{entry.isDirectory ? <Folder size={15} /> : <FileText size={15} />}</span><span>{entry.name}</span><small>{docked ? (entry.isRegular && entry.size != null ? formatBytes(entry.size) : "") : remoteEntryDetails(entry)}</small>
         </button>
         <button className="remote-file-action" onClick={() => onDownload(entry, entry.isDirectory ? "sftp" : transferProtocol)} title={`${entry.isDirectory ? "Download directory" : "Download"} ${entry.name}`} aria-label={`${entry.isDirectory ? "Download directory" : "Download"} ${entry.name}`}><Download size={14} /></button>
         {entry.isRegular && <button className="remote-file-action" onClick={() => onEdit(entry, openEncoding)} title={`Edit ${entry.name} as ${openEncoding}`} aria-label={`Edit ${entry.name}`}><Pencil size={14} /></button>}
@@ -5363,7 +5372,7 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
   };
 
   return <Modal label={`Edit ${document.path}`} onClose={close}><section className="remote-editor-modal">
-    <div className="session-editor-heading"><div><span className="eyebrow">REMOTE FILE / {encoding.toUpperCase()}</span><h2>{document.path}</h2><p>Bounded editor buffer · {formatBytes(document.size)} · revision {document.revision.slice(0, 18)}…</p></div><button type="button" className="icon-button" aria-label="Close remote editor" onClick={close} disabled={busy}><X size={17} /></button></div>
+    <div className="session-editor-heading"><div><h2>{document.path.split("/").pop()}</h2><p title={document.revision}>{document.path} · {formatBytes(document.size)}</p></div><button type="button" className="icon-button" aria-label="Close remote editor" onClick={close} disabled={busy}><X size={17} /></button></div>
     <div className="remote-editor-toolbar"><div className="remote-editor-search"><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Find" aria-label="Find in remote file" /><input value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder="Replace with" aria-label="Replacement text" /><label className="remote-editor-case"><input type="checkbox" aria-label="Match case" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} /> Aa</label><button type="button" className="outline-button" onClick={replaceAll} disabled={!searchQuery || matchCount === 0 || busy}>Replace all</button>{searchQuery && <span>{matchCount.toLocaleString()} match{matchCount === 1 ? "" : "es"}</span>}</div><div className="remote-editor-meta"><label>Save encoding<select value={encoding} onChange={(event) => setEncoding(event.target.value as RemoteTextDocument["encoding"])} aria-label="Remote file save encoding" disabled={busy}><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252</option></select></label><span>{lineCount.toLocaleString()} lines</span><span className={dirty ? "remote-editor-dirty" : ""}>{dirty ? "Unsaved changes" : "No local changes"}</span></div></div>
     {error && <div className="connect-error remote-editor-error" role="alert"><CircleX size={14} /><span>{error.includes("changed since") ? "The remote file changed after it was opened. Reload it before saving to avoid overwriting someone else’s work." : error.includes("target already exists") ? "That remote target already exists. Choose Replace when using Save as if overwriting is intentional." : error}</span></div>}
     {quitBlocked && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>Close this file before quitting. Save any edits you want to keep.</span></div>}
@@ -5373,7 +5382,7 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
       <pre ref={highlightRef} className="remote-editor-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightRemoteCode(editorText, language) }} />
       <textarea ref={editorInputRef} className="remote-editor-textarea" value={editorText} onChange={({ currentTarget: { value } }) => { setContent((current) => applyRemoteEditorInput(current, value, document.content)); setLocalDraftSaved(false); }} onScroll={syncHighlightScroll} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Remote file contents" disabled={busy} />
     </div>
-    <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> Conflict check + recovery copy</span><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Close</button><button type="button" className="outline-button" onClick={() => void reload()} disabled={busy}>Reload from server</button><button type="button" className="outline-button" onClick={() => void saveDraftLocally()} disabled={busy || !dirty}>Save local draft…</button><button type="button" className="outline-button" onClick={() => void saveAs()} disabled={busy}>{busy ? "Working…" : "Save as"}</button><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Saving…" : "Save remote file"}</button></div></div>
+    <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> Saving checks for changes made by others</span><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Close</button><button type="button" className="outline-button" onClick={() => void reload()} disabled={busy}>Reload from server</button><button type="button" className="outline-button" onClick={() => void saveDraftLocally()} disabled={busy || !dirty}>Save local draft…</button><button type="button" className="outline-button" onClick={() => void saveAs()} disabled={busy}>{busy ? "Working…" : "Save as"}</button><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Saving…" : "Save remote file"}</button></div></div>
   </section></Modal>;
 }
 
@@ -5993,7 +6002,7 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
         <strong>All selected terminals receive the same input.</strong>
         <span>Press <kbd>Esc</kbd> at any time to stop broadcast.</span>
       </div></div>
-      <div className="macro-targets-heading"><span>Target terminals</span><small>{selectedIds.length} selected · {ready.size} ready</small></div>
+      <div className="macro-targets-heading"><span>{selectedIds.length} of {ready.size} selected</span><button type="button" className="outline-button" onClick={() => { setEnableError(null); terminals.forEach(({ id, remoteProtocol }) => { if (ready.has(id) && remoteProtocol && !selectedIds.includes(id)) onToggle(id); }); }}>Select all servers</button></div>
       <div className="broadcast-target-list">{terminals.map((terminal) => {
         const isReady = ready.has(terminal.id);
         const checked = selectedIds.includes(terminal.id);

@@ -6,8 +6,8 @@ export function promptText(message: string, initialValue = "", options: { multil
   return openDialogue(message, initialValue, options);
 }
 
-export async function confirmAction(message: string): Promise<boolean> {
-  return await openDialogue(message, undefined) !== null;
+export async function confirmAction(message: string, title?: string, accept?: string): Promise<boolean> {
+  return await openDialogue(message, undefined, { title, accept }) !== null;
 }
 
 /** Review configured shell input before opening a local or SSH session. */
@@ -33,7 +33,7 @@ export async function chooseOverwrite(message: string): Promise<boolean | null> 
   return choice === null ? null : choice === "yes";
 }
 
-function openDialogue(message: string, initialValue: string | undefined, options: { multiline?: boolean; readOnly?: boolean; createOnly?: boolean; secret?: boolean; signal?: AbortSignal; reviewText?: string } = {}): Promise<string | null> {
+function openDialogue(message: string, initialValue: string | undefined, options: { multiline?: boolean; readOnly?: boolean; createOnly?: boolean; secret?: boolean; signal?: AbortSignal; reviewText?: string; title?: string; accept?: string } = {}): Promise<string | null> {
   if (pending || options.signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
@@ -61,7 +61,8 @@ function openDialogue(message: string, initialValue: string | undefined, options
       if (options.multiline) input.setAttribute("rows", "8");
       label.append(input);
     } else {
-      dialog.querySelector("h2")!.textContent = "Confirm action";
+      dialog.querySelector("h2")!.textContent = options.title ?? "Confirm";
+      if (options.accept) dialog.querySelector('button[type="submit"]')!.textContent = options.accept;
       if (options.createOnly) dialog.querySelector('button[type="submit"]')!.textContent = "Replace";
       // Confirmation text may be long. Keep it keyboard-scrollable without
       // moving the default Cancel focus or scrolling the heading/footer away.

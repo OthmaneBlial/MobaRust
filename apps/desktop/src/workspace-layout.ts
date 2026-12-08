@@ -179,11 +179,11 @@ const RESTORABLE_SHELLS = ["default", "powershell", "cmd", "bash", "zsh", "fish"
 const shortText = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max && ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
 
 /** Pinned group paths from local storage; anything malformed is dropped. */
-export function parsePinnedGroups(raw: string | null): string[] {
+export function parsePinnedGroups(raw: string | null, limit = MAX_PINNED_GROUPS): string[] {
   let value: unknown;
   try { value = JSON.parse(raw ?? "[]"); } catch { return []; }
   if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((item): item is string => shortText(item, 512)))].slice(0, MAX_PINNED_GROUPS);
+  return [...new Set(value.filter((item): item is string => shortText(item, 512)))].slice(0, limit);
 }
 
 type RestoredShell = (typeof RESTORABLE_SHELLS)[number];

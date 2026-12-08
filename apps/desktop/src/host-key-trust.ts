@@ -5,8 +5,9 @@ type SavedTarget = SavedTrust & { protocol: string; hostname: string; port: numb
 
 const untrusted = (target: SavedTrust) => !target.known_hosts_path && !target.pinned_fingerprint;
 
-export function hostKeyQuestion(key: ObservedHostKey, sessions: string[] = []): string {
-  return `First connection to ${key.host}:${key.port}${sessions.length > 0 ? ` (${sessions.join(", ")})` : ""}.\n\nThe server identifies itself with this key:\n${key.fingerprint}\n\nIf you can, compare it with the fingerprint from your server or its administrator. MobaRust remembers the key and refuses to connect if it ever changes.\n\nTrust this server?`;
+export function hostKeyQuestion(keys: Array<ObservedHostKey & { sessions?: string[] }>): string {
+  const list = keys.map(({ host, port, fingerprint, sessions = [] }) => `${host}:${port}${sessions.length > 0 ? ` (${sessions.join(", ")})` : ""}\n${fingerprint}`).join("\n\n");
+  return `You have not connected here before:\n\n${list}\n\nIf you can, check each fingerprint with the server's administrator. MobaRust remembers it and refuses to connect if it ever changes.`;
 }
 
 /** Pins the key on the one hop that presented it. Never replaces an existing trust source. */

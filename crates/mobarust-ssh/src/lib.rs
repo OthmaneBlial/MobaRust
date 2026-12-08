@@ -133,7 +133,7 @@ pub enum SshError {
     Transport(#[source] russh::Error),
     #[error("SSH handshake failed")]
     Handshake(String),
-    #[error("SSH channel operation failed")]
+    #[error("{}", channel_error_message(.0))]
     Channel(#[source] russh::Error),
     #[error(
         "SSH server rejected the {request} request; check account permissions and server configuration"
@@ -241,6 +241,19 @@ pub enum SshError {
     X11Display(#[from] X11DisplayError),
     #[error("X11 display connection failed: {0}")]
     X11Transport(String),
+}
+
+fn channel_error_message(error: &russh::Error) -> &'static str {
+    use russh::ChannelOpenFailure::{AdministrativelyProhibited, ConnectFailed};
+    match error {
+        russh::Error::ChannelOpenFailure(AdministrativelyProhibited) => {
+            "The SSH server refused to forward this connection. Check that it allows TCP forwarding to this target."
+        }
+        russh::Error::ChannelOpenFailure(ConnectFailed) => {
+            "The SSH server could not reach the target. Check the target host and port from that server."
+        }
+        _ => "SSH channel operation failed",
+    }
 }
 
 fn private_key_error_message(error: &russh::keys::Error) -> &'static str {
