@@ -30,6 +30,8 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+mod rsa;
+
 /// Keep a hostile keyboard-interactive server from multiplying a secret into
 /// an unbounded number of response allocations. The static-response path repeats
 /// one secret; distinct password/OTP challenges need an interactive responder.
@@ -119,7 +121,9 @@ pub enum SshError {
     ConnectionFailed,
     #[error("{}", private_key_error_message(.0))]
     PrivateKey(#[source] russh::keys::Error),
-    #[error("This build does not support {0} SSH keys. Select an Ed25519 or ECDSA private key.")]
+    #[error(
+        "MobaRust cannot read this {0} key file. Convert a copy with ssh-keygen -p, or select another key."
+    )]
     UnsupportedKeyAlgorithm(String),
     #[error("SSH private key exceeds the 4 MiB safety limit")]
     PrivateKeyTooLarge,
@@ -2334,14 +2338,26 @@ async fn authenticate(
             passphrase,
             ..
         } => {
-            let key = load_private_key(&path, passphrase.as_ref().map(Secret::as_str))?;
-            let hash = handle
-                .best_supported_rsa_hash()
-                .await
-                .map_err(SshError::Transport)?
-                .flatten();
+            let text = read_private_key(&path)?;
+            let decoded =
+                russh::keys::decode_secret_key(&text, passphrase.as_ref().map(Secret::as_str));
+            let rsa = match &decoded {
+                Ok(key) => key.key_data().rsa().and_then(rsa::RsaSigner::from_openssh),
+                Err(_) => rsa::RsaSigner::from_pem(&text),
+            };
+            if let Some(mut signer) = rsa {
+                let public = signer
+                    .public_key()
+                    .ok_or(SshError::PrivateKey(russh::keys::Error::CouldNotReadKey))?;
+                let hash = rsa_hash(handle).await?;
+                return handle
+                    .authenticate_publickey_with(username, public, hash, &mut signer)
+                    .await
+                    .map_err(|_| SshError::AuthenticationRejected);
+            }
+            let key = decoded.map_err(map_private_key_error)?;
             handle
-                .authenticate_publickey(username, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
+                .authenticate_publickey(username, PrivateKeyWithHashAlg::new(Arc::new(key), None))
                 .await
                 .map_err(SshError::Transport)
         }
@@ -2430,12 +2446,14 @@ fn private_key_is_encrypted(text: &str) -> bool {
         )
 }
 
-fn load_private_key(
-    path: &std::path::Path,
-    passphrase: Option<&str>,
-) -> Result<russh::keys::PrivateKey, SshError> {
-    russh::keys::decode_secret_key(&read_private_key(path)?, passphrase)
-        .map_err(map_private_key_error)
+/// SHA-2 always: servers that do not announce support still accept it.
+async fn rsa_hash(handle: &client::Handle<ClientHandler>) -> Result<Option<HashAlg>, SshError> {
+    Ok(handle
+        .best_supported_rsa_hash()
+        .await
+        .map_err(SshError::Transport)?
+        .flatten()
+        .or(Some(HashAlg::Sha256)))
 }
 
 fn read_private_key(path: &std::path::Path) -> Result<Zeroizing<String>, SshError> {
@@ -2615,9 +2633,15 @@ async fn authenticate_with_agent(
         .map_err(|error| SshError::Agent(error.to_string()))?;
 
     for identity in identities {
+        let hash = match &identity {
+            AgentIdentity::PublicKey { key, .. } if key.algorithm().is_rsa() => {
+                rsa_hash(handle).await?
+            }
+            _ => None,
+        };
         let authentication = match identity {
             AgentIdentity::PublicKey { key, .. } => handle
-                .authenticate_publickey_with(username.clone(), key, None, &mut agent)
+                .authenticate_publickey_with(username.clone(), key, hash, &mut agent)
                 .await
                 .map_err(|error| SshError::Agent(error.to_string()))?,
             AgentIdentity::Certificate { certificate, .. } => handle
@@ -2649,9 +2673,15 @@ async fn authenticate_with_agent(
         .map_err(|error| SshError::Agent(error.to_string()))?;
 
     for identity in identities {
+        let hash = match &identity {
+            AgentIdentity::PublicKey { key, .. } if key.algorithm().is_rsa() => {
+                rsa_hash(handle).await?
+            }
+            _ => None,
+        };
         let authentication = match identity {
             AgentIdentity::PublicKey { key, .. } => handle
-                .authenticate_publickey_with(username.clone(), key, None, &mut agent)
+                .authenticate_publickey_with(username.clone(), key, hash, &mut agent)
                 .await
                 .map_err(|error| SshError::Agent(error.to_string()))?,
             AgentIdentity::Certificate { certificate, .. } => handle
@@ -4350,7 +4380,7 @@ mod tests {
         assert!(matches!(error, SshError::UnsupportedKeyAlgorithm(ref value) if value == "RSA"));
         assert_eq!(
             error.to_string(),
-            "This build does not support RSA SSH keys. Select an Ed25519 or ECDSA private key."
+            "MobaRust cannot read this RSA key file. Convert a copy with ssh-keygen -p, or select another key."
         );
         assert!(!error.to_string().contains("private-key-bytes"));
     }
@@ -4365,7 +4395,7 @@ mod tests {
         std::fs::write(&path, vec![b'X'; MAX_PRIVATE_KEY_FILE_BYTES + 1])
             .expect("write disposable oversized key fixture");
 
-        let error = load_private_key(&path, None).expect_err("oversized key must be rejected");
+        let error = read_private_key(&path).expect_err("oversized key must be rejected");
         assert!(matches!(error, SshError::PrivateKeyTooLarge));
         assert_eq!(
             error.to_string(),
@@ -4383,7 +4413,7 @@ mod tests {
         ));
         std::fs::write(&path, [0xff, 0xfe, 0xfd]).expect("write disposable invalid key fixture");
 
-        let error = load_private_key(&path, None).expect_err("invalid key must be rejected");
+        let error = read_private_key(&path).expect_err("invalid key must be rejected");
         assert!(matches!(error, SshError::PrivateKey(_)));
         assert_eq!(
             error.to_string(),
@@ -4392,16 +4422,52 @@ mod tests {
         std::fs::remove_file(path).expect("remove disposable key fixture");
     }
 
+    fn putty_key(algorithm: &str, public_blob: &[u8], private_blob: &[u8]) -> String {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use hmac::{Hmac, KeyInit, Mac};
+        use russh::keys::ssh_key::encoding::Encode;
+
+        let mut mac_input = zeroize::Zeroizing::new(Vec::new());
+        for field in [
+            algorithm.as_bytes(),
+            b"none",
+            b"fixture",
+            public_blob,
+            private_blob,
+        ] {
+            field.encode(&mut *mac_input).unwrap();
+        }
+        let mut mac = Hmac::<sha2::Sha256>::new_from_slice(&[]).unwrap();
+        mac.update(&mac_input);
+        let digest: String = mac
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let lines = |blob: &[u8]| {
+            let encoded = STANDARD.encode(blob);
+            let lines: Vec<_> = encoded.as_bytes().chunks(64).collect();
+            let text: Vec<_> = lines
+                .iter()
+                .map(|line| std::str::from_utf8(line).unwrap())
+                .collect();
+            format!("{}\n{}", lines.len(), text.join("\n"))
+        };
+        format!(
+            "PuTTY-User-Key-File-3: {algorithm}\nEncryption: none\nComment: fixture\nPublic-Lines: {}\nPrivate-Lines: {}\nPrivate-MAC: {digest}\n",
+            lines(public_blob),
+            lines(private_blob),
+        )
+    }
+
     #[test]
     fn putty_ed25519_keeps_a_fixed_width_seed_with_a_leading_zero() {
-        use hmac::{Hmac, KeyInit, Mac};
         use russh::keys::ssh_key::{
             PrivateKey,
-            encoding::{Base64Writer, Encode, Writer},
+            encoding::Encode,
             private::{Ed25519Keypair, Ed25519PrivateKey},
         };
-        use sha2::Sha256;
-        use std::io::Write;
 
         let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         seed[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
@@ -4410,47 +4476,47 @@ mod tests {
         seed[1] &= 0x7f;
         let pair = Ed25519Keypair::from(Ed25519PrivateKey::from_bytes(&seed));
         let key = PrivateKey::new(pair.into(), "MobaRust generated fixture").unwrap();
-        let public_blob = key.public_key().to_bytes().unwrap();
         let mut private_blob = zeroize::Zeroizing::new(Vec::new());
         seed.as_slice().encode(&mut *private_blob).unwrap();
-        let mut mac_input = zeroize::Zeroizing::new(Vec::new());
-        for field in [
-            b"ssh-ed25519".as_slice(),
-            b"none",
-            b"fixture",
-            &public_blob,
+        let text = putty_key(
+            "ssh-ed25519",
+            &key.public_key().to_bytes().unwrap(),
             &private_blob,
-        ] {
-            field.encode(&mut *mac_input).unwrap();
-        }
-        let mut mac = Hmac::<Sha256>::new_from_slice(&[]).unwrap();
-        mac.update(&mac_input);
-        let digest: String = mac
-            .finalize()
-            .into_bytes()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let base64 = |blob: &[u8]| {
-            let mut output = [0; 128];
-            let mut writer = Base64Writer::new(&mut output).unwrap();
-            writer.write(blob).unwrap();
-            writer.finish().unwrap().to_owned()
-        };
-        let mut fixture = tempfile::NamedTempFile::new().unwrap();
-        write!(
-            fixture,
-            "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\nComment: fixture\nPublic-Lines: 1\n{}\nPrivate-Lines: 1\n{}\nPrivate-MAC: {digest}\n",
-            base64(&public_blob),
-            base64(&private_blob),
-        ).unwrap();
-        let loaded = load_private_key(fixture.path(), None).expect("read generated PuTTY key");
+        );
+        let loaded = russh::keys::decode_secret_key(&text, None).expect("read generated PuTTY key");
         let loaded_seed = &loaded.key_data().ed25519().unwrap().private;
         assert!(
             loaded_seed.as_ref() == seed.as_slice(),
             "decoded seed changed"
         );
         assert_eq!(loaded.public_key().key_data(), key.public_key().key_data());
+    }
+
+    #[test]
+    fn putty_rsa_keys_load_for_signing() {
+        use russh::keys::ssh_key::{PrivateKey, encoding::Encode};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("key");
+        assert!(
+            std::process::Command::new("ssh-keygen")
+                .args(["-q", "-t", "rsa", "-b", "2048", "-N", "", "-f"])
+                .arg(&path)
+                .status()
+                .expect("generate RSA fixture key")
+                .success()
+        );
+        let key = PrivateKey::read_openssh_file(&path).unwrap();
+        let private = key.key_data().rsa().unwrap().private();
+        let mut private_blob = zeroize::Zeroizing::new(Vec::new());
+        for number in [private.d(), private.p(), private.q(), private.iqmp()] {
+            number.encode(&mut *private_blob).unwrap();
+        }
+        let public = key.public_key();
+        let text = putty_key("ssh-rsa", &public.to_bytes().unwrap(), &private_blob);
+        let loaded = russh::keys::decode_secret_key(&text, None).expect("read PuTTY RSA key");
+        let signer = rsa::RsaSigner::from_openssh(loaded.key_data().rsa().unwrap()).unwrap();
+        assert_eq!(signer.public_key().unwrap().key_data(), public.key_data());
     }
 
     #[test]

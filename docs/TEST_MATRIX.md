@@ -60,8 +60,8 @@ rolled back the partial start without stopping the port owner. Stop removed
 the fixture directory and released the recorded listener PIDs and ports.
 
 The CLI also authenticated with the generated Ed25519, ECDSA and RSA keys.
-This only verifies RSA in the OpenSSH client. The shipped MobaRust SSH
-transport currently disables RSA. Native import and A–I acceptance are tracked
+MobaRust's own RSA authentication is covered by
+`rsa_keys_authenticate_in_openssh_and_pem_files` against real sshd. Native import and A–I acceptance are tracked
 separately in the replacement work log.
 
 ## Replacement acceptance on macOS (2026-12-07)

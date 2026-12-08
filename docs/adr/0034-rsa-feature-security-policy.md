@@ -1,8 +1,8 @@
-# ADR 0034: disable vulnerable RSA key support until a fixed SSH dependency exists
+# ADR 0034: RSA keys without the vulnerable `rsa` crate
 
 ## Status
 
-Implemented in the main workspace.
+Implemented. Revised on 2026-12-08: RSA user keys now work.
 
 ## Context
 
@@ -20,9 +20,16 @@ user, including users who only use passwords, agents, Ed25519, or ECDSA.
 ## Decision
 
 The main workspace uses `russh` with default features disabled and enables only
-`aws-lc-rs` and `flate2`. Ed25519 and ECDSA key paths remain available. RSA
-private-key files are rejected before authentication with the actionable
-`UnsupportedKeyAlgorithm` error; no key bytes are included in that error.
+`aws-lc-rs` and `flate2`, so the `rsa` crate is not in the dependency tree.
+
+Dropping RSA entirely turned out to be too much: cloud providers still hand out
+RSA `.pem` files and many PuTTY users have RSA keys. `mobarust-ssh` therefore
+signs with RSA user keys through AWS-LC (already linked for SSH), whose private
+key operations are constant time. Only `rsa-sha2-256` and `rsa-sha2-512` are
+used, never SHA-1. Agent RSA keys request the same hashes.
+
+OpenSSH, PuTTY, PKCS#1 and unencrypted PKCS#8 files are read. Passphrase-protected
+legacy PEM files need a conversion with `ssh-keygen -p`.
 
 The isolated RDP helper has its own dependency lockfile and is not changed by
 this decision. Its dependency audit remains a separate release check. That
@@ -34,19 +41,15 @@ there is no safe feature toggle in the selected connector that removes the
 chain today. It remains available for isolated, repository-local development
 checks only.
 
-## Trade-off and migration
+## Trade-off
 
-Existing RSA SSH profiles will not authenticate through the main workspace
-until a maintained SSH stack with a fixed RSA implementation is selected. The
-UI should present the unsupported-algorithm error and suggest an Ed25519 or
-ECDSA key where the operator can safely rotate credentials. Re-enable RSA only
-after a fresh advisory audit and an explicit review of the timing behavior.
-
-No key files, SSH agents, Keychain entries, or remote hosts are needed to
-verify this policy. The unit test constructs only a synthetic unsupported-key
-error and asserts that raw material does not escape.
+RSA server host keys are still unsupported. Servers normally also offer an
+Ed25519 or ECDSA host key, which is what MobaRust verifies.
 
 ## Verification
+
+`rsa_keys_authenticate_in_openssh_and_pem_files` and the dedicated-agent test
+authenticate generated keys against a real local sshd.
 
 ```text
 cargo check --workspace

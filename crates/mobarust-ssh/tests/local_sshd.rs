@@ -827,7 +827,21 @@ fn dedicated_agent_rejects_empty_and_wrong_keys_then_authenticates() {
             };
             let wrong_key = fixture.directory.path().join("agent-wrong-key");
             run_keygen(&wrong_key).expect("generate unauthorized agent key");
-            for key in [&wrong_key, &fixture.client_key] {
+            // RSA covers the SHA-2 signature flags that Ed25519 never needs.
+            let rsa_key = fixture.directory.path().join("agent-rsa-key");
+            let mut keygen = Command::new("ssh-keygen");
+            clear_credential_environment(&mut keygen);
+            let status = keygen
+                .args(["-q", "-t", "rsa", "-b", "2048", "-N", "", "-f"])
+                .arg(&rsa_key)
+                .status();
+            assert!(status.expect("generate agent RSA key").success());
+            fs::copy(
+                rsa_key.with_extension("pub"),
+                fixture.directory.path().join("authorized_keys"),
+            )
+            .expect("authorize agent RSA key");
+            for key in [&wrong_key, &rsa_key] {
                 assert!(matches!(
                     SshConnection::connect(options()).await,
                     Err(SshError::AuthenticationRejected)
@@ -3741,4 +3755,64 @@ fn reserve_port(
         std::io::ErrorKind::AddrNotAvailable,
         "no loopback OpenSSH fixture port is available",
     ))
+}
+
+#[test]
+fn rsa_keys_authenticate_in_openssh_and_pem_files() {
+    let _pty = lock_macos_pty_scenario();
+    let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
+    runtime.block_on(async {
+        let fixture = LocalSshd::start().expect("start local sshd fixture");
+        let directory = fixture.directory.path();
+        let passphrase = "mobarust-disposable-fixture";
+        let mut authorized = fs::OpenOptions::new()
+            .append(true)
+            .open(directory.join("authorized_keys"))
+            .expect("open fixture authorized keys");
+        for (name, format, new_passphrase) in [
+            ("rsa-openssh", None, None),
+            ("rsa-locked", None, Some(passphrase)),
+            ("rsa-pkcs1", Some("PEM"), None),
+            ("rsa-pkcs8", Some("PKCS8"), None),
+        ] {
+            let key = directory.join(name);
+            let mut keygen = Command::new("ssh-keygen");
+            clear_credential_environment(&mut keygen);
+            keygen.args(["-q", "-t", "rsa", "-b", "2048", "-a", "1", "-N"]);
+            keygen.arg(new_passphrase.unwrap_or_default());
+            if let Some(format) = format {
+                keygen.args(["-m", format]);
+            }
+            let status = keygen.arg("-f").arg(&key).status();
+            assert!(status.expect("generate RSA fixture key").success());
+            let public = fs::read(directory.join(format!("{name}.pub"))).expect("read public key");
+            std::io::Write::write_all(&mut authorized, &public).expect("authorize RSA key");
+
+            let mut options = fixture.options();
+            options.credentials =
+                SshCredentials::private_key(fixture.username.clone(), key, new_passphrase);
+            SshConnection::connect(options)
+                .await
+                .unwrap_or_else(|error| panic!("{name} must authenticate: {error}"))
+                .disconnect()
+                .await
+                .expect("disconnect RSA fixture");
+        }
+
+        let key = directory.join("rsa-unauthorized");
+        let mut keygen = Command::new("ssh-keygen");
+        clear_credential_environment(&mut keygen);
+        let status = keygen
+            .args(["-q", "-t", "rsa", "-b", "2048", "-N", "", "-f"])
+            .arg(&key)
+            .status();
+        assert!(status.expect("generate unauthorized RSA key").success());
+        let mut options = fixture.options();
+        options.credentials =
+            SshCredentials::private_key(fixture.username.clone(), key, None::<String>);
+        assert!(matches!(
+            SshConnection::connect(options).await,
+            Err(SshError::AuthenticationRejected)
+        ));
+    });
 }

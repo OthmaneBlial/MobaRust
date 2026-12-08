@@ -23,3 +23,6 @@ Missing passphrases use the existing encrypted-key error.
 The regression generates a fresh Ed25519 key at runtime and checks the exact
 seed and public key after decoding. Remove this local copy when a compatible
 upstream release accepts the generated files and retains the resource checks.
+
+RSA PPK files decode without the `rsa` feature: the parser only builds the key
+structure, and MobaRust signs with AWS-LC (ADR 0034).

@@ -59,8 +59,7 @@ as the current macOS user, so keep every session and file operation in
 the fixture tree.
 
 The lab generates Ed25519, ECDSA, RSA and passphrase-protected Ed25519
-keys. The RSA key is for OpenSSH comparison while MobaRust's RSA support
-is disabled. For password and keyboard-interactive tests, use the
+keys. For password and keyboard-interactive tests, use the
 in-process authentication fixture below and its generated responses.
 
 With the lab stopped, run `node --test tools/dev-lab.test.mjs` to check
@@ -1054,9 +1053,8 @@ The OpenSSH fixtures exercise the installed server version on the current machin
 They do not prove Windows SSH-server compatibility, OpenSSH password or PAM/MFA
 authentication (see the separate Rust-wire coverage above), Windows Pageant or
 other agent implementations, routed IPv6,
-RSA support, automatic GUI reconnect/retry-budget behavior, sustained
+RSA server host keys, automatic GUI reconnect/retry-budget behavior, sustained
 terminal/UI performance, or internet-host compatibility.
-RSA remains disabled under the existing advisory policy.
 
 Record the OS/architecture, OpenSSH version, Git commit, exact command, result,
 and skipped optional fixtures when adding platform evidence. Use the

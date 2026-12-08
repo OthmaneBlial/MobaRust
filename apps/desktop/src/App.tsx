@@ -4689,7 +4689,7 @@ function App() {
             </div>}
             {sessionTree}
             {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">No matching sessions</div>}
-            {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.length === 0 && !search && !favoritesOnly && !recentOnly && <div className="first-run">
+            {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.every((session) => session.protocol === "LOCAL") && !search && !favoritesOnly && !recentOnly && <div className="first-run">
               <strong>Add your servers</strong>
               <p>Bring the sessions you already have, or connect to one now.</p>
               <button type="button" className="primary-button" onClick={() => setMobaXtermImportOpen(true)}>Import from MobaXterm</button>

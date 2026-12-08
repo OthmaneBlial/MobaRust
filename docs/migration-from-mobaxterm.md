@@ -55,11 +55,11 @@ With current source, **Quick connect** accepts `user@host:port` and
 authentication settings and choose **Connect SSH**. After connecting you can
 name the profile to save it.
 
-For an Ed25519 or ECDSA PuTTY key on current source, choose **Private key
-path** and enter the path to the `.ppk`. PPK v2 and v3 are supported. For an
-encrypted file, store the passphrase in the vault and enter its reference.
+For a PuTTY key on current source, choose **Private key
+path** and enter the path to the `.ppk`. PPK v2 and v3 are supported. MobaRust asks
+for the passphrase of an encrypted file when it connects.
 If a key exceeds the app's resource limit, use PuTTYgen to export it in
-OpenSSH format. Use a supported key type if your current key is RSA.
+OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cloud providers.
 [PPK decoder details](../vendor/ssh-key/MOBARUST_PATCH.md)
 
 ## Organize and use a workspace

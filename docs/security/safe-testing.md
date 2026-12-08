@@ -213,8 +213,8 @@ cargo audit --no-fetch
 ```
 
 It does not inspect SSH files, the SSH agent, Keychain entries, or remote
-hosts. RSA support is disabled in the main SSH dependency until its known
-Marvin timing advisory has a maintained fixed implementation.
+hosts. The `rsa` crate stays out of the main workspace because of its open
+Marvin timing advisory. RSA keys sign through AWS-LC (ADR 0034).
 
 The isolated RDP candidate has a separate lockfile and is audited separately:
 

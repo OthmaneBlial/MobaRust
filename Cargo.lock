@@ -2952,10 +2952,13 @@ name = "mobarust-ssh"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
+ "base64 0.22.1",
  "encoding_rs",
  "hmac 0.13.0",
  "mobarust-core",
  "mobarust-store",
+ "num-bigint 0.4.8",
  "russh",
  "russh-sftp",
  "serde",

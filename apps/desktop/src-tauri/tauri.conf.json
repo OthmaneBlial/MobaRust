@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "MobaRust — operations deck",
+        "title": "MobaRust",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

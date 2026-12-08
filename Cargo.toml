@@ -31,8 +31,8 @@ uuid = { version = "1.18", features = ["serde", "v4"] }
 anyhow = "1.0"
 encoding_rs = "0.8"
 libc = "0.2"
-# Keep RSA disabled until russh provides a fixed implementation for the
-# Marvin timing advisory (RUSTSEC-2023-0071). Ed25519/ECDSA remain enabled.
+# Keep russh's own RSA feature off (RUSTSEC-2023-0071). mobarust-ssh signs
+# with RSA keys through AWS-LC instead; see ADR 0034.
 # Local packet-reader correction: vendor/russh/MOBARUST_PATCH.md.
 russh = { path = "vendor/russh", version = "0.63.3", default-features = false, features = ["aws-lc-rs", "flate2"] }
 # Enforce inbound packet limits: vendor/russh-sftp/MOBARUST_PATCH.md.
