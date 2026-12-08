@@ -3660,7 +3660,8 @@ function App() {
         });
         setConnectionError(null);
       } catch (error) {
-        setConnectionError(String(error));
+        setConnectionError(`Upload could not start: ${String(error)}. Remaining files were not queued; select them again after resolving the error.`);
+        return;
       }
     }
   }, [pinRemoteFileConnection, remoteListingSessionId, remotePath, remoteSessionId, sftpStatus]);

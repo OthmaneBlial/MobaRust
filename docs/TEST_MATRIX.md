@@ -589,7 +589,22 @@ The second remote file matched its source and the first remote file was
 absent. The fixture lab stopped and its five ports were clear.
 
 This tests an asynchronous transfer failure. An immediate `ssh_upload`
-command failure during multi-file setup still needs a separate reproduction.
+command failure during multi-file setup was tested separately below.
+
+## Native multi-file upload with a rejected destination (2026-12-08)
+
+In the `39ca0cb` Apple Silicon app, two files were selected in the native
+picker. The first destination was changed to `/`, which the SSH manager
+refused before creating a transfer. The app opened the second file's prompt
+and cleared the first error after the second upload started.
+
+The corrected unsigned package, executable SHA-256
+`ff2d1001678c945c04d83681bf0fd53a18de174c2cbdb1451fc46e248e7e2507`,
+was tested with the same two-file selection and invalid destination against
+a fresh local OpenSSH fixture. The app displayed the refusal and the
+instruction to reselect the remaining files. It did not open the second
+prompt or create the second remote file. The app exited, the lab stopped,
+and its five ports were clear.
 
 ### Native import and Finder drag at 22721d3
 
