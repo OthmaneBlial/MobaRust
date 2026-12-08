@@ -2,7 +2,7 @@
 
 ## Now
 
-- The package, repeat full suites and native endurance runs are recorded in [the test matrix](TEST_MATRIX.md). Resume the final native interaction pass when the Mac window is observable.
+- Native window checks resumed on the `75096df` Apple Silicon package. The first import, group recovery and remote editing are recorded in [the test matrix](TEST_MATRIX.md). Continue with the remaining native terminal, transfer, authentication and shutdown checks.
 
 ## Queue
 
@@ -74,13 +74,15 @@
 - The third complete pass at `f805d65` stopped before the two-bastion test because a fixture daemon exited before binding. A separate regression reproduced the released-port window. In `6b15180`, the fixture keeps its loopback reservation through configuration and selects ports outside the default ephemeral ranges.
 - The Apple Silicon package passed inspection at `6b15180`. Both full suites passed three times there, and the package kept ten strict SSH connections idle for 30 minutes. The `f805d65` package also held ten strict connections and recovered a frozen and restarted daemon. [Package checks](TEST_MATRIX.md#package-and-protocol-checks-at-6b15180-2026-12-08)
 - The `3c6f54f` ordinary OpenSSH run and the `d829c3e` strict OpenSSH run both held ten native sessions through two hours of output and 20 minutes idle. All recorded lab ports were clear after teardown. [Endurance measurements](TEST_MATRIX.md#native-endurance-and-app-nap-on-macos-2026-12-08)
-- Cocoa termination requests now consult the same editor gate as menu Quit in `4dda66a`. An isolated native Tauri probe reproduced the direct exit and verified cancellation while the editor was open, followed by a clean exit when it closed. The Mac console is locked, so the Dock and menu still need click-throughs.
-- The OpenSSH group scenario now holds all 14 PTYs before its shells run, resize and exit concurrently. A separate macOS PTY probe reproduced the lost device-name lookup without SSH. The focused SSH suite and eight additional full OpenSSH runs passed with allocation and teardown separated.
+- Cocoa termination requests now consult the same editor gate as menu Quit in `4dda66a`. An isolated native Tauri probe reproduced the direct exit and verified cancellation while the editor was open, followed by a clean exit when it closed. The packaged app also preserved a draft after native menu Quit and saved it locally after loss of SSH.
+- The OpenSSH group scenario in `75096df` holds all 14 PTYs before its shells run, resize and exit concurrently. A separate macOS PTY probe reproduced the lost device-name lookup without SSH. The focused SSH suite, eight additional OpenSSH runs and three complete check and protocol pairs passed.
+- The `75096df` package imported 200 test bookmarks and reached live SSH input in 124.47 seconds from launch. A native group run connected eight sessions in 2.26 seconds and reported both planned failures. A retry restored the restarted endpoint and kept all eight original sockets.
+- The desktop's recursive SFTP functions round-tripped a folder with nested Unicode and empty entries on real local OpenSSH. Cancellation and a daemon interruption preserved existing files. The retry matched SHA-256. [Transfer evidence](TEST_MATRIX.md#package-protocols-and-native-workflow-checks-at-75096df-2026-12-08)
 
 ## Blocked
 
 - Code signing awaits the maintainer's credentials. Windows and Linux hand-testing requires those machines.
 - OpenSSH password checks require system account authentication. Use the existing in-process test server for native password and keyboard-interactive checks.
-- macOS computer control reports `cgWindowNotFound` while the isolated process opens real SSH connections. Resume mouse and keyboard checks when the window is observable.
+- MobaRust's window is available to macOS computer control. The system Dock returned a timeout, so Dock Quit still lacks a native click-through.
 - Physical sleep, Wi-Fi changes and reboot need a Mac that can undergo those tests. Loopback daemon faults exercise SSH recovery independently.
 - Migration verification still needs a file written by MobaXterm. The lab exports were generated from the documented format study.

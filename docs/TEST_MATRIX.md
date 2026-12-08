@@ -411,6 +411,26 @@ ended at 97.5 MiB RSS, the app and lab stopped, and all recorded lab ports
 were clear. Native window interaction and physical sleep, Wi-Fi change and
 reboot remain open.
 
+## Package, protocols and native workflow checks at 75096df (2026-12-08)
+
+`cargo xtask check` and `./tools/local-protocol-lab.sh` passed three times in
+sequence from clean `75096df`. Each protocol pass ran 124 desktop tests and
+reported no leftover OpenSSH fixture daemon. The routed transfer observed at
+least 21 rekeys per hop on each full check. The unsigned Apple Silicon
+package passed `cargo xtask package-check`. The native test copy matched the
+packaged executable's SHA-256.
+
+| Scenario and evidence | Observed |
+| --- | --- |
+| A. Native window and real local OpenSSH | From launch with an empty saved profile, the native file chooser imported 200 generated SSH bookmarks in 20 leaf folders. The direct SSH prompt displayed the ordinary fixture key's fingerprint. Approving the independently checked key opened the terminal, and a native keyboard command reached the server at 124.47 seconds from launch. |
+| B. Native terminal with real local OpenSSH | Vim displayed UTF-8 while a mouse drag moved the horizontal pane split from 50% to 66%. Less displayed the chosen file. Native window dragging resized the app from 1227×767 to 1399×888 while Top was active. A command ran inside the attached tmux pane before the owned tmux server exited. While a local pane printed 200,000 lines in 15.97 seconds, the remote foreground job handled Ctrl-C 100 ms after the native test requested the key. Htop was unavailable on this Mac. |
+| C and G. Native group, failures and retry | After the generated keys were approved, the group reported eight connections and two failures in 2.26 seconds. The failure rows distinguished a changed pinned host key and a refused local port. Restarting the refused endpoint and clicking Retry failed recovered that tab. All eight original socket identities stayed live, and the changed key remained refused. |
+| D. Desktop transfer functions and real local OpenSSH | Recursive upload and download each transferred 2,510,024 bytes. The inventories included nested accents, Arabic, emoji, spaces and quotes, a zero-byte file and an empty directory. Each file matched SHA-256 at all three locations. Cancelling upload and download after 4 MiB preserved both existing destination files. A separate daemon interruption after 4 MiB of download also preserved the original and removed its partial file. After reconnect, the 8 MiB download matched SHA-256. |
+| E. Native editing and real local OpenSSH | Native menu Quit showed a warning and kept the unsaved draft open. A native save preserved UTF-8, both CRLFs and the original mode. A conflicting server edit stayed intact. The disconnected draft was saved through the native picker with exact UTF-8 and CRLF bytes and mode 0600. A separate Windows-1252 edit preserved the original `e9` byte and both CRLFs. |
+
+The system Dock inspection timed out. Finder drag, the remaining native
+terminal and authentication checks and two complete native passes remain open.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.
