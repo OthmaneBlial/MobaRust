@@ -327,6 +327,14 @@ and ECDSA keys in PPK v2 and v3. While one shell emitted 200,000 lines,
 the other received nine xterm cursor position replies with a 4.29 ms
 maximum loopback round trip.
 
+The `d829c3e` package also kept ten strict OpenSSH sessions connected through
+7,200 rounds per shell at 40 lines per second and another 20 minutes idle.
+It opened the group in 4.95 seconds. macOS reported the process as
+unsuppressed at every sample with active SSH sessions. The audit counted ten
+successful connections in total. Main process RSS peaked at 121.4 MiB, had a
+77.4 MiB idle median and ended at 77.4 MiB. Mean idle CPU was 1.42% of one
+core. The app, its children and the lab stopped.
+
 ## Package and protocol checks at 8e67018 (2026-12-08)
 
 At `8e67018`, both `cargo xtask check` and `./tools/local-protocol-lab.sh`
@@ -380,11 +388,17 @@ fixture kept the reservation through configuration in `6b15180`, both
 `cargo xtask check` and `./tools/local-protocol-lab.sh` passed three consecutive
 times on that source. Each protocol pass ran 124 desktop tests and finished
 without fixture `sshd` processes. The routed transfer verified at least 21
-key exchanges per hop on each pass.
+key exchanges per hop on each pass. The OpenSSH integration suite then passed
+eight more runs with a separate temporary home for each run.
 
 `cargo xtask package-check` verified the rebuilt unsigned Apple Silicon app,
 its VNC helper and its checksum manifest. It opened eight loopback shells in
-4.35 seconds alongside the two expected failures.
+4.35 seconds alongside the two expected failures. Another launch connected
+all ten strict OpenSSH sessions in 5.03 seconds and kept their original sockets
+for 30 minutes idle. The audit logged exactly ten successes. The main process
+ended at 97.5 MiB RSS, the app and lab stopped, and all recorded lab ports
+were clear. Native window interaction and physical sleep, Wi-Fi change and
+reboot remain open.
 
 ## Native macOS click-through (2026-11-19)
 

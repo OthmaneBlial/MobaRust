@@ -2,9 +2,7 @@
 
 ## Now
 
-- Finish the running native idle and endurance checks. Record the measurements in [the test matrix](TEST_MATRIX.md).
-- Continue the native A–H pass when the window is observable. The earlier pass imported 200 profiles, opened ten SSH sessions, browsed the large directory, checked editing and carried real tunnel traffic.
-- The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs.
+- The package, repeat full suites and native endurance runs are recorded in [the test matrix](TEST_MATRIX.md). Resume the final native interaction pass when the Mac window is observable.
 
 ## Queue
 
@@ -19,7 +17,7 @@
 - Verified the v0.2.0 preview assets and disabled GitHub workflows at baseline source `60c6e0d`.
 - Added the persistent OpenSSH lab, 200 bookmarks, file fixtures and a lifecycle smoke test in `3fe182f`. The smoke test and `cargo xtask test-ssh` passed. See [the lab guide](testing/ssh-lab.md#persistent-macos-lab-for-the-desktop-app).
 - Fixed clean-checkout macOS bundling by including the generated ICNS for the existing icon in `8fe295b`. `cargo xtask package-check`, workspace checking, and frontend unit tests, type checking, lint and build passed.
-- The initial `cargo xtask check` passed. The first protocol run failed in the OpenSSH restart case. A second full run passed SSH, Telnet, serial, network and desktop manager tests with no fixture process left. A synthetic failure verified that the runner now retains the panic reason in `727bfdb`.
+- The initial `cargo xtask check` passed. The first protocol run failed in the OpenSSH restart case. A second full run passed SSH, Telnet, serial, network and desktop manager tests with no fixture process left. A synthetic failure verified that the runner now retains the panic reason in `727bfdb`. The restart case also passed 24 isolated runs at `0c71f88`.
 - The current-source Mac UI lab refuses direct activation with the wrong environment in `eee64c7`. Verified both refusal paths on the built app, followed by isolated native startup, 118 desktop tests, Clippy and the package check.
 - Remote editing preserves CRLF, LF and mixed line endings in `4e813cb`. Frontend and package checks passed. Native bytes, permissions, conflict refusal and draft preservation on disconnect were verified.
 - Group and pinned-group actions use the same filtered SSH sessions as their displayed counts in `d09dbb4`. The workspace regression, frontend checks and unsigned Mac package check passed.
@@ -74,11 +72,13 @@
 - At `8e67018`, cross-target checking passed for the Windows x64 GNU workspace and the six Linux x64 musl crates listed in the matrix.
 - SFTP and SCP cleanup errors explain how to identify remaining temporary files in `f805d65`. The desktop and real OpenSSH tests reproduced the old misleading messages.
 - The third complete pass at `f805d65` stopped before the two-bastion test because a fixture daemon exited before binding. A separate regression reproduced the released-port window. In `6b15180`, the fixture keeps its loopback reservation through configuration and selects ports outside the default ephemeral ranges.
-- The exact `6b15180` Apple Silicon package and three consecutive full passes succeeded. The `f805d65` package also kept ten strict connections idle and recovered a frozen and restarted daemon. The `3c6f54f` ordinary OpenSSH run held ten sessions through two hours of output and 20 minutes idle. See [the measurements](TEST_MATRIX.md#package-and-protocol-checks-at-6b15180-2026-12-08).
+- The Apple Silicon package passed inspection at `6b15180`. Both full suites passed three times there, and the package kept ten strict SSH connections idle for 30 minutes. The `f805d65` package also held ten strict connections and recovered a frozen and restarted daemon. [Package checks](TEST_MATRIX.md#package-and-protocol-checks-at-6b15180-2026-12-08)
+- The `3c6f54f` ordinary OpenSSH run and the `d829c3e` strict OpenSSH run both held ten native sessions through two hours of output and 20 minutes idle. All recorded lab ports were clear after teardown. [Endurance measurements](TEST_MATRIX.md#native-endurance-and-app-nap-on-macos-2026-12-08)
 
 ## Blocked
 
 - Code signing awaits the maintainer's credentials. Windows and Linux hand-testing requires those machines.
 - OpenSSH password checks require system account authentication. Use the existing in-process test server for native password and keyboard-interactive checks.
-- macOS computer control reports `cgWindowNotFound` even when the isolated process opens two real SSH connections. The browser access host is also unavailable. Resume mouse and keyboard checks when the window is observable.
+- macOS computer control reports `cgWindowNotFound` while the isolated process opens real SSH connections. Resume mouse and keyboard checks when the window is observable.
 - Physical sleep, Wi-Fi changes and reboot need a Mac that can undergo those tests. Loopback daemon faults exercise SSH recovery independently.
+- Migration verification still needs a file written by MobaXterm. The lab exports were generated from the documented format study.
