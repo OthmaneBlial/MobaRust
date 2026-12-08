@@ -543,6 +543,7 @@ unlocked. All SSH peers and files below were disposable loopback fixtures.
 | D. Directory browsing and drag | The Files view displayed 2,000 entries in the generated directory. Finder drag attempts into the dock and the full Files view queued no upload. The same drag control also failed to move the disposable file into another Finder folder, leaving native drag delivery unverified. |
 | G. SSH authentication | The native secure prompt reported a wrong generated password and handled Escape as cancellation. Two simultaneous loopback sockets were observed for a saved group while its first prompt was open. Escape retired that prompt and revealed the second endpoint's prompt, which independently refused its wrong response. An encrypted fixture key also refused a wrong passphrase retrieved from the isolated encrypted portable vault. The known synthetic password was absent from the two inspected portable JSON or log files. |
 | H. Native menu Quit and restart | While replacing a disposable local file with a 500,000,000-byte download, the watcher saw 28,377,088 temporary bytes. Choosing Quit from the native app menu closed the process and all three existing tunnel ports. The original marker file stayed byte-for-byte intact and the temporary file disappeared. The same profile reopened with 203 saved sessions and the app established a new loopback socket from an existing saved SSH profile. |
+| I. Endurance | A separate launch kept all ten original OpenSSH sockets through 3,600.07 seconds of generated output at 40 lines per second per session and 1,206.56 seconds idle. All 320 observations saw the original sockets. App RSS was 124.95 MiB at the start, 128.80 MiB at peak and 99.03 MiB at the end. Mean idle app CPU was 0.124% of one core. The console locked, so the isolated endurance process was stopped with SIGTERM. Teardown verified that all 44 recorded fixture processes and the recorded child had exited and all 13 lab ports were clear. |
 
 ## macOS OpenSSH PTY scenario isolation (2026-12-08)
 
@@ -555,6 +556,19 @@ binary now hold a shared guard for their lifetimes on macOS.
 `cargo xtask test-ssh` and three more real OpenSSH test runs passed. The
 14-session group allocated all PTYs and ran the shells in parallel on each
 run. The two-bastion transfer used repeated rekeys on all three hops.
+
+## Package and protocol checks at 22721d3 (2026-12-08)
+
+The exact `22721d3` source passed `cargo xtask check` and
+`./tools/local-protocol-lab.sh` three times in a row with disposable home and
+state directories. Each protocol pass ran 126 desktop manager tests and
+reported zero remaining fixture SSH daemons.
+
+`cargo xtask package-check` built and inspected the unsigned Apple Silicon
+bundle and the packaged VNC helper. The app executable SHA-256 was
+`54c13460f96bc8e75cd4f028455aa817bd35fc0c9493a913437df76674e908f1`.
+The package check measured process launch. The native A–I flows still need
+two complete passes on a single build.
 
 ## Native macOS click-through (2026-11-19)
 

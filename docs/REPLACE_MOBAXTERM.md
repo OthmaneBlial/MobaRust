@@ -2,11 +2,11 @@
 
 ## Now
 
-- The `3a9bfc4` endurance run has finished its output phase. The native pass resumed after the console unlocked and covered simultaneous SSH prompts, bracketed paste and menu Quit during SFTP. Repeat both full suites and inspect the rebuilt package after isolating macOS PTY scenarios.
+- Three full check and protocol passes and the unsigned Apple Silicon package passed at `22721d3`. The `3a9bfc4` native run covered simultaneous SSH prompts, bracketed paste, menu Quit during SFTP and one hour of output across ten sessions. The labs are stopped. Finish the remaining native cases on the rebuilt package when the console is available.
 
 ## Queue
 
-1. Finish the first native terminal, transfer, authentication and Quit checks. Verify the direct trust flow and the group failure and retry controls.
+1. Recheck native Finder drag delivery, direct host trust, group failure and retry, and keyboard-only use on the rebuilt package.
 2. Fix any data loss, crash or resource leak found in those checks before continuing.
 3. Use a file written by MobaXterm for the migration check. Repeat broadcast, bulk editing and keyboard-only use in the native window.
 4. Run native A–I twice on one commit, including a timed first import, physical sleep and wake, network changes and reboot.
@@ -87,11 +87,14 @@
 - Recursive SFTP downloads check names against Windows filename rules before building local paths. The locked Windows x64 GNU workspace and test targets type-checked with the cross-built VNC helper. [Windows filename checks](TEST_MATRIX.md#windows-destination-names-during-sftp-downloads-2026-12-08)
 - After the Mac unlocked, the `3a9bfc4` package displayed 2,000 remote entries, kept two pending SSH logins independent, refused a wrong key passphrase and copied a wrapped line byte for byte. Native menu Quit during a download released all three forwards, and a fresh launch reconnected a saved profile. [Native follow-up](TEST_MATRIX.md#native-authentication-files-and-terminal-follow-up-at-3a9bfc4-2026-12-08)
 - A second full run at `b05c073` exposed the stock macOS OpenSSH `ttyname` race in the IPv6 standalone shell. The PTY scenarios now run one at a time on macOS, with all 14 sessions exercised concurrently inside the group scenario. The SSH suite and three additional real OpenSSH runs passed. [PTY fixture checks](TEST_MATRIX.md#macos-openssh-pty-scenario-isolation-2026-12-08)
+- At `22721d3`, three exact full check and protocol pairs passed with fresh homes. Package inspection verified the Apple Silicon bundle and VNC helper. [Package checks](TEST_MATRIX.md#package-and-protocol-checks-at-22721d3-2026-12-08)
+- The `3a9bfc4` native endurance run kept ten original SSH sockets through an hour of output and 20 minutes idle. The app averaged 0.124% of one core while idle, and teardown cleared all 13 lab ports. [Endurance measurements](TEST_MATRIX.md#native-authentication-files-and-terminal-follow-up-at-3a9bfc4-2026-12-08)
 
 ## Blocked
 
 - Code signing awaits the maintainer's credentials. Windows and Linux hand-testing requires those machines.
 - OpenSSH password checks require system account authentication. Use the existing in-process test server for native password and keyboard-interactive checks.
 - MobaRust's window is available to macOS computer control. The system Dock returned a timeout, so Dock Quit still lacks a native click-through.
+- The first Finder drag baseline could not move a disposable file between Finder folders. Retest dragging in a usable native Finder session before evaluating inter-app drops.
 - Physical sleep, Wi-Fi changes and reboot need a Mac that can undergo those tests. Loopback daemon faults exercise SSH recovery independently.
 - Migration verification still needs a file written by MobaXterm. The lab exports were generated from the documented format study.
