@@ -12,7 +12,7 @@ members = [
   "apps/desktop/src-tauri",
   "xtask",
 ]
-exclude = ["vendor/russh", "vendor/russh-sftp"]
+exclude = ["vendor/russh", "vendor/russh-sftp", "vendor/ssh-key"]
 resolver = "2"
 
 [workspace.package]

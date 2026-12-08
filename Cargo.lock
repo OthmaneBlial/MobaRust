@@ -2950,6 +2950,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "encoding_rs",
+ "hmac 0.13.0",
  "mobarust-core",
  "mobarust-store",
  "russh",
@@ -4986,8 +4987,6 @@ dependencies = [
 [[package]]
 name = "ssh-key"
 version = "0.7.0-rc.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9a32fae177b74a22aa9c5b01bf7e68b33545be32d9e381e248058d2adc15ce3"
 dependencies = [
  "argon2",
  "bcrypt-pbkdf",

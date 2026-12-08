@@ -270,6 +270,7 @@ features = ["bytes"]
 
 [dependencies.ssh-key]
 version = "=0.7.0-rc.11"
+path = "../ssh-key"
 features = [
     "ed25519",
     "p256",

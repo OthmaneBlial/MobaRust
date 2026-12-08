@@ -70,7 +70,7 @@ matrix below to check which preview installers are available.
 | Area | Status |
 | --- | --- |
 | Local shells, tabs, splits, search, font zoom | Working |
-| SSH: keys, agent, password, keyboard-interactive, jump hosts, reconnect | Working; tested against a real local OpenSSH server |
+| SSH with keys, agent, password, keyboard-interactive, jump hosts and reconnect | Working against local OpenSSH. Supports Ed25519 and ECDSA PuTTY keys in PPK v2 and v3 |
 | SFTP/SCP transfers, remote text editing | Working against local OpenSSH. Connecting by SSH opens a resizable SFTP panel beside the terminal. The panel remembers its width and visibility |
 | Local, remote and SOCKS5 tunnels | Working; traffic tested through real OpenSSH |
 | One-click groups (open all, open selected, `--open-group`) | Working; 14 concurrent sessions tested on loopback |

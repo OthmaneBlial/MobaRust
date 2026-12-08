@@ -136,6 +136,14 @@ and VNC TLS and view-only settings produced skip reasons. Imported profiles
 carried no credentials. Clipboard sharing and non-loopback plaintext VNC
 require explicit user choices. Chromium verified both experimental labels.
 
+Additional evidence for G: PuTTYgen 0.85 exported fresh Ed25519 and ECDSA
+keys as PPK v2 and v3, with and without passphrases. The decoder recovered
+the original key data in every case and refused wrong or missing
+passphrases for the encrypted files. The packaged Mac app authenticated
+to local OpenSSH with the four clear files. Before the decoder change it
+authenticated with the Ed25519 OpenSSH control and refused both clear PPK
+files made from that same key. Native vault selection remains open.
+
 Additional evidence for D: the packaged app opened SFTP and listed the initial
 directory over the same authenticated loopback SSH transport as the shell.
 Chromium with a test backend verified the layout in both themes at 1100×680

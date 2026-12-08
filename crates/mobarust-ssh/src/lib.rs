@@ -233,8 +233,12 @@ pub enum SshError {
 
 fn private_key_error_message(error: &russh::keys::Error) -> &'static str {
     match error {
-        russh::keys::Error::KeyIsEncrypted => {
+        russh::keys::Error::KeyIsEncrypted
+        | russh::keys::Error::SshKey(russh::keys::ssh_key::Error::Encrypted) => {
             "The SSH key is encrypted. Add its passphrase to the vault and select it for this profile."
+        }
+        russh::keys::Error::SshKey(russh::keys::ssh_key::Error::PpkResourceLimit) => {
+            "The PuTTY key needs more resources than MobaRust allows. Export it as an OpenSSH key in PuTTYgen."
         }
         russh::keys::Error::IO(error) if error.kind() == io::ErrorKind::NotFound => {
             "The SSH key file was not found. Select the key's current location."
@@ -4239,6 +4243,67 @@ mod tests {
             "The SSH key could not be read. Check its format and passphrase."
         );
         std::fs::remove_file(path).expect("remove disposable key fixture");
+    }
+
+    #[test]
+    fn putty_ed25519_keeps_a_fixed_width_seed_with_a_leading_zero() {
+        use hmac::{Hmac, KeyInit, Mac};
+        use russh::keys::ssh_key::{
+            PrivateKey,
+            encoding::{Base64Writer, Encode, Writer},
+            private::{Ed25519Keypair, Ed25519PrivateKey},
+        };
+        use sha2::Sha256;
+        use std::io::Write;
+
+        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
+        seed[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        seed[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        seed[0] = 0;
+        seed[1] &= 0x7f;
+        let pair = Ed25519Keypair::from(Ed25519PrivateKey::from_bytes(&seed));
+        let key = PrivateKey::new(pair.into(), "MobaRust generated fixture").unwrap();
+        let public_blob = key.public_key().to_bytes().unwrap();
+        let mut private_blob = zeroize::Zeroizing::new(Vec::new());
+        seed.as_slice().encode(&mut *private_blob).unwrap();
+        let mut mac_input = zeroize::Zeroizing::new(Vec::new());
+        for field in [
+            b"ssh-ed25519".as_slice(),
+            b"none",
+            b"fixture",
+            &public_blob,
+            &private_blob,
+        ] {
+            field.encode(&mut *mac_input).unwrap();
+        }
+        let mut mac = Hmac::<Sha256>::new_from_slice(&[]).unwrap();
+        mac.update(&mac_input);
+        let digest: String = mac
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let base64 = |blob: &[u8]| {
+            let mut output = [0; 128];
+            let mut writer = Base64Writer::new(&mut output).unwrap();
+            writer.write(blob).unwrap();
+            writer.finish().unwrap().to_owned()
+        };
+        let mut fixture = tempfile::NamedTempFile::new().unwrap();
+        write!(
+            fixture,
+            "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\nComment: fixture\nPublic-Lines: 1\n{}\nPrivate-Lines: 1\n{}\nPrivate-MAC: {digest}\n",
+            base64(&public_blob),
+            base64(&private_blob),
+        ).unwrap();
+        let loaded = load_private_key(fixture.path(), None).expect("read generated PuTTY key");
+        let loaded_seed = &loaded.key_data().ed25519().unwrap().private;
+        assert!(
+            loaded_seed.as_ref() == seed.as_slice(),
+            "decoded seed changed"
+        );
+        assert_eq!(loaded.public_key().key_data(), key.public_key().key_data());
     }
 
     #[test]

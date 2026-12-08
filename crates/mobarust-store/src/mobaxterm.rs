@@ -604,19 +604,11 @@ fn unescape(value: &str) -> String {
 }
 
 /// Windows key paths cannot be used elsewhere; point at the same file name in
-/// ~/.ssh, where users copy their keys. PuTTY .ppk keys need converting first.
+/// ~/.ssh, where users copy their keys.
 fn key_auth(path: &str) -> (AuthMethod, Option<String>) {
     let file = path.rsplit(['\\', '/']).next().unwrap_or_default().trim();
     if file.is_empty() || file.chars().any(char::is_control) {
         return (AuthMethod::Agent, None);
-    }
-    if file.to_ascii_lowercase().ends_with(".ppk") {
-        return (
-            AuthMethod::Agent,
-            Some(format!(
-                "MobaXterm used the PuTTY key {file}; convert it with `puttygen {file} -O private-openssh -o ~/.ssh/<name>` and select it, or load it in your SSH agent."
-            )),
-        );
     }
     (
         AuthMethod::PrivateKey {
@@ -956,13 +948,12 @@ Legacy serial=#131#8%-2%100115200%3%0%0%1%2%COM2#monospace";
         assert_eq!(cafe.startup_command.as_deref(), Some("cd /var/log; ls"));
         assert!(cafe.notes.as_deref().unwrap().contains("Rack #4"));
         let billing = &preview.candidates[1].session;
-        assert_eq!(billing.auth, AuthMethod::Agent);
-        assert!(
-            billing
-                .notes
-                .as_deref()
-                .unwrap()
-                .contains("puttygen acme.ppk")
+        assert_eq!(
+            billing.auth,
+            AuthMethod::PrivateKey {
+                key_ref: "~/.ssh/acme.ppk".into(),
+                credential_ref: None,
+            }
         );
         assert_eq!(billing.jump_hosts, ["bastion.example.test"]);
         let jump = &billing.jump_host_profiles[0];

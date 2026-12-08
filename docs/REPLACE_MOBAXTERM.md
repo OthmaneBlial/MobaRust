@@ -4,13 +4,13 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Correct the PuTTY Ed25519 decoder using the actual PuTTYgen output. Follow the published library's boundaries for encrypted-file resources.
+- Cancel queued broadcast input when the user presses Escape. Chromium reproduced delivery of two queued writes after disabling and restarting the same broadcast.
 
 ## Queue
 
 1. Finish baseline checks and the first native session, terminal, group, file, editor, tunnel, authentication and quit checks.
 2. Fix data loss, crashes and resource leaks first. Improve error messages and finish the transfer and connection recovery cases.
-3. Extend bookmark import and verify PuTTY keys. Synthetic unencrypted ECDSA v2 and v3 files authenticated natively. PuTTYgen 0.85 produced clear and encrypted Ed25519 files in both versions using the same generated seed. The locked parser refused all four because it treated the fixed-width seed as an SSH integer. Fix and rerun with those files. Finish multi-execution, bulk session editing, search, terminal comfort and X11 guidance.
+3. Finish multi-execution, bulk session editing, search, terminal comfort and X11 guidance. Recheck native migration with a file written by MobaXterm when one is available.
 4. Verify dark and light layouts, keyboard use and responsiveness at 200 sessions. Review Windows and Linux code and update the install and migration guidance.
 5. Run native A–I twice at the same commit, including the timed import, hours-long group and endurance checks. Run both baseline commands three times in a row and audit the README and migration guide.
 
@@ -39,7 +39,8 @@
 - Quick Connect accepts `user@host:port` and bracketed IPv6 addresses in `d350152`. Chromium checked the keyboard flow and the target sent to the test backend. Malformed input and inline passwords did not send a connection request.
 - Direct Telnet and basic serial bookmarks now import with their folders in `636a212`. A fixture exercised preview, save, reopen, duplicate identification and skip reasons. Chromium checked the protocol labels and import decisions with a test backend.
 - The importer previews direct RDP and VNC endpoints in `d6babcc`. Fixtures checked RDP domain, resolution and depth, the skip reasons for incompatible gateway and security options, and that VNC requires the existing plaintext opt-in outside loopback. Full checks and the protocol lab passed.
-- Terminal split dividers are easier to grab (`fix(ui): widen the terminal split resize target`). Chromium reproduced a missed drag near the visible line, then resized both orientations by mouse and keyboard.
+- Terminal split dividers are easier to grab in `efccd8b`. Chromium reproduced a missed drag near the visible line, then resized both orientations by mouse and keyboard.
+- The packaged Mac app authenticated with Ed25519 and ECDSA keys from PuTTYgen 0.85 in both clear PPK versions (`fix(ssh): read PuTTY Ed25519 key files`). The previous app refused both Ed25519 files. The decoder also verified encrypted v2 and v3 files, and the importer maps available PPK paths.
 
 ## Blocked
 
