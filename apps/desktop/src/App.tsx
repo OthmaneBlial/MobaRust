@@ -40,7 +40,7 @@ import { remoteChildPath, remoteParentPath } from "./remote-path";
 import { quoteRemotePromptPath } from "./remote-prompt";
 import { dropHitsPanel, normalizeDroppedUploadPaths } from "./transfer-input";
 import desktopPackage from "../package.json";
-import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN } from "./workspace-layout";
+import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN, parseSessionAccents, sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
 import {
   preserveRemoteDesktopError,
@@ -316,11 +316,12 @@ type WorkspaceTerminal = {
   reopen?: ReopenSpec;
   hue?: string;
   savedId?: string;
+  profileId?: string;
   // Set when the user renamed the tab, so shell titles stop overwriting it.
   pinnedLabel?: boolean;
 };
 
-type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "local"; target: LocalTerminalTarget; label: string };
+type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
 type TerminalOrigin = { hue?: string; savedId?: string };
 // Persisted for "Restore tabs on next launch": saved-session ids and plain local shells only, never hosts or credentials.
 type RestorableTab = { savedId: string; label: string } | { shell?: LocalShell; cwd?: string; label: string };
@@ -1611,6 +1612,16 @@ function App() {
   const [macros, setMacros] = useState<MacroRecord[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [editingSession, setEditingSession] = useState<SavedSession | null>(null);
+  const [sessionAccents, setSessionAccents] = useState(() => parseSessionAccents(readUiPref("sessionAccents")));
+  useEffect(() => writeUiPref("sessionAccents", JSON.stringify([...sessionAccents])), [sessionAccents]);
+  const updateSessionAccent = useCallback((id: string, accent: SessionAccent) => {
+    setSessionAccents((current) => {
+      const next = new Map(current);
+      if (accent === "default") next.delete(id);
+      else next.set(id, accent);
+      return next;
+    });
+  }, []);
   const [batchEditorOpen, setBatchEditorOpen] = useState(false);
   const batchEditorButtonRef = useRef<HTMLButtonElement>(null);
   const [remotePath, setRemotePath] = useState(".");
@@ -2175,7 +2186,7 @@ function App() {
 
   const rememberClosed = useCallback((terminal: WorkspaceTerminal | undefined) => {
     if (!terminal) return;
-    const spec = terminal.reopen ?? (terminal.remoteProtocol ? null : { kind: "local" as const, target: terminal.localTarget, label: terminal.label });
+    const spec = terminal.reopen ?? (terminal.remoteProtocol ? null : { kind: "local" as const, target: terminal.localTarget, label: terminal.label, savedId: terminal.savedId });
     if (spec) setClosedTabs((current) => pushClosed(current, spec));
   }, []);
 
@@ -2720,7 +2731,7 @@ function App() {
     }
   }, [recordAudit, refreshSavedSessions, requestTerminalFocus, showTerminalTab]);
 
-  const connectTelnet = useCallback(async (request: TelnetConnectRequest, offerSave = true) => {
+  const connectTelnet = useCallback(async (request: TelnetConnectRequest, offerSave = true, profileId?: string) => {
     setConnectionError(null);
     setSessionNotice(null);
     if (!IS_TAURI) {
@@ -2735,6 +2746,7 @@ function App() {
         remoteSessionId: response.terminalId,
         remoteProtocol: "telnet",
         remoteHost: response.host,
+        profileId,
       });
       setTerminalTabs((current) => [...current, terminal]);
       showTerminalTab(terminal.id);
@@ -2758,7 +2770,7 @@ function App() {
     }
   }, [recordAudit, refreshSavedSessions, showTerminalTab]);
 
-  const connectSerial = useCallback(async (request: SerialConnectRequest, offerSave = true) => {
+  const connectSerial = useCallback(async (request: SerialConnectRequest, offerSave = true, profileId?: string) => {
     setConnectionError(null);
     setSessionNotice(null);
     if (!IS_TAURI) {
@@ -2773,6 +2785,7 @@ function App() {
         remoteSessionId: response.terminalId,
         remoteProtocol: "serial",
         remoteHost: response.device,
+        profileId,
       });
       setTerminalTabs((current) => [...current, terminal]);
       showTerminalTab(terminal.id);
@@ -2796,7 +2809,7 @@ function App() {
     }
   }, [recordAudit, refreshSavedSessions, showTerminalTab]);
 
-  const connectRemoteDesktop = useCallback(async (request: RemoteDesktopConnectRequest, offerSave = true) => {
+  const connectRemoteDesktop = useCallback(async (request: RemoteDesktopConnectRequest, offerSave = true, profileId?: string) => {
     if (request.protocol === "vnc" && request.allowInsecureVnc && !await confirmAction("VNC over TCP is unencrypted. Continue only if this target is trusted or protected by an external tunnel?")) {
       return;
     }
@@ -2807,6 +2820,7 @@ function App() {
       label: `${request.protocol.toUpperCase()} · ${request.host}`,
       remoteProtocol: request.protocol,
       remoteHost: request.host,
+      profileId,
       remoteDesktopRequest: request,
     });
     setTerminalTabs((current) => [...current, terminal]);
@@ -2933,17 +2947,18 @@ function App() {
     setSessionNotice(`Opened local profile ${session.name}.`);
   }, [recordAudit, startNewTerminal, touchSavedSession]);
 
-  const saveEditedSession = useCallback(async (session: SavedSession) => {
+  const saveEditedSession = useCallback(async (session: SavedSession, accent: SessionAccent) => {
     if (!IS_TAURI) return;
     try {
       await invoke<SavedSession>("session_save", { session });
+      updateSessionAccent(session.id, accent);
       setEditingSession(null);
       refreshSavedSessions();
       setSessionNotice(`Saved ${session.name}.`);
     } catch (error) {
       setConnectionError(`Session update failed: ${String(error)}`);
     }
-  }, [refreshSavedSessions]);
+  }, [refreshSavedSessions, updateSessionAccent]);
 
   const duplicateSavedSession = useCallback(async (session: SavedSession): Promise<string | null> => {
     const name = await promptText("Name for the copied saved profile", `${session.name} (copy)`);
@@ -2951,9 +2966,11 @@ function App() {
     const copy = await invoke<SavedSession>("session_save", { session: {
       ...session, id: crypto.randomUUID(), name: name.trim(), last_used_at: null,
     } });
+    const accent = sessionAccents.get(session.id);
+    if (accent) updateSessionAccent(copy.id, accent);
     refreshSavedSessions();
     return copy.name;
-  }, [refreshSavedSessions]);
+  }, [refreshSavedSessions, sessionAccents, updateSessionAccent]);
 
   const closeBatchEditor = useCallback(() => {
     setBatchEditorOpen(false);
@@ -2972,13 +2989,14 @@ function App() {
     if (!IS_TAURI || !await confirmAction(`Delete saved session “${session.name}”?`)) return;
     try {
       await invoke<boolean>("session_delete", { sessionId: session.id });
+      updateSessionAccent(session.id, "default");
       if (editingSession?.id === session.id) setEditingSession(null);
       refreshSavedSessions();
       setSessionNotice(`Deleted ${session.name}.`);
     } catch (error) {
       setConnectionError(`Session deletion failed: ${String(error)}`);
     }
-  }, [editingSession?.id, refreshSavedSessions]);
+  }, [editingSession?.id, refreshSavedSessions, updateSessionAccent]);
 
   const reviewSavedHostKey = useCallback(async (key: SshHostKeyInspection, sessions: SavedSession[]) => {
     const target = key.host.includes(":") ? `[${key.host}]:${key.port}` : `${key.host}:${key.port}`;
@@ -3015,7 +3033,7 @@ function App() {
         encoding: profile.encoding,
         columns: profile.columns,
         rows: profile.rows,
-      }, false);
+      }, false, session.id);
     }
     if (session.protocol === "SERIAL") {
       const profile = session.serial_profile;
@@ -3031,7 +3049,7 @@ function App() {
         parity: profile.parity,
         flowControl: profile.flow_control,
         lineEnding: profile.line_ending,
-      }, false);
+      }, false, session.id);
     }
     if (session.protocol === "RDP" || session.protocol === "VNC") {
       const profile = session.remote_desktop_profile;
@@ -3064,7 +3082,7 @@ function App() {
         allowInsecureVnc: profile.allow_insecure_vnc ?? false,
         reconnectEnabled: profile.reconnect_enabled ?? true,
         reconnectAttempts: profile.reconnect_attempts ?? 3,
-      }, false);
+      }, false, session.id);
     }
     const request = requestFromSavedSession(session, savedSessions);
     if (!request) {
@@ -3091,7 +3109,7 @@ function App() {
 
   const reopenSpec = useCallback((spec: ReopenSpec) => {
     if (spec.kind === "ssh") void connectSsh(spec.request, false, spec.label, spec.origin);
-    else startNewTerminal(spec.target, spec.label);
+    else startNewTerminal(spec.target, spec.label, spec.savedId);
   }, [connectSsh, startNewTerminal]);
 
   const openSharedShell = useCallback((workspaceId: string) => {
@@ -3112,7 +3130,7 @@ function App() {
 
   const reconnectTerminal = useCallback((workspaceId: string) => {
     const terminal = terminalTabs.find((item) => item.id === workspaceId);
-    const spec = terminal?.reopen ?? (terminal && !terminal.remoteProtocol ? { kind: "local" as const, target: terminal.localTarget, label: terminal.label } : null);
+    const spec = terminal?.reopen ?? (terminal && !terminal.remoteProtocol ? { kind: "local" as const, target: terminal.localTarget, label: terminal.label, savedId: terminal.savedId } : null);
     if (!spec) {
       setConnectionError("This tab cannot be reconnected automatically; reopen its saved session instead.");
       return;
@@ -4417,7 +4435,7 @@ function App() {
   const sessionTree = useMemo(() => <>
             <div className="folder-heading"><ChevronDown size={13} /> Local terminals <span>{localSessionCount}</span></div>
             {filteredSessions.filter((session) => session.type === "LOCAL").map((session) => (
-              <SessionRow key={session.id ?? session.name} {...session} onSelect={() => {
+              <SessionRow key={session.id ?? session.name} {...session} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
                 const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
                 if (saved) sessionActionsRef.current.openSavedLocalSession(saved);
                 else sessionActionsRef.current.startNewTerminal();
@@ -4454,7 +4472,7 @@ function App() {
                   <span>{node.total}</span>
                 </div>) });
                 for (const session of sessions) items.push({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: node.depth, node: (
-                  <SessionRow {...session} onSelect={() => {
+                  <SessionRow {...session} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
                     const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
                     if (saved) void sessionActionsRef.current.connectSavedSession(saved, true);
                   }} onEdit={session.id ? () => {
@@ -4480,7 +4498,7 @@ function App() {
                 <VirtualRows items={items} />
               </>;
             })()}
-  </>, [collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, togglePinnedGroup]);
+  </>, [collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, sessionAccents, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const activeTunnelCount = tunnels.filter((tunnel) => !["stopped", "failed"].includes(tunnel.state)).length;
   const listingMatches = remoteListingSessionId === remoteSessionId;
@@ -4652,8 +4670,9 @@ function App() {
                   <div className="terminal-toolbar">
                     <div className="terminal-tab-strip" role="group" aria-label="Terminal sessions">{terminalTabs.map((terminal) => {
                       const selected = terminal.id === selectedTerminalId;
+                      const accent = sessionAccentOptions[sessionAccents.get(terminal.savedId ?? terminal.profileId ?? "") ?? "default"].hue ?? terminal.hue;
                       return (
-                        <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""}`} style={terminal.hue ? { "--tab-hue": terminal.hue } as CSSProperties : undefined} title={terminal.remoteHost ? `${terminal.label} · ${terminal.remoteHost}` : terminal.label}
+                        <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""}`} style={accent ? { "--tab-hue": accent } as CSSProperties : undefined} title={terminal.remoteHost ? `${terminal.label} · ${terminal.remoteHost}` : terminal.label}
                           onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTerminal(terminal.id); } }}
                           onContextMenu={(event) => { event.preventDefault(); setTabMenu({ id: terminal.id, x: event.clientX, y: event.clientY }); }}>
                           <button type="button" className="terminal-tab-select" aria-pressed={selected} onClick={() => showTerminalTab(terminal.id)}>
@@ -4730,7 +4749,7 @@ function App() {
       {quickConnectOpen && <QuickConnectDialog error={connectionError} onClose={() => { setQuickConnectOpen(false); setConnectionError(null); }} onConnectSsh={connectSsh} onConnectTelnet={connectTelnet} onConnectSerial={connectSerial} onConnectRemoteDesktop={connectRemoteDesktop} />}
       {tunnelDraft && <TunnelDialog kind={tunnelDraft.kind} onClose={() => setTunnelDraft(null)} onStart={startTunnel} />}
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
-      {editingSession && <SessionEditor session={editingSession} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
+      {editingSession && <SessionEditor session={editingSession} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
       {settingsOpen && <SettingsModal settings={settings} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
@@ -5022,8 +5041,9 @@ function SessionBatchEditor({ sessions, onClose, onSave }: {
   </div>;
 }
 
-function SessionRow({ name, detail, type, active, favorite, onSelect, onEdit, onDelete, onToggleFavorite }: SessionListItem & { onSelect: () => void; onEdit?: () => void; onDelete?: () => void; onToggleFavorite: () => void }) {
-  return <div className={`session-row ${active ? "active" : ""}`}><button className="session-row-main" onClick={onSelect}><span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}>{type === "LOCAL" ? <TerminalIcon size={14} /> : <Server size={14} />}</span><span className="session-copy"><strong>{name}</strong><small>{detail}</small></span><span className={`session-type ${type === "LOCAL" ? "local-type" : ""}`}>{type}</span></button><div className="session-row-actions">{onEdit && <button className="session-action" onClick={onEdit} aria-label={`Edit ${name}`} title="Edit session"><Pencil size={12} /></button>}{onDelete && <button className="session-action danger" onClick={onDelete} aria-label={`Delete ${name}`} title="Delete session"><Trash2 size={12} /></button>}<button className={`session-favorite ${favorite ? "selected" : ""}`} onClick={onToggleFavorite} aria-label={`${favorite ? "Remove" : "Add"} ${name} ${favorite ? "from" : "to"} favorites`} title={favorite ? "Remove from favorites" : "Add to favorites"}><Star size={13} fill={favorite ? "currentColor" : "none"} /></button></div></div>;
+function SessionRow({ name, detail, type, active, favorite, accent = "default", onSelect, onEdit, onDelete, onToggleFavorite }: SessionListItem & { accent?: SessionAccent; onSelect: () => void; onEdit?: () => void; onDelete?: () => void; onToggleFavorite: () => void }) {
+  const { hue, label } = sessionAccentOptions[accent];
+  return <div className={`session-row ${active ? "active" : ""}`} style={hue ? { "--session-accent": hue } as CSSProperties : undefined} title={hue ? `${name} · ${label}` : undefined}><button className="session-row-main" onClick={onSelect}><span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}>{type === "LOCAL" ? <TerminalIcon size={14} /> : <Server size={14} />}</span><span className="session-copy"><strong>{name}</strong><small>{detail}</small></span><span className={`session-type ${type === "LOCAL" ? "local-type" : ""}`}>{type}</span></button><div className="session-row-actions">{onEdit && <button className="session-action" onClick={onEdit} aria-label={`Edit ${name}`} title="Edit session"><Pencil size={12} /></button>}{onDelete && <button className="session-action danger" onClick={onDelete} aria-label={`Delete ${name}`} title="Delete session"><Trash2 size={12} /></button>}<button className={`session-favorite ${favorite ? "selected" : ""}`} onClick={onToggleFavorite} aria-label={`${favorite ? "Remove" : "Add"} ${name} ${favorite ? "from" : "to"} favorites`} title={favorite ? "Remove from favorites" : "Add to favorites"}><Star size={13} fill={favorite ? "currentColor" : "none"} /></button></div></div>;
 }
 
 function SftpDock({ panelRef, children }: { panelRef: RefObject<HTMLDivElement | null>; children: ReactNode }) {
@@ -5875,8 +5895,9 @@ function SnippetForm({ snippet, isNew, onSave, onDelete, onCopy }: { snippet: Sn
   </form>;
 }
 
-function SessionEditor({ session, onClose, onSave, onDuplicate }: { session: SavedSession; onClose: () => void; onSave: (session: SavedSession) => void; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
+function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: { session: SavedSession; savedAccent: SessionAccent; onClose: () => void; onSave: (session: SavedSession, accent: SessionAccent) => void; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
   const [name, setName] = useState(session.name);
+  const [accent, setAccent] = useState(savedAccent);
   const [folder, setFolder] = useState(session.folder ?? "");
   const [tags, setTags] = useState(session.tags.join(", "));
   const [startupDirectory, setStartupDirectory] = useState(session.startup_directory ?? "");
@@ -6000,7 +6021,7 @@ function SessionEditor({ session, onClose, onSave, onDuplicate }: { session: Sav
       auth,
       remote_desktop_profile: remoteDesktopProfile,
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
-    });
+    }, accent);
   };
 
   const endpoint = session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
@@ -6044,6 +6065,7 @@ function SessionEditor({ session, onClose, onSave, onDuplicate }: { session: Sav
             <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="prod, bastion" />
             <small>Separate tags with commas.</small>
           </label>
+          <label>Session color<select value={accent} onChange={(event) => setAccent(event.target.value as SessionAccent)}>{Object.entries(sessionAccentOptions).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select><small>Marks the saved profile and its tabs on this device.</small></label>
           <label>
             Startup directory <span className="optional">optional</span>
             <input value={startupDirectory} onChange={(event) => setStartupDirectory(event.target.value)} placeholder="/srv/app" />

@@ -258,6 +258,7 @@ button:not(:disabled) { cursor: pointer; }
 .nested-folder { padding-left: 17px; color: var(--faint); font-size: 10.5px; font-weight: 600; }
 .nested-folder svg { color: var(--amber); }
 .session-row-actions { display: flex; align-items: center; flex: 0 0 auto; }
+.session-row { box-shadow: inset 3px 0 0 var(--session-accent, transparent); }
 .session-action { display: grid; place-items: center; width: 25px; height: 27px; border: 0; background: transparent; color: var(--faint); }
 .session-action:hover { color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
 .session-action.danger:hover { color: var(--coral); background: color-mix(in srgb, var(--coral) 10%, transparent); }

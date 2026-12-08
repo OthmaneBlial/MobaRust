@@ -161,6 +161,10 @@ Chromium changed terminal font and palette independently of the workspace
 theme at 1100×680 and 1440×900. The mounted xterm kept its content through the
 change. Reload restored both selections, and Follow workspace theme restored
 the default palette. The options live in this device's UI preferences.
+Chromium also changed the color of an open SSH profile and a saved Telnet
+profile. The sidebar, existing SSH tab and new Telnet tab showed the chosen
+accents. Reload kept the colors, and resetting the SSH color restored its
+folder accent.
 
 Additional evidence for B: a mouse drag starting four pixels beside the
 one-pixel split divider left the ratio at 50% in Chromium. With the wider

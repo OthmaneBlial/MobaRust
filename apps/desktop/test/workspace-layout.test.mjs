@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import console from "node:console";
 import { setTimeout } from "node:timers";
 import { terminalAppearanceFromPrefs } from "../src/theme.ts";
-import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
+import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, parseSessionAccents, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
 
 assert.equal(clampSidebarWidth(50), 200);
 assert.equal(clampSidebarWidth(9999), 480);
@@ -12,6 +12,8 @@ assert.equal(clampSftpDockWidth(100), 48);
 assert.equal(clampSftpDockWidth(Number.NaN), 34);
 assert.deepEqual(terminalAppearanceFromPrefs("menlo", "highContrast"), { font: "menlo", palette: "highContrast" });
 assert.deepEqual(terminalAppearanceFromPrefs("constructor", "obsolete"), { font: "default", palette: "follow" });
+assert.deepEqual([...parseSessionAccents('[["app","red"],["ui","constructor"],["none","default"],[42,"violet"]]')], [["app", "red"]]);
+assert.equal(parseSessionAccents("{}").size, 0);
 
 assert.deepEqual([...broadcastTargetLabels([
   { id: "local-1", label: "local shell" },

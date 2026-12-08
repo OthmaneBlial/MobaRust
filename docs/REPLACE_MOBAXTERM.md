@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Add per-session accents and opt-in right-click paste. Follow with X11 guidance and a keyboard pass.
+- Add opt-in right-click paste. Follow with X11 guidance and a keyboard pass.
 
 ## Queue
 
@@ -49,7 +49,8 @@
 - Session editing can duplicate the saved profile in `2bb74a5`. Chromium checked the new identity, retained key and trust references, empty recency and preservation of edits still open on the original.
 - Bulk editing moves chosen profiles and changes usernames and private-key references on selected SSH profiles in `23771f7`. Rust verified rollback and preservation of current metadata. Chromium exercised a mixed selection from a catalog of 200 profiles, including retry after a refused write. The full check and protocol lab passed.
 - Terminal text can be saved on request from its tab menu or the command palette in `3a438db`. xterm and Chromium tests checked wrapped Unicode and blank lines. Rust checked exact bytes, file permissions and refusal to overwrite.
-- Terminal font and palette can change in place (`feat(ui): customize terminal fonts and palettes`). Chromium kept the same xterm instance, verified a dark high-contrast terminal in a light workspace, and recovered the selection after reload.
+- Terminal font and palette can change in place in `ca9d658`. Chromium kept the same xterm instance, verified a dark high-contrast terminal in a light workspace, and recovered the selection after reload.
+- A saved profile can mark its sidebar row and open tabs with a color (`feat(ui): mark saved sessions with a color`). Chromium checked live SSH and Telnet accents, reload and reset. The accent is stored on the current device.
 
 ## Blocked
 
