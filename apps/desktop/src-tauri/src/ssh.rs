@@ -574,6 +574,19 @@ struct TunnelControl {
     cancel: watch::Sender<bool>,
 }
 
+#[cfg(not(test))]
+type TunnelListener = TcpListener;
+#[cfg(test)]
+type TunnelListener = Arc<TcpListener>;
+
+async fn bind_tunnel_listener(host: &str, port: u16) -> std::io::Result<TunnelListener> {
+    let listener = TcpListener::bind((host, port)).await?;
+    // Tests can observe the original listener's lifetime even if its port is reused.
+    #[cfg(test)]
+    let listener = Arc::new(listener);
+    Ok(listener)
+}
+
 struct LocalForwardJob {
     tunnel_id: String,
     terminal_id: String,
@@ -581,7 +594,7 @@ struct LocalForwardJob {
     bind_port: u16,
     target_host: String,
     target_port: u16,
-    listener: TcpListener,
+    listener: TunnelListener,
     cancel: watch::Receiver<bool>,
 }
 
@@ -590,7 +603,7 @@ struct DynamicForwardJob {
     terminal_id: String,
     bind_host: String,
     bind_port: u16,
-    listener: TcpListener,
+    listener: TunnelListener,
     cancel: watch::Receiver<bool>,
 }
 
@@ -1237,7 +1250,7 @@ impl SshManager {
         validate_tunnel_host(&bind_host, "tunnel bind host")?;
         validate_tunnel_host(&target_host, "tunnel target host")?;
         let sender = self.sender(&terminal_id)?;
-        let listener = TcpListener::bind((bind_host.as_str(), request.bind_port))
+        let listener = bind_tunnel_listener(&bind_host, request.bind_port)
             .await
             .map_err(|error| {
                 SshManagerError::InvalidRequest(format!(
@@ -1311,7 +1324,7 @@ impl SshManager {
         };
         validate_tunnel_host(&bind_host, "SOCKS bind host")?;
         let sender = self.sender(&terminal_id)?;
-        let listener = TcpListener::bind((bind_host.as_str(), request.bind_port))
+        let listener = bind_tunnel_listener(&bind_host, request.bind_port)
             .await
             .map_err(|error| {
                 SshManagerError::InvalidRequest(format!("could not bind SOCKS listener: {error}"))
@@ -5681,10 +5694,10 @@ mod tests {
         use super::{
             DynamicForwardJob, LocalForwardJob, QUEUED_COMMAND_CANCELLED, RemoteForwardJob,
             SshCommand, TransferControl, TransferDirection, TransferJob, TunnelControl,
-            TunnelState,
+            TunnelState, bind_tunnel_listener,
         };
         use mobarust_core::TransferState;
-        use tokio::net::TcpListener;
+        use std::sync::Arc;
 
         let manager = SshManager::default();
         let mut commands = queue_test_session(&manager, "closing");
@@ -5718,11 +5731,11 @@ mod tests {
                 })
                 .is_ok()
         );
-        let mut ports = Vec::new();
+        let mut listeners = Vec::new();
         for (id, dynamic) in [("queued-local", false), ("queued-socks", true)] {
-            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let listener = bind_tunnel_listener("127.0.0.1", 0).await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            ports.push(port);
+            listeners.push(Arc::downgrade(&listener));
             let (cancel, cancellation) = watch::channel(false);
             manager.tunnels.lock().unwrap().insert(
                 id.into(),
@@ -5870,11 +5883,11 @@ mod tests {
         assert!(manager.transfers.lock().unwrap().is_empty());
         assert!(manager.tunnels.lock().unwrap().is_empty());
         assert!(manager.remote_forwards.lock().unwrap().is_empty());
-        for port in ports {
-            let listener = TcpListener::bind(("127.0.0.1", port))
-                .await
-                .expect("discarded queued listener was released");
-            drop(listener);
+        for listener in listeners {
+            assert!(
+                listener.upgrade().is_none(),
+                "discarded queued listener was released"
+            );
         }
     }
 

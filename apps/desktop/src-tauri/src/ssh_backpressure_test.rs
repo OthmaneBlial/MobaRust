@@ -26,6 +26,7 @@ struct Peer {
         Option<std::collections::HashMap<russh::ChannelId, russh::Channel<server::Msg>>>,
     forward_to: Option<std::net::SocketAddr>,
     remote_port: Option<u32>,
+    forwarded_listener: Option<oneshot::Sender<std::sync::Weak<TcpListener>>>,
     forwarded: tokio::task::JoinSet<()>,
 }
 
@@ -115,7 +116,10 @@ impl server::Handler for Peer {
         {
             return Ok(false);
         }
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let listener = Arc::new(TcpListener::bind(("127.0.0.1", 0)).await?);
+        if let Some(observer) = self.forwarded_listener.take() {
+            let _ = observer.send(Arc::downgrade(&listener));
+        }
         *port = u32::from(listener.local_addr()?.port());
         self.remote_port = Some(*port);
         let remote_port = *port;
@@ -282,7 +286,8 @@ impl server::Handler for Peer {
 async fn blocked_shell_input_keeps_output_and_cancellation_live() {
     tokio::time::timeout(Duration::from_secs(10), async {
         for action in ["close", "exit", "disconnect", "resume", "flood-close"] {
-            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let listener = Arc::new(TcpListener::bind(("127.0.0.1", 0)).await.unwrap());
+            let fixture_listener = Arc::downgrade(&listener);
             let address = listener.local_addr().unwrap();
             assert!(address.ip().is_loopback());
             let mut seed = Zeroizing::new([0; 32]);
@@ -307,6 +312,7 @@ async fn blocked_shell_input_keeps_output_and_cancellation_live() {
                 pause_replacement_pty: (action == "resume").then_some((pty_entered, pty_resumed)),
                 pause_operation: None, operation_channels: None,
                 forward_to: None,
+                forwarded_listener: None,
                 remote_port: None, forwarded: tokio::task::JoinSet::new() };
             let config = Arc::new(server::Config {
                 keys: vec![key], window_size: if action == "resume" { 1024 } else { 0 }, maximum_packet_size: 1024,
@@ -460,7 +466,7 @@ async fn blocked_shell_input_keeps_output_and_cancellation_live() {
                     "unexpected {action} fixture protocol error: {error}");
             }
             assert_eq!(received.load(Ordering::SeqCst), if action == "resume" { input.len() } else { 0 }, "no replay or delivery of discarded input");
-            drop(TcpListener::bind(address).await.expect("owned listener released"));
+            assert!(fixture_listener.upgrade().is_none(), "owned fixture listener was released");
         }
     }).await.expect("loopback backpressure fixture cleanup deadline");
 }
@@ -501,7 +507,7 @@ async fn tunnel_copy_error_preserves_accepted_payload_bytes() {
 async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
     use super::{
         DynamicForwardJob, LocalForwardJob, RemoteForwardJob, SshCommand, SshManager,
-        TunnelControl, TunnelState, spawn_session_tunnel,
+        TunnelControl, TunnelState, bind_tunnel_listener, spawn_session_tunnel,
     };
     use tokio::task::JoinSet;
 
@@ -524,7 +530,8 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
                     "tunnel cancellation must close the upstream TCP socket before transport cleanup");
                 listener
             }));
-            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let listener = Arc::new(TcpListener::bind(("127.0.0.1", 0)).await.unwrap());
+            let fixture_listener = Arc::downgrade(&listener);
             let address = listener.local_addr().unwrap();
             let mut seed = Zeroizing::new([0; 32]);
             seed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
@@ -535,6 +542,7 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
             let password = Zeroizing::new(Uuid::new_v4().to_string());
             let (entered, operation_entered) = oneshot::channel();
             let (release, operation_release) = oneshot::channel();
+            let (forwarded_listener, remote_listener) = oneshot::channel();
             let peer = Peer {
                 password: password.clone(),
                 received: Arc::new(AtomicUsize::new(0)),
@@ -548,6 +556,7 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
                 operation_channels: None,
                 forward_to: target_address,
                 remote_port: None,
+                forwarded_listener: (kind.starts_with("remote") && traffic).then_some(forwarded_listener),
                 forwarded: JoinSet::new(),
             };
             let config = Arc::new(server::Config {
@@ -597,6 +606,7 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
             let (reply, response) = oneshot::channel();
             let mut response = Some(response);
             let mut port = None;
+            let mut listener_owner = None;
             let command = if kind.starts_with("remote") {
                 manager
                     .remote_forwards
@@ -616,9 +626,10 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
                     reply,
                 }
             } else {
-                let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+                let listener = bind_tunnel_listener("127.0.0.1", 0).await.unwrap();
                 let bind_port = listener.local_addr().unwrap().port();
                 port = Some(bind_port);
+                listener_owner = Some(Arc::downgrade(&listener));
                 if kind.starts_with("local") {
                     SshCommand::StartLocalForward {
                         job: LocalForwardJob {
@@ -690,6 +701,7 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
             }
             if kind.starts_with("remote") && traffic {
                 port = Some(response.take().unwrap().await.unwrap().unwrap().bind_port);
+                listener_owner = Some(remote_listener.await.unwrap());
             }
             let mut live_counter_correct = true;
             let mut client = if traffic || kind == "socks-handshake" || kind == "local-open-pending" {
@@ -756,10 +768,7 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
             }
             drop(client);
             if let Some(target) = target_task {
-                // Retain this port until the connection task has actually
-                // completed; parallel ephemeral fixtures may otherwise take it.
                 drop(target.await.unwrap());
-                drop(TcpListener::bind(target_address.unwrap()).await.expect("owned TCP target listener released"));
             }
             if kind == "remote" {
                 assert!(
@@ -776,11 +785,8 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
                     events.lock().unwrap().last().unwrap().state,
                     TunnelState::Stopped
                 ));
-                drop(
-                    TcpListener::bind(("127.0.0.1", port.unwrap()))
-                        .await
-                        .expect("joined tunnel must release its listener before transport cleanup"),
-                );
+                assert!(listener_owner.unwrap().upgrade().is_none(),
+                    "joined {kind} tunnel must drop its original listener before transport cleanup");
             }
             if kind != "remote" {
                 assert!(!server.is_finished());
@@ -800,11 +806,7 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
                     "unexpected tunnel fixture protocol error: {error}"
                 );
             }
-            drop(
-                TcpListener::bind(address)
-                    .await
-                    .expect("owned SSH listener released"),
-            );
+            assert!(fixture_listener.upgrade().is_none(), "owned SSH fixture listener was released");
             if traffic {
                 assert!(live_counter_correct, "{kind} must report both payload directions while the client remains open");
                 assert_eq!(stopped_bytes, Some(2 * payload.len() as u64),
@@ -841,7 +843,8 @@ async fn finite_session_operations_settle_before_transport_cleanup() {
             "open",
             "monitor",
         ] {
-            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let listener = Arc::new(TcpListener::bind(("127.0.0.1", 0)).await.unwrap());
+            let fixture_listener = Arc::downgrade(&listener);
             let address = listener.local_addr().unwrap();
             let mut seed = Zeroizing::new([0; 32]);
             seed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
@@ -864,6 +867,7 @@ async fn finite_session_operations_settle_before_transport_cleanup() {
                 pause_operation: Some((entered, operation_release)),
                 operation_channels: Some(std::collections::HashMap::new()),
                 forward_to: None,
+                forwarded_listener: None,
                 remote_port: None,
                 forwarded: JoinSet::new(),
             };
@@ -1005,10 +1009,9 @@ async fn finite_session_operations_settle_before_transport_cleanup() {
                         if matches!(error.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof)),
                 "unexpected SSH fixture error: {result:?}"
             );
-            drop(
-                TcpListener::bind(address)
-                    .await
-                    .expect("owned listener released"),
+            assert!(
+                fixture_listener.upgrade().is_none(),
+                "owned fixture listener was released"
             );
         }
     })

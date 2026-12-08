@@ -237,6 +237,13 @@ to local OpenSSH with the four clear files. Before the decoder change it
 authenticated with the Ed25519 OpenSSH control and refused both clear PPK
 files made from that same key. Native vault selection remains open.
 
+The tunnel shutdown checks follow each original local, SOCKS5 and remote
+listener through cleanup. Rebinding the same ephemeral address can fail
+after a worker releases its listener. A controlled macOS check reproduced
+that with a descriptor inherited between fork and exec. The test still
+requires the joined workers to close active connections and report their
+final byte totals.
+
 Additional evidence for D: the packaged app opened SFTP and listed the initial
 directory over the same authenticated loopback SSH transport as the shell.
 Chromium with a test backend verified the layout in both themes at 1100×680
