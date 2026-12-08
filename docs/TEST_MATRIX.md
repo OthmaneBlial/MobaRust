@@ -626,6 +626,13 @@ the user to split the selection. The transfer count stayed at zero and none
 of the 17 files appeared on the server. The app exited, the lab stopped and
 its five ports were clear.
 
+A separate native run selected exactly 16 generated files. The picker
+accepted them and the first destination prompt appeared. Cancelling there
+left the transfer list empty. On a second attempt, the first file was
+confirmed and completed. Cancelling the next destination prompt left the
+other 15 files absent on the server. The completed file matched its source.
+The app exited, the lab stopped and its five ports were clear.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format
