@@ -10,7 +10,7 @@ use mobarust_ssh::{
 };
 use mobarust_vault::{CredentialId, CredentialLookup, VaultError};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -3766,6 +3766,70 @@ async fn open_local_upload_file(source: &Path) -> Result<fs::File, SshError> {
 
 type RemoteDownloadFile = (String, PathBuf, Option<u64>);
 type LocalUploadFile = (PathBuf, String, u64);
+type LocalDownloadIdentity = (u64, u128);
+
+#[cfg(unix)]
+async fn local_download_identity(path: &Path) -> Result<LocalDownloadIdentity, SshError> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs::symlink_metadata(path)
+        .await
+        .map_err(SshError::LocalIo)?;
+    Ok((metadata.dev(), u128::from(metadata.ino())))
+}
+
+#[cfg(windows)]
+async fn local_download_identity(path: &Path) -> Result<LocalDownloadIdentity, SshError> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_ID_INFO, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    };
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .await
+        .map_err(SshError::LocalIo)?;
+    let mut identity = FILE_ID_INFO::default();
+    // SAFETY: The handle is live and the buffer has the size required for FileIdInfo.
+    let has_file_id = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            std::ptr::from_mut(&mut identity).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        ) != 0
+    };
+    if has_file_id && identity.FileId.Identifier != [0; 16] {
+        return Ok((
+            identity.VolumeSerialNumber,
+            u128::from_le_bytes(identity.FileId.Identifier),
+        ));
+    }
+
+    let mut legacy_identity = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: The handle is live and the output points to a writable Windows information struct.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut legacy_identity) } == 0 {
+        return Err(SshError::LocalIo(std::io::Error::last_os_error()));
+    }
+    let index = (u64::from(legacy_identity.nFileIndexHigh) << 32)
+        | u64::from(legacy_identity.nFileIndexLow);
+    Ok((
+        u64::from(legacy_identity.dwVolumeSerialNumber),
+        u128::from(index),
+    ))
+}
+
+async fn remember_download_destination(
+    used: &mut HashSet<LocalDownloadIdentity>,
+    path: &Path,
+) -> Result<(), SshError> {
+    if used.insert(local_download_identity(path).await?) {
+        Ok(())
+    } else {
+        Err(SshError::LocalDownloadNameCollision)
+    }
+}
 
 struct FileTransferProgress<'a, F> {
     base: u64,
@@ -3808,9 +3872,11 @@ where
 
     let (files, directories, total) =
         collect_remote_files(sftp, remote_root, local_root, cancel).await?;
+    let mut used = HashSet::new();
     for directory in directories {
         check_transfer_cancelled(cancel)?;
         ensure_local_download_directory(&directory).await?;
+        remember_download_destination(&mut used, &directory).await?;
     }
 
     let mut transferred = 0_u64;
@@ -3829,9 +3895,11 @@ where
             &local_path,
             size,
             overwrite,
+            &used,
             &mut progress,
         )
         .await?;
+        remember_download_destination(&mut used, &local_path).await?;
         transferred = transferred.saturating_add(copied);
         on_progress(transferred, total);
     }
@@ -3914,6 +3982,7 @@ async fn download_file_atomically<F>(
     destination: &Path,
     total_size: Option<u64>,
     overwrite: bool,
+    used: &HashSet<LocalDownloadIdentity>,
     progress: &mut FileTransferProgress<'_, F>,
 ) -> Result<u64, SshError>
 where
@@ -3933,10 +4002,15 @@ where
                 "download destination already exists; enable overwrite explicitly".into(),
             ));
         }
+        Ok(_) => {
+            if used.contains(&local_download_identity(destination).await?) {
+                return Err(SshError::LocalDownloadNameCollision);
+            }
+        }
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             return Err(SshError::LocalIo(error));
         }
-        _ => {}
+        Err(_) => {}
     }
     if let Some(parent) = destination.parent() {
         ensure_local_download_directory(parent).await?;
@@ -4820,6 +4894,41 @@ mod tests {
         ));
         assert!(error.to_string().contains("with .mobarust- in its name"));
         assert!(temporary.is_dir());
+    }
+
+    #[tokio::test]
+    async fn recursive_download_tracks_aliases_of_completed_local_destinations() {
+        let folder = tempdir().unwrap();
+        let file = folder.path().join("Budget.txt");
+        let directory = folder.path().join("Reports");
+        let independent = folder.path().join("Other.txt");
+        fs::write(&file, b"complete file").unwrap();
+        fs::create_dir(&directory).unwrap();
+        fs::write(&independent, b"complete file").unwrap();
+
+        let mut used = std::collections::HashSet::new();
+        super::remember_download_destination(&mut used, &file)
+            .await
+            .unwrap();
+        super::remember_download_destination(&mut used, &directory)
+            .await
+            .unwrap();
+        for (original, spelling) in [(&file, "BUDGET.txt"), (&directory, "REPORTS")] {
+            let alternate = folder.path().join(spelling);
+            let alias = if alternate.exists() {
+                &alternate
+            } else {
+                original
+            };
+            assert!(matches!(
+                super::remember_download_destination(&mut used, alias).await,
+                Err(mobarust_ssh::SshError::LocalDownloadNameCollision)
+            ));
+        }
+        super::remember_download_destination(&mut used, &independent)
+            .await
+            .unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"complete file");
     }
 
     #[test]

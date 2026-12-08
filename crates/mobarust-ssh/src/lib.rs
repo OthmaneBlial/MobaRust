@@ -221,6 +221,10 @@ pub enum SshError {
         "The download failed and its temporary file could not be removed. Check the destination folder for a hidden file with .mobarust- in its name and a .part extension."
     )]
     LocalPartialDownloadCleanupFailed,
+    #[error(
+        "Two remote entries use the same destination name on this drive. Rename one on the server or choose a destination that supports both names."
+    )]
+    LocalDownloadNameCollision,
     #[error("SFTP transfer cancelled")]
     Cancelled,
     #[error("SSH credential material is unavailable")]

@@ -470,6 +470,23 @@ The console locked before the native Quit test with a transfer in flight.
 The forced-termination check used the packaged app's command-line entry
 point.
 
+## Recursive SFTP download name collisions (2026-12-08)
+
+A loopback encrypted SSH/SFTP fixture exercised the desktop transfer code on
+the Mac's default case-insensitive filesystem. The previous code reported
+success after replacing the first downloaded file when two names differed
+only in case or Unicode normalization. The fixed code reported a destination
+name collision and kept the first complete contents for both pairs. A second
+case with two equivalent directory names stopped before writing either child
+file. Two distinct names transferred all 53 bytes and an eligible existing
+destination was still replaced on explicit overwrite.
+
+The focused Rust test checks file and directory identities. The Windows
+identity helper type-checked for x86-64 GNU. The collision fixture exercised
+the transfer code directly. The full check, the loopback protocol lab and the
+unsigned Apple Silicon package check passed. The protocol lab ran 125 desktop
+tests and released its fixture daemons.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.
