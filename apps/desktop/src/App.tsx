@@ -28,6 +28,7 @@ import { sanitizeTerminalTitle } from "./terminal-title";
 import { terminalBufferText } from "./terminal-output";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
+import { formatShortcut, matchesShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
 import { parseTunnelPort } from "./tunnel-port";
 import { retainOperationHistory } from "./operation-history";
@@ -537,32 +538,9 @@ type SnippetRecord = {
 
 const MAX_SERVER_ALIVE_INTERVAL_SECONDS = 86_400;
 
-function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
-  const parts = shortcut.split("+");
-  const key = parts[parts.length - 1];
-  const usesMod = parts.includes("Mod");
-  const hasCtrl = parts.includes("Ctrl");
-  if (usesMod ? !(event.metaKey || event.ctrlKey) : event.metaKey || event.ctrlKey !== hasCtrl) return false;
-  if (event.altKey !== parts.includes("Alt") || event.shiftKey !== parts.includes("Shift")) return false;
-  const expectedKey = key === "Space" ? " " : key;
-  return event.key.toLowerCase() === expectedKey.toLowerCase();
-}
-
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
-}
-
-function formatShortcut(shortcut: string): string {
-  const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
-  return shortcut.split("+").map((part) => {
-    if (part === "Mod") return isMac ? "⌘" : "Ctrl";
-    if (part === "Ctrl") return isMac ? "⌃" : "Ctrl";
-    if (part === "Alt") return isMac ? "⌥" : "Alt";
-    if (part === "Shift") return isMac ? "⇧" : "Shift";
-    if (part === "Escape") return "Esc";
-    return part;
-  }).join(" ");
 }
 
 function normalizeMacroRecord(record: MacroRecord): MacroRecord {
@@ -4361,7 +4339,8 @@ function App() {
       }
       const terminalTarget = event.target instanceof HTMLElement && Boolean(event.target.closest(".xterm"));
       if (isEditableKeyboardTarget(event.target) && !terminalTarget) return;
-      if (terminalTarget && (event.metaKey || event.ctrlKey) && !event.altKey) {
+      const zoomModifier = usesMacShortcuts() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (terminalTarget && zoomModifier && !event.altKey) {
         if (event.key === "=" || event.key === "+") {
           event.preventDefault();
           adjustTerminalFontSize("increase");

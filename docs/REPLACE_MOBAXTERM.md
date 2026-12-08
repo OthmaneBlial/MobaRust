@@ -53,7 +53,8 @@
 - A saved profile can mark its sidebar row and open tabs with a color in `63f7fd8`. Chromium checked live SSH and Telnet accents, reload and reset. The accent is stored on the current device.
 - Right-click paste is available as an opt-in in `63c8554`. Chromium checked the disabled default, the existing multiline confirmation, cancelled delivery across a retired broadcast and the denied-clipboard message.
 - X11 failures explain how to start and configure a local display in `653dbd1`. Rust exercised both kinds of missing display. Chromium checked the text and Quick Connect's experimental RDP and VNC labels. The full check and protocol lab passed.
-- Saving a profile keeps its recent-use timestamp and refuses to replace a newer saved change or restore a deleted profile (`fix(store): refuse stale profile edits`). Rust reproduced all three issues in the old path. The editor keeps the draft after refusal.
+- Saving a profile keeps its recent-use timestamp and refuses to replace a newer saved change or restore a deleted profile in `d953bdb`. Rust reproduced all three issues in the old path. The editor keeps the draft after refusal.
+- Shortcut matching now uses Command on macOS and Control on Windows/Linux (`fix(ui): respect platform shortcut modifiers`). Chromium verified the platform mappings and checked that Control-K, Control-W, Control-F and Control-N reached the Mac test terminal as control characters.
 
 ## Blocked
 
