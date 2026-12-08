@@ -33,6 +33,19 @@ SSH profiles with a blank keepalive interval send a probe every 15 seconds
 during silence. Enter `0` to disable probes for a profile. MobaRust preserves
 an explicit `ServerAliveInterval 0` during OpenSSH import.
 
+## Forward an X11 application over SSH
+
+Start an X server on your computer. On macOS, XQuartz provides one. Enable
+**SSH X11 forwarding** in **Quick Connect**, then enter the address where
+your X server listens. Use a numeric loopback address like
+`tcp://127.0.0.1:6000` on any platform, or an absolute `unix://` socket path
+on macOS and Linux. Use the actual address reported by your X server.
+[XQuartz](https://www.xquartz.org/) · [X.Org transports](https://www.x.org/guide/communication/)
+
+The terminal shows the local connection error when a forwarded application
+cannot reach the display. Start the server or correct the display address
+before reconnecting.
+
 ## Back up or restore saved sessions
 
 Use **Export MobaRust sessions** in the session sidebar and save the JSON from

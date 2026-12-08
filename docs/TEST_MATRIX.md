@@ -27,7 +27,7 @@ Run all real-localhost suites with cleanup check: `./tools/local-protocol-lab.sh
 | Tunnels through real OpenSSH | Real local: `tunnels_carry_traffic_through_real_sshd_and_release_ports` — 256 KiB byte-exact over direct-tcpip (local/dynamic tunnel path), refused target fails only the channel, remote forward round trip, listener released after cancel | Desktop listener layer (`ssh.rs`) covered by its own unit tests, not driven through the native UI |
 | Remote-forward approval/revocation edge cases | In-process russh server: `forwarding.rs` (protocol-level, not OpenSSH) | — |
 | Jump hosts (IPv4/IPv6, rekey) | Real local | — |
-| X11 forwarding | Real local to a loopback display fixture; Xvfb test skipped when absent | — |
+| X11 forwarding | Real local to a loopback display fixture. Tests check the message when a loopback display has no listener and when a Unix socket is missing. Chromium with a test backend checked the three platform hints and terminal message. | Xvfb test skipped when absent. An installed desktop X server has not been tested in the native Mac app. |
 | Telnet | Loopback TCP fixture server inside the tests (negotiation, NAWS resize, plaintext round trip, reconnect after peer disconnect) | macOS ships no `telnetd`; the server side is a test fixture, not a real Telnet daemon |
 | Serial | Real local PTY pair: `local_pty.rs` | No hardware |
 | VNC | `tools/vnc-helper`: 26 unit + 17 tests against a loopback RFB fixture server written for the tests | macOS Screen Sharing not used; fixture is not a real VNC server |

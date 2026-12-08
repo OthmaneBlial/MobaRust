@@ -16,7 +16,6 @@ here). Tabby notes (Tabby 1.0.238, from its public docs) are in
 | Import passwords from MobaXterm | Not supported | Deliberately not imported (encrypted, not portable) | — | By design |
 | Private-key path, gateway, X11 from MobaXterm bookmarks | Key and gateway imported. Other route settings are reported | Key paths, including `.ppk`, map to the matching file name under `~/.ssh`. SSH gateways become jump hosts | P2 | Community format study and local OpenSSH gateway test |
 | PuTTY private keys | Ed25519 and ECDSA in PPK v2 and v3 | Choose the file for SSH private-key authentication. Encrypted keys use a vault passphrase | P2 | Real PuTTYgen output verified with both versions and password states. [Decoder details](../vendor/ssh-key/MOBARUST_PATCH.md) |
-| Telnet / RDP / VNC bookmarks | Skipped with a warning | Map once field layouts are verified | P2 | — |
 | SFTP side browser | Docked beside the active SSH terminal | Uses the same SSH connection. Resizable, remembers its width and visibility, and accepts file and folder drops | P1 | Native OpenSSH directory listing and Chromium layout and drop routing checks. Finder drag remains open |
 | SSH tunnels | Local/remote/dynamic with manager | Keep; UI polish | P1 | Existing sshd tests |
 | Multi-exec | Show explicitly selected terminals in a grid, broadcast input and stop with Escape | Keep | P1 | Browser and input-queue checks; native interaction pending |
@@ -24,4 +23,5 @@ here). Tabby notes (Tabby 1.0.238, from its public docs) are in
 | Open selected sessions | Done (browser preview) | Group picker: tick sessions, open N, 4 at a time | P1 | — |
 | Workspace restore | Done (browser preview) | Opt-in from the tab menu; stores only saved-session ids and plain local shells | P2 | — |
 | Favorite (pinned) groups | Done (browser preview) | Star on a group pins it above the tree with Open all / choose; stored per device | P2 | — |
-| X server | X11 forwarding to an existing display | No built-in X server | — | Existing tests |
+| X server | X11 forwarding to an existing display | Quick Connect explains the local display address. The terminal gives a next step when the display is unavailable. | — | Loopback display fixture and real socket failure tests |
+| Remote desktops | Experimental RDP and VNC | Quick Connect labels both protocols as experimental. RDP needs a separately supplied helper. | P2 | Helper and protocol fixtures. Connection to an installed RDP or VNC server remains open. |

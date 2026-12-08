@@ -364,21 +364,40 @@ impl X11Display {
             Self::Tcp(address) => {
                 tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(address))
                     .await
-                    .map_err(|_| SshError::X11Transport("display connection timed out".into()))?
+                    .map_err(|_| map_x11_connect_error(io::Error::from(io::ErrorKind::TimedOut)))?
                     .map(X11Stream::Tcp)
             }
             #[cfg(unix)]
             Self::Unix(path) => {
                 tokio::time::timeout(Duration::from_secs(5), UnixStream::connect(path))
                     .await
-                    .map_err(|_| SshError::X11Transport("display connection timed out".into()))?
+                    .map_err(|_| map_x11_connect_error(io::Error::from(io::ErrorKind::TimedOut)))?
                     .map(X11Stream::Unix)
             }
             #[cfg(not(unix))]
             Self::Unix(_) => return Err(X11DisplayError::UnixNotSupported.into()),
         };
-        result.map_err(map_x11_io_error)
+        result.map_err(map_x11_connect_error)
     }
+}
+
+fn map_x11_connect_error(error: io::Error) -> SshError {
+    let message = match error.kind() {
+        io::ErrorKind::NotFound => {
+            "The configured X11 socket was not found. Start a local X server and enter its Unix socket."
+        }
+        io::ErrorKind::ConnectionRefused => {
+            "The configured X11 display refused the connection. Start a local X server and use its listening loopback address or Unix socket."
+        }
+        io::ErrorKind::TimedOut => {
+            "The local X11 display did not respond. Start a local X server and check its loopback address or Unix socket."
+        }
+        io::ErrorKind::PermissionDenied => {
+            "Access to the local X11 display was denied. Check the socket permissions and your X server's local access settings."
+        }
+        _ => return map_x11_io_error(error),
+    };
+    SshError::X11Transport(message.into())
 }
 
 fn map_x11_io_error(error: std::io::Error) -> SshError {
@@ -4645,6 +4664,40 @@ mod tests {
             client.read_exact(&mut response).await.unwrap();
             assert_eq!(&response, b"MOBARUST_X11_OK");
             server.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn x11_unavailable_display_guides_local_configuration() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let socket = tokio::net::TcpSocket::new_v4().unwrap();
+            socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+            let address = socket.local_addr().unwrap();
+            let error = X11Display::Tcp(address)
+                .connect()
+                .await
+                .err()
+                .expect("the bound fixture has no display listener");
+            let message = error.to_string();
+            assert!(message.contains("Start a local X server"), "{message}");
+            assert!(message.contains("loopback address"), "{message}");
+            assert!(!message.contains(&address.to_string()));
+
+            #[cfg(unix)]
+            {
+                let directory = tempfile::tempdir().unwrap();
+                let socket = directory.path().join("display.sock");
+                let error = X11Display::Unix(socket.clone())
+                    .connect()
+                    .await
+                    .err()
+                    .expect("fixture display socket is absent");
+                let message = error.to_string();
+                assert!(message.contains("Start a local X server"), "{message}");
+                assert!(message.contains("Unix socket"), "{message}");
+                assert!(!message.contains(socket.to_str().unwrap()));
+            }
         });
     }
 

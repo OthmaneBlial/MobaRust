@@ -4,13 +4,13 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Give a clear next step when an X11 display is missing. Follow with the platform and keyboard pass.
+- Check whether a profile editor can overwrite a newer saved change. Follow with the platform and keyboard pass.
 
 ## Queue
 
 1. Finish baseline checks and the first native session, terminal, group, file, editor, tunnel, authentication and quit checks.
 2. Fix data loss, crashes and resource leaks first. Improve error messages and finish the transfer and connection recovery cases.
-3. Finish multi-execution, bulk session editing, search, terminal comfort and X11 guidance. Recheck native migration with a file written by MobaXterm when one is available.
+3. Recheck native migration with a file written by MobaXterm when one is available, and repeat the new broadcast, bulk editing and terminal controls in the native window.
 4. Verify dark and light layouts, keyboard use and responsiveness at 200 sessions. Review Windows and Linux code and update the install and migration guidance.
 5. Run native A–I twice at the same commit, including the timed import, hours-long group and endurance checks. Run both baseline commands three times in a row and audit the README and migration guide.
 
@@ -51,7 +51,8 @@
 - Terminal text can be saved on request from its tab menu or the command palette in `3a438db`. xterm and Chromium tests checked wrapped Unicode and blank lines. Rust checked exact bytes, file permissions and refusal to overwrite.
 - Terminal font and palette can change in place in `ca9d658`. Chromium kept the same xterm instance, verified a dark high-contrast terminal in a light workspace, and recovered the selection after reload.
 - A saved profile can mark its sidebar row and open tabs with a color in `63f7fd8`. Chromium checked live SSH and Telnet accents, reload and reset. The accent is stored on the current device.
-- Right-click paste is available as an opt-in (`feat(terminal): add opt-in right-click paste`). Chromium checked the disabled default, the existing multiline confirmation, cancelled delivery across a retired broadcast and the denied-clipboard message.
+- Right-click paste is available as an opt-in in `63c8554`. Chromium checked the disabled default, the existing multiline confirmation, cancelled delivery across a retired broadcast and the denied-clipboard message.
+- X11 failures explain how to start and configure a local display (`fix(ssh): explain unavailable X11 displays`). Rust exercised both kinds of missing display. Chromium checked the text and Quick Connect's experimental RDP and VNC labels.
 
 ## Blocked
 

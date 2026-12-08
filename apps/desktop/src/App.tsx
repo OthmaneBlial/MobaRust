@@ -1015,8 +1015,8 @@ function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessio
           unlistenX11 = await listen<SshX11Event>("ssh://x11", (event) => {
             if (event.payload.terminalId !== terminalIdRef.current) return;
             if (event.payload.state === "failed") {
-              const error = sanitizeTerminalErrorDetail(event.payload.error) ?? "display unavailable";
-              terminal.writeln(`\r\n\x1b[38;5;203mX11 forwarding stopped: ${error}\x1b[0m`);
+              const error = sanitizeTerminalErrorDetail(event.payload.error) ?? "The X11 display is unavailable. Check your local X server.";
+              terminal.writeln(`\r\n\x1b[38;5;203m${error}\x1b[0m`);
             }
           });
         }
@@ -6624,8 +6624,8 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
             >
               <option value="ssh">SSH</option>
               <option value="telnet">Telnet · unencrypted</option>
-              <option value="rdp">RDP · native helper</option>
-              <option value="vnc">VNC · native helper</option>
+              <option value="rdp">RDP · experimental</option>
+              <option value="vnc">VNC · experimental</option>
               <option value="serial">Serial device</option>
             </select>
           </label>
@@ -6775,14 +6775,14 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                   </label>
                   <label className="quick-connect-wide quick-connect-check-row">
                     <input type="checkbox" checked={x11Enabled} onChange={(event) => setX11Enabled(event.target.checked)} />
-                    <span>Enable SSH X11 forwarding <small>opt-in · external X server</small></span>
+                    <span>Enable SSH X11 forwarding</span>
                   </label>
                   {x11Enabled && (
                     <>
                       <label className="quick-connect-wide">
                         Local X11 display target
-                        <input required value={x11Display} onChange={(event) => setX11Display(event.target.value)} placeholder="tcp://127.0.0.1:6000 or unix:///tmp/.X11-unix/X0" />
-                        <small>Explicit target only. MobaRust does not read DISPLAY, Xauthority, firewall rules, or start an X server.</small>
+                        <input required value={x11Display} onChange={(event) => setX11Display(event.target.value)} placeholder={navigator.platform.includes("Win") ? "tcp://127.0.0.1:6000" : "tcp://127.0.0.1:6000 or unix:///tmp/.X11-unix/X0"} />
+                        <small>Start a local X server{navigator.platform.includes("Mac") ? " such as XQuartz" : ""}. Enter the loopback address it listens on{navigator.platform.includes("Win") ? "." : " or its absolute Unix socket path."}</small>
                       </label>
                       <label className="quick-connect-wide quick-connect-check-row">
                         <input type="checkbox" checked={x11SingleConnection} onChange={(event) => setX11SingleConnection(event.target.checked)} />
