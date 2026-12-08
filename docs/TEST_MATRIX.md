@@ -578,6 +578,14 @@ each passed three consecutive times on `a2fce63`. Each protocol pass ran
 126 desktop manager tests and reported no fixture SSH processes left.
 These checks do not exercise an actual Finder drop.
 
+## Repeated checks after keyboard and picker changes at a101719 (2026-12-08)
+
+With isolated homes, generated keys and no SSH agent, `cargo xtask check`
+and `./tools/local-protocol-lab.sh` each passed three consecutive times on
+`a101719`. Each protocol pass ran 126 desktop manager tests and reported
+no remaining fixture SSH processes. These checks do not exercise Finder drag
+or the Mac keyboard through native input.
+
 ## Native multi-file upload after source removal at 39ca0cb (2026-12-08)
 
 The unsigned Apple Silicon package imported a generated session catalog and
