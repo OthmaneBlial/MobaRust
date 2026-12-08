@@ -134,6 +134,10 @@ a test backend. The serial import has no physical-device evidence.
 Chromium also searched a saved Telnet profile by a partial name, opened it
 from its folder and passed its stored host, port, terminal type, encoding and
 dimensions to the test backend. The sidebar previously omitted this profile.
+Chromium also duplicated a saved SSH profile through its editor. The test
+backend received a new ID with the original metadata and an empty last-used
+timestamp. Cancelling the first attempt sent no save. The original form's
+unsaved text stayed in place after creating the copy.
 
 Additional evidence for B: a mouse drag starting four pixels beside the
 one-pixel split divider left the ratio at 50% in Chromium. With the wider

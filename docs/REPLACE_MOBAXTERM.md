@@ -45,7 +45,8 @@
 - Terminal protocol replies stay with their own session and out of macro recordings in `a03ea99`. A test using the locked xterm verifies the input-origin signal.
 - Broadcast shows the selected terminals together in `f651a9b`. Chromium checked two and ten panes, explicit recipient labels, Escape, disconnect and restoration of the previous split and Files dock in both themes and viewport sizes.
 - Saved Telnet profiles appear in their folders and search results in `16fb2b9`. A Chromium fixture previously counted its saved profile without showing it. The fixed UI sent its saved terminal settings to the test backend. The full check and protocol lab passed.
-- Normal Quit waits for the remote editor to close (`fix(editor): keep remote drafts open on quit`). Chromium kept the draft after the quit request and a failed save. The native gate test checked that exiting blocks new editors and that closing the editor releases Quit.
+- Normal Quit waits for the remote editor to close in `57befdb`. Chromium kept the draft after the quit request and a failed save. The native gate test checked that exiting blocks new editors and that closing the editor releases Quit. The full check and protocol lab passed.
+- Session editing can duplicate the saved profile (`feat(ui): duplicate saved session profiles`). Chromium checked the new identity, retained key and trust references, empty recency and preservation of edits still open on the original.
 
 ## Blocked
 

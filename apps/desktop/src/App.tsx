@@ -2886,10 +2886,20 @@ function App() {
       await invoke<SavedSession>("session_save", { session });
       setEditingSession(null);
       refreshSavedSessions();
-      setSessionNotice(`Saved ${session.name}. Secret references were left unchanged.`);
+      setSessionNotice(`Saved ${session.name}.`);
     } catch (error) {
       setConnectionError(`Session update failed: ${String(error)}`);
     }
+  }, [refreshSavedSessions]);
+
+  const duplicateSavedSession = useCallback(async (session: SavedSession): Promise<string | null> => {
+    const name = await promptText("Name for the copied saved profile", `${session.name} (copy)`);
+    if (!name?.trim()) return null;
+    const copy = await invoke<SavedSession>("session_save", { session: {
+      ...session, id: crypto.randomUUID(), name: name.trim(), last_used_at: null,
+    } });
+    refreshSavedSessions();
+    return copy.name;
   }, [refreshSavedSessions]);
 
   const deleteSavedSession = useCallback(async (session: SavedSession) => {
@@ -4654,7 +4664,7 @@ function App() {
       {quickConnectOpen && <QuickConnectDialog error={connectionError} onClose={() => { setQuickConnectOpen(false); setConnectionError(null); }} onConnectSsh={connectSsh} onConnectTelnet={connectTelnet} onConnectSerial={connectSerial} onConnectRemoteDesktop={connectRemoteDesktop} />}
       {tunnelDraft && <TunnelDialog kind={tunnelDraft.kind} onClose={() => setTunnelDraft(null)} onStart={startTunnel} />}
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
-      {editingSession && <SessionEditor session={editingSession} onClose={() => setEditingSession(null)} onSave={saveEditedSession} />}
+      {editingSession && <SessionEditor session={editingSession} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {settingsOpen && <SettingsModal settings={settings} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
       {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
@@ -5709,7 +5719,7 @@ function SnippetForm({ snippet, isNew, onSave, onDelete, onCopy }: { snippet: Sn
   </form>;
 }
 
-function SessionEditor({ session, onClose, onSave }: { session: SavedSession; onClose: () => void; onSave: (session: SavedSession) => void }) {
+function SessionEditor({ session, onClose, onSave, onDuplicate }: { session: SavedSession; onClose: () => void; onSave: (session: SavedSession) => void; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
   const [name, setName] = useState(session.name);
   const [folder, setFolder] = useState(session.folder ?? "");
   const [tags, setTags] = useState(session.tags.join(", "));
@@ -5747,6 +5757,21 @@ function SessionEditor({ session, onClose, onSave }: { session: SavedSession; on
   const [keyRef, setKeyRef] = useState(session.auth.kind === "privateKey" ? session.auth.keyRef : "");
   const [serverAliveInterval, setServerAliveInterval] = useState(session.server_alive_interval?.toString() ?? "");
   const [authError, setAuthError] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
+  const [copyResult, setCopyResult] = useState<{ message: string; error: boolean } | null>(null);
+
+  const duplicate = async () => {
+    setCopying(true);
+    setCopyResult(null);
+    try {
+      const saved = await onDuplicate(session);
+      if (saved) setCopyResult({ message: `Saved copy “${saved}”.`, error: false });
+    } catch (error) {
+      setCopyResult({ message: `Could not duplicate the saved profile. ${String(error)}`, error: true });
+    } finally {
+      setCopying(false);
+    }
+  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -5836,9 +5861,13 @@ function SessionEditor({ session, onClose, onSave }: { session: SavedSession; on
             <h2>Edit session</h2>
             <p>Organize this profile and change only opaque credential references. Secret material stays native.</p>
           </div>
-          <button type="button" className="icon-button" aria-label="Close session editor" onClick={onClose}><X size={17} /></button>
+          <div className="session-editor-heading-actions">
+            <button type="button" className="outline-button" disabled={copying || !IS_TAURI} onClick={() => void duplicate()}><Copy size={14} /> Duplicate saved profile</button>
+            <button type="button" className="icon-button" aria-label="Close session editor" onClick={onClose}><X size={17} /></button>
+          </div>
         </div>
 
+        {copyResult && <div className={copyResult.error ? "connect-error-inline" : "workspace-notice"} role={copyResult.error ? "alert" : "status"}>{copyResult.message}</div>}
         <div className="session-editor-summary">
           <div><span>Protocol</span><strong>{session.protocol}</strong></div>
           <div><span>Endpoint</span><strong>{endpoint}</strong></div>

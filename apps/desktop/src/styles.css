@@ -265,6 +265,8 @@ button:not(:disabled) { cursor: pointer; }
 .session-editor-heading { display: flex; align-items: flex-start; justify-content: space-between; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
 .session-editor-heading h2 { margin: 8px 0 5px; font-size: 21px; letter-spacing: -.04em; }
 .session-editor-heading p { margin: 0; color: var(--muted); font-size: 11px; }
+.session-editor-heading-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+@media (max-width: 550px) { .session-editor-heading-actions { flex-direction: column-reverse; align-items: flex-end; } }
 .session-editor-summary { display: grid; grid-template-columns: .7fr 1.3fr 1fr; gap: 11px; padding: 15px 0; border-bottom: 1px solid var(--line); }
 .session-editor-summary div { min-width: 0; }
 .session-editor-summary span, .session-editor-summary strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
