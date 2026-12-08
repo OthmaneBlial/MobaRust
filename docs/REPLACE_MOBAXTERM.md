@@ -70,6 +70,7 @@
 - The Unix shell test waits for output before it lets the child exit in `b383659`. A controlling PTY reproduced the missing Fish marker after an early exit. Bash, Zsh and Fish passed in 40 consecutive desktop test runs.
 - The forwarding fixtures retain their reserved sockets through the assertion in `8e67018`. Real OpenSSH refused an occupied explicit port and kept its transport. The encrypted peer tests still verify explicit-port success and cancellation.
 - At `8e67018`, the Apple Silicon package passed inspection and both full suites passed three times in a row. The packaged app opened eight loopback shells with two expected failures, then ten shells against the strict OpenSSH fixture. See [the latest checks](TEST_MATRIX.md#latest-package-and-protocol-checks-on-macos-2026-12-08).
+- On the same source, a cancelled SFTP upload and a daemon killed halfway through a second upload preserved the existing file. Reconnecting allowed explicit part cleanup and a full 500,000,000-byte retry with a matching SHA-256 round trip.
 
 ## Blocked
 

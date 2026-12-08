@@ -334,6 +334,16 @@ opened ten sessions against the strict loopback OpenSSH fixture in 2.50
 seconds. The full native window interactions and physical sleep, Wi-Fi
 change and reboot checks remain open.
 
+Real local SFTP at `8e67018` exercised two overwrites of an existing file.
+The server received 250,019,840 bytes before each fault. Cancelling removed
+the part. Killing the owned daemon stopped the upload and reported that its
+part could not be removed. Both attempts preserved the original bytes and
+mode 0640. After restart with the same host key, a fresh connection removed
+the remaining part, completed the overwrite and downloaded the new file.
+All 500,000,000 bytes matched SHA-256 at the source, committed destination
+and downloaded copy. All five lab listeners stopped. This was an SSH library
+check. The corresponding transfer controls still need native interaction.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.
