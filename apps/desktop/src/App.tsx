@@ -4345,7 +4345,7 @@ function App() {
             ))}
             <div className="folder-heading muted-folder"><ChevronDown size={13} /> Remote sessions <span>{remoteSessionCount}</span></div>
             {(() => {
-              const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
+              const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
               const grouped = new Map(groupSessionsByFolder(remoteRows).map(([folder, sessions]) => [normalizeFolder(folder, "Unfiled"), sessions] as const));
               const nodes = folderTree(remoteRows.map((session) => normalizeFolder(session.folder, "Unfiled")));
               const sshIdsByFolder = sshSessionIdsByFolder(remoteRows);

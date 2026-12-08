@@ -124,6 +124,9 @@ A mixed fixture saved and reopened a direct Telnet profile and a Windows
 serial profile. Its unknown Telnet options and coded serial layout produced
 skip reasons. Chromium verified the mixed preview and its saved decisions with
 a test backend. The serial import has no physical-device evidence.
+Chromium also searched a saved Telnet profile by a partial name, opened it
+from its folder and passed its stored host, port, terminal type, encoding and
+dimensions to the test backend. The sidebar previously omitted this profile.
 
 Additional evidence for B: a mouse drag starting four pixels beside the
 one-pixel split divider left the ratio at 50% in Chromium. With the wider
