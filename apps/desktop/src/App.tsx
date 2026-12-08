@@ -43,6 +43,7 @@ import { dropHitsPanel, normalizeDroppedUploadPaths } from "./transfer-input";
 import desktopPackage from "../package.json";
 import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN, parseSessionAccents, sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
+import { Modal } from "./Modal";
 import {
   preserveRemoteDesktopError,
   REMOTE_DESKTOP_FALLBACK_ERROR,
@@ -4304,7 +4305,7 @@ function App() {
     const isEmergency = (event: KeyboardEvent) => event.key === "Escape" || matchesShortcut(event, settings.keyboard.emergencyBroadcastDisable);
     const onEmergencyKeyDown = (event: KeyboardEvent) => {
       // xterm stops PageUp/PageDown for scrolling, so tab moves are caught here too.
-      if (matchesShortcut(event, "Ctrl+Shift+PageUp") || matchesShortcut(event, "Ctrl+Shift+PageDown")) {
+      if ((matchesShortcut(event, "Ctrl+Shift+PageUp") || matchesShortcut(event, "Ctrl+Shift+PageDown")) && !document.querySelector("dialog[open]")) {
         event.preventDefault();
         event.stopPropagation();
         moveTerminal(selectedTerminalId, event.key === "PageUp" ? -1 : 1);
@@ -4333,7 +4334,7 @@ function App() {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEmergency(event) || broadcastOpen) return;
-      if (editingRemoteFile) {
+      if (editingRemoteFile || document.querySelector("dialog[open]")) {
         if (matchesShortcut(event, settings.keyboard.closeTab)) event.preventDefault();
         return;
       }
@@ -4540,7 +4541,7 @@ function App() {
 
   return (
     <main className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${focusMode ? "focus-mode" : ""} ${railOpen ? "rail-open" : ""} theme-${colorTheme}`} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties} onClick={() => tabMenu && setTabMenu(null)}>
-      <header className="topbar" inert={!!editingRemoteFile || batchEditorOpen}>
+      <header className="topbar">
         <div className="brand-lockup">
           <div className="brand-mark" aria-hidden="true">
             <svg className="brand-symbol" viewBox="0 0 32 32">
@@ -4581,7 +4582,7 @@ function App() {
         </div>
       </header>
 
-      <div className="app-body" inert={!!editingRemoteFile || batchEditorOpen}>
+      <div className="app-body">
         <aside className="sidebar">
           <div className="sidebar-toolbar">
             <button className="sidebar-toggle" onClick={() => setSidebarOpen(false)} aria-label="Collapse sidebar">
@@ -4944,8 +4945,8 @@ function VirtualRows({ items }: { items: VirtualItem[] }) {
 function GroupPicker({ path, sessions, onClose, onOpen }: { path: string; sessions: SavedSession[]; onClose: () => void; onOpen: (ids: string[]) => void }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set(sessions.map((session) => session.id)));
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
-    <section className="import-dialog group-picker" role="dialog" aria-modal="true" aria-labelledby="group-picker-title" onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+  return <Modal labelledBy="group-picker-title" onClose={onClose}>
+    <section className="import-dialog group-picker">
       <header className="import-dialog-header">
         <h2 id="group-picker-title">Open sessions in {path}</h2>
         <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><X size={16} /></button>
@@ -4954,10 +4955,10 @@ function GroupPicker({ path, sessions, onClose, onOpen }: { path: string; sessio
       <ul className="group-picker-list">{sessions.map((session) => <li key={session.id}><label><input type="checkbox" checked={selected.has(session.id)} onChange={() => toggle(session.id)} /> <span>{session.name}</span> <code>{session.username ? `${session.username}@` : ""}{session.hostname}{session.port !== 22 ? `:${session.port}` : ""}</code></label></li>)}</ul>
       <footer className="import-dialog-footer">
         <button type="button" className="outline-button" onClick={onClose}>Cancel</button>
-        <button type="button" className="primary-button" autoFocus disabled={selected.size === 0} onClick={() => onOpen(sessions.filter((session) => selected.has(session.id)).map((session) => session.id))}>Open {selected.size}</button>
+        <button type="button" className="primary-button" data-initial-focus disabled={selected.size === 0} onClick={() => onOpen(sessions.filter((session) => selected.has(session.id)).map((session) => session.id))}>Open {selected.size}</button>
       </footer>
     </section>
-  </div>;
+  </Modal>;
 }
 
 function SessionBatchEditor({ sessions, onClose, onSave }: {
@@ -5011,8 +5012,8 @@ function SessionBatchEditor({ sessions, onClose, onSave }: {
     }
   };
   const close = () => { if (!saving) onClose(); };
-  return <div className="palette-backdrop" role="presentation" onMouseDown={close}>
-    <form className="session-editor session-batch-editor" role="dialog" aria-modal="true" aria-labelledby="session-batch-title" onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") close(); }} onSubmit={(event) => void submit(event)}>
+  return <Modal labelledBy="session-batch-title" onClose={close}>
+    <form className="session-editor session-batch-editor" onSubmit={(event) => void submit(event)}>
       <header className="session-editor-heading">
         <div><h2 id="session-batch-title">Edit saved sessions</h2><p>Choose profiles and apply the same changes to them.</p></div>
         <button type="button" className="icon-button" aria-label="Close bulk editing" onClick={close} disabled={saving}><X size={17} /></button>
@@ -5020,7 +5021,7 @@ function SessionBatchEditor({ sessions, onClose, onSave }: {
       <fieldset disabled={saving}>
         <div className="session-editor-grid">
           <label>Folder filter<select value={folderFilter} onChange={(event) => setFolderFilter(event.target.value)}><option value="">All folders</option>{folders.map(({ path }) => <option value={path} key={path}>{path}</option>)}</select></label>
-          <label>Find sessions<input value={nameFilter} autoFocus onChange={(event) => setNameFilter(event.target.value)} placeholder="Name or host" /></label>
+          <label>Find sessions<input value={nameFilter} data-initial-focus onChange={(event) => setNameFilter(event.target.value)} placeholder="Name or host" /></label>
         </div>
         <div className="import-summary"><span>{selected.size} selected · {sshCount} SSH · {shown.length} shown</span><span>
           <button type="button" className="link-button" disabled={!shown.length} onClick={() => setSelected((current) => new Set([...current, ...shown.map(({ id }) => id)]))}>Select shown</button>
@@ -5044,7 +5045,7 @@ function SessionBatchEditor({ sessions, onClose, onSave }: {
         <div><button type="button" className="outline-button" disabled={saving} onClick={close}>Cancel</button><button type="submit" className="primary-button" disabled={!canSave || saving}>{saving ? "Applying…" : "Apply changes"}</button></div>
       </div>
     </form>
-  </div>;
+  </Modal>;
 }
 
 function SessionRow({ name, detail, type, active, favorite, accent = "default", onSelect, onEdit, onDelete, onToggleFavorite }: SessionListItem & { accent?: SessionAccent; onSelect: () => void; onEdit?: () => void; onDelete?: () => void; onToggleFavorite: () => void }) {
@@ -5182,9 +5183,9 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
 
   const close = async () => {
     if (busy) return;
+    if (dirty && !await confirmAction("Discard unsaved remote changes?")) return;
     setBusy(true);
     try {
-      if (dirty && !await confirmAction("Discard unsaved remote changes?")) return;
       await onClose();
     } catch (closeError) {
       setError(String(closeError));
@@ -5249,7 +5250,7 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
     highlightRef.current.scrollLeft = event.currentTarget.scrollLeft;
   };
 
-  return <div className="palette-backdrop" role="presentation" onMouseDown={close}><section className="remote-editor-modal" role="dialog" aria-modal="true" aria-label={`Edit ${document.path}`} onMouseDown={(event) => event.stopPropagation()}>
+  return <Modal label={`Edit ${document.path}`} onClose={close}><section className="remote-editor-modal">
     <div className="session-editor-heading"><div><span className="eyebrow">REMOTE FILE / {encoding.toUpperCase()}</span><h2>{document.path}</h2><p>Bounded editor buffer · {formatBytes(document.size)} · revision {document.revision.slice(0, 18)}…</p></div><button type="button" className="icon-button" aria-label="Close remote editor" onClick={close} disabled={busy}><X size={17} /></button></div>
     <div className="remote-editor-toolbar"><div className="remote-editor-search"><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Find" aria-label="Find in remote file" /><input value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder="Replace with" aria-label="Replacement text" /><label className="remote-editor-case"><input type="checkbox" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} /> Aa</label><button type="button" className="outline-button" onClick={replaceAll} disabled={!searchQuery || matchCount === 0 || busy}>Replace all</button><span>{searchQuery ? `${matchCount.toLocaleString()} match${matchCount === 1 ? "" : "es"}` : "Search"}</span></div><div className="remote-editor-meta"><label>Save encoding<select value={encoding} onChange={(event) => setEncoding(event.target.value as RemoteTextDocument["encoding"])} aria-label="Remote file save encoding" disabled={busy}><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252</option></select></label><span>{lineCount.toLocaleString()} lines</span><span className={dirty ? "remote-editor-dirty" : ""}>{dirty ? "Unsaved changes" : "No local changes"}</span></div></div>
     {error && <div className="connect-error remote-editor-error" role="alert"><CircleX size={14} /><span>{error.includes("changed since") ? "The remote file changed after it was opened. Reload it before saving to avoid overwriting someone else’s work." : error.includes("target already exists") ? "That remote target already exists. Choose Replace when using Save as if overwriting is intentional." : error}</span></div>}
@@ -5260,7 +5261,7 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
       <textarea className="remote-editor-textarea" value={editorText} onChange={({ currentTarget: { value } }) => setContent((current) => applyRemoteEditorInput(current, value, document.content))} onScroll={syncHighlightScroll} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Remote file contents" disabled={busy} />
     </div>
     <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> Conflict check + recovery copy</span><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Close</button><button type="button" className="outline-button" onClick={() => void reload()} disabled={busy}>Reload from server</button><button type="button" className="outline-button" onClick={() => void saveAs()} disabled={busy}>{busy ? "Working…" : "Save as"}</button><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Saving…" : "Save remote file"}</button></div></div>
-  </section></div>;
+  </section></Modal>;
 }
 
 function TransferManagerView({ transfers, onCancelTransfer, onRetryTransfer }: { transfers: SshTransferEvent[]; onCancelTransfer: (transferId: string) => void; onRetryTransfer: (transfer: SshTransferEvent) => void }) {
@@ -5323,11 +5324,11 @@ function TunnelDialog({ kind, onClose, onStart }: { kind: "local" | "remote" | "
     catch (failure) { setError(String(failure)); }
     finally { setBusy(false); }
   };
-  return <div className="palette-backdrop" role="presentation" onMouseDown={() => { if (!busy) onClose(); }}>
-    <form className="quick-connect" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()} onSubmit={(event) => void submit(event)} onKeyDown={(event) => { if (event.key === "Escape" && !busy) onClose(); }}>
+  return <Modal label={title} onClose={() => { if (!busy) onClose(); }}>
+    <form className="quick-connect" onSubmit={(event) => void submit(event)}>
       <div className="session-editor-heading"><div><span className="eyebrow">SSH / PORT FORWARDING</span><h2>{title}</h2><p>{kind === "remote" ? "Listen on the SSH server and reach a service from this computer." : kind === "dynamic" ? "Create a local SOCKS5 listener through this SSH session." : "Listen on this computer and reach a service from the SSH server."}</p></div><button type="button" className="icon-button" aria-label="Close tunnel dialog" disabled={busy} onClick={onClose}><X size={17} /></button></div>
       <div className="quick-connect-grid">
-        <label>{kind === "remote" ? "Remote" : "Local"} bind host<input autoFocus required value={bindHost} onChange={(event) => setBindHost(event.target.value)} /></label>
+        <label>{kind === "remote" ? "Remote" : "Local"} bind host<input data-initial-focus required value={bindHost} onChange={(event) => setBindHost(event.target.value)} /></label>
         <label>Bind port (0 = automatic)<input required inputMode="numeric" value={bindPort} onChange={(event) => setBindPort(event.target.value)} /></label>
         {kind !== "dynamic" && <><label>{kind === "remote" ? "Local" : "Remote"} target host<input required value={targetHost} onChange={(event) => setTargetHost(event.target.value)} /></label><label>Target port<input required inputMode="numeric" value={targetPort} onChange={(event) => setTargetPort(event.target.value)} /></label></>}
       </div>
@@ -5335,7 +5336,7 @@ function TunnelDialog({ kind, onClose, onStart }: { kind: "local" | "remote" | "
       {error && <p role="alert" className="connection-error">{error}</p>}
       <div className="session-editor-footer"><span>Bound to the selected SSH connection</span><div><button type="button" className="outline-button" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Starting…" : "Start tunnel"}</button></div></div>
     </form>
-  </div>;
+  </Modal>;
 }
 
 function TunnelView({ tunnels, onNewTunnel, onNewDynamicForward, onNewRemoteForward, onCancelTunnel }: { tunnels: SshTunnelEvent[]; onNewTunnel: () => void; onNewDynamicForward: () => void; onNewRemoteForward: () => void; onCancelTunnel: (tunnelId: string) => void }) {
@@ -5527,8 +5528,8 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 function HelpModal({ keyboard, onClose }: { keyboard: AppSettings["keyboard"]; onClose: () => void }) {
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
-    <section className="help-modal" role="dialog" aria-modal="true" aria-label="MobaRust help" onMouseDown={(event) => event.stopPropagation()}>
+  return <Modal label="MobaRust help" onClose={onClose}>
+    <section className="help-modal">
       <div className="session-editor-heading">
         <div><span className="eyebrow">MOBA / HELP</span><h2>Operate safely</h2><p>Shortcuts, protocol boundaries, and the local-only testing posture.</p></div>
         <button type="button" className="icon-button" aria-label="Close help" onClick={onClose}><X size={17} /></button>
@@ -5541,7 +5542,7 @@ function HelpModal({ keyboard, onClose }: { keyboard: AppSettings["keyboard"]; o
       </div>
       <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> No credentials are read by this help screen</span><div><button type="button" className="primary-button" onClick={onClose}>Done</button></div></div>
     </section>
-  </div>;
+  </Modal>;
 }
 
 function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWslTerminal, onQuickConnect, onOpenFiles, onOpenSettings, onOpenCredentials, onOpenSnippets, onOpenMacros, onOpenAudit, onToggleSidebar, onFocusPane, onSaveTerminalOutput }: { keyboard: AppSettings["keyboard"]; onClose: () => void; onNewTerminal: () => void; onNewShell: (shell: LocalShellChoice) => void; onNewWslTerminal: () => void; onQuickConnect: () => void; onOpenFiles: () => void; onOpenSettings: () => void; onOpenCredentials: () => void; onOpenSnippets: () => void; onOpenMacros: () => void; onOpenAudit: () => void; onToggleSidebar: () => void; onFocusPane: () => void; onSaveTerminalOutput: () => void }) {
@@ -5593,7 +5594,7 @@ function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWsl
     }
   };
 
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}><section className="command-palette" role="dialog" aria-modal="true" aria-label="Command palette" onMouseDown={(event) => event.stopPropagation()}><div className="palette-search"><Search size={17} /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={handleKeyDown} placeholder="Search commands" aria-label="Search commands" aria-controls="command-palette-list" aria-activedescendant={commands[activeIndex] ? `command-${activeIndex}` : undefined} /><kbd>ESC</kbd></div><div className="palette-section-label">Actions</div>{commands.length > 0 ? <div id="command-palette-list" role="listbox" aria-label="Available commands">{commands.map((action, index) => { const ActionIcon = action.icon; return <button key={action.label} id={`command-${index}`} type="button" role="option" aria-selected={index === activeIndex} className={`palette-item ${index === activeIndex ? "active" : ""}`} onMouseEnter={() => setActiveIndex(index)} onClick={() => execute(index)}><ActionIcon size={16} /><span>{action.label}</span><kbd>{action.hint}</kbd></button>; })}</div> : <div className="palette-empty">No matching commands</div>}<div className="palette-footer"><span>Navigate <b>↑ ↓</b></span><span>Run <b>↵</b></span><span>Close <b>esc</b></span></div></section></div>;
+  return <Modal label="Command palette" onClose={onClose}><section className="command-palette"><div className="palette-search"><Search size={17} /><input data-initial-focus value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={handleKeyDown} placeholder="Search commands" aria-label="Search commands" aria-controls="command-palette-list" aria-activedescendant={commands[activeIndex] ? `command-${activeIndex}` : undefined} /><kbd>ESC</kbd></div><div className="palette-section-label">Actions</div>{commands.length > 0 ? <div id="command-palette-list" role="listbox" aria-label="Available commands">{commands.map((action, index) => { const ActionIcon = action.icon; return <button key={action.label} id={`command-${index}`} type="button" role="option" aria-selected={index === activeIndex} className={`palette-item ${index === activeIndex ? "active" : ""}`} onMouseEnter={() => setActiveIndex(index)} onClick={() => execute(index)}><ActionIcon size={16} /><span>{action.label}</span><kbd>{action.hint}</kbd></button>; })}</div> : <div className="palette-empty">No matching commands</div>}<div className="palette-footer"><span>Navigate <b>↑ ↓</b></span><span>Run <b>↵</b></span><span>Close <b>esc</b></span></div></section></Modal>;
 }
 
 function WslTerminalDialog({ onClose, onSelect }: { onClose: () => void; onSelect: (distribution: string) => void }) {
@@ -5627,8 +5628,8 @@ function WslTerminalDialog({ onClose, onSelect }: { onClose: () => void; onSelec
     ? "WSL is available only in the Windows desktop build."
     : error;
 
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
-    <section className="quick-connect" role="dialog" aria-modal="true" aria-label="New WSL terminal" onMouseDown={(event) => event.stopPropagation()}>
+  return <Modal label="New WSL terminal" onClose={onClose}>
+    <section className="quick-connect">
       <div className="quick-connect-heading">
         <div>
           <span className="eyebrow">LOCAL / WINDOWS</span>
@@ -5648,7 +5649,7 @@ function WslTerminalDialog({ onClose, onSelect }: { onClose: () => void; onSelec
         <div><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button type="button" className="outline-button" onClick={() => void refresh()} disabled={loading}><RefreshCw className={loading ? "spin" : ""} size={14} /> Refresh</button></div>
       </div>
     </section>
-  </div>;
+  </Modal>;
 }
 
 function CredentialVaultModal({ portableVaultStatus, onClose, onSave, onDelete, onPortableSave, onPortableDelete }: { portableVaultStatus: PortableVaultStatus | null; onClose: () => void; onSave: (credentialId: string, secret: string) => Promise<void>; onDelete: (credentialId: string) => Promise<void>; onPortableSave: (credentialId: string, secret: string) => Promise<void>; onPortableDelete: (credentialId: string) => Promise<void> }) {
@@ -5689,16 +5690,16 @@ function CredentialVaultModal({ portableVaultStatus, onClose, onSave, onDelete, 
     }
   };
 
-  return <div className="palette-backdrop" role="presentation" onMouseDown={close}><form className="credential-modal" role="dialog" aria-modal="true" aria-label="Credential vault" onMouseDown={(event) => event.stopPropagation()} onSubmit={save}>
+  return <Modal label="Credential vault" onClose={close}><form className="credential-modal" onSubmit={save}>
     <div className="session-editor-heading"><div><span className="eyebrow">NATIVE SECURITY</span><h2>Credential vault</h2><p>Save an opaque reference. Stored secrets remain in native storage and are never listed or returned to React.</p></div><button type="button" className="icon-button" aria-label="Close credential vault" onClick={close}><X size={17} /></button></div>
     <div className="credential-modal-body">
-      <label>Credential reference<input required autoFocus value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" autoComplete="off" /><small>Letters, numbers, dots, dashes, and underscores only.</small></label>
+      <label>Credential reference<input required data-initial-focus value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" autoComplete="off" /><small>Letters, numbers, dots, dashes, and underscores only.</small></label>
       <label>Secret<input required type="password" value={secret} onChange={(event) => setSecret(event.target.value)} placeholder="Enter only for this explicit save" autoComplete="new-password" /><small>The field is cleared after the native operation. It is not persisted in app state.</small></label>
       <label>Storage backend<select value={backend} onChange={(event) => setBackend(event.target.value as VaultBackend)}><option value="platform">Platform secure store</option><option value="portable" disabled={!portableReady}>Encrypted portable vault{portableReady ? "" : " (unlock in Settings)"}</option></select></label>
     </div>
     <div className="credential-modal-note"><KeyRound size={14} /><span>{backend === "portable" ? "Encrypted portable storage uses the explicit unlock passphrase and is kept separate from the platform keyring." : "Uses macOS Keychain, Windows Credential Manager, or Linux Secret Service through Rust."} No vault operation runs until you confirm.</span></div>
     <div className="session-editor-footer"><button type="button" className="outline-button danger-button" onClick={() => void remove()} disabled={busy || !credentialId.trim() || (backend === "portable" && !portableReady)}><Trash2 size={14} /> Delete reference</button><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !credentialId.trim() || !secret || (backend === "portable" && !portableReady)}>{busy ? "Saving…" : "Save secret"}</button></div></div>
-  </form></div>;
+  </form></Modal>;
 }
 
 function newSnippetRecord(): SnippetRecord {
@@ -5732,13 +5733,13 @@ function SnippetsModal({ snippets, onClose, onSave, onDelete, onCopy }: { snippe
     setDraft(newSnippetRecord());
   };
 
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}><section className="snippets-modal" role="dialog" aria-modal="true" aria-label="Command snippets" onMouseDown={(event) => event.stopPropagation()}>
+  return <Modal label="Command snippets" onClose={onClose}><section className="snippets-modal">
     <div className="session-editor-heading"><div><span className="eyebrow">COMMAND LIBRARY</span><h2>Snippets</h2><p>Preview, edit, then copy for a deliberate manual paste. Nothing runs automatically.</p></div><button type="button" className="icon-button" aria-label="Close snippets" onClick={onClose}><X size={17} /></button></div>
     <div className="snippet-layout">
       <aside className="snippet-list" aria-label="Saved snippets"><div className="snippet-list-heading"><span>{snippets.length} saved</span><button type="button" className="outline-button" onClick={() => { setSelectedId(null); setDraft(newSnippetRecord()); }}><Plus size={13} /> New</button></div>{snippets.length === 0 ? <p className="snippet-empty">No snippets yet. Start with a safe, reviewable command.</p> : snippets.map((snippet) => <button type="button" key={snippet.id} className={`snippet-list-item ${snippet.id === selectedId ? "selected" : ""}`} onClick={() => setSelectedId(snippet.id)}><strong>{snippet.title || "Untitled snippet"}</strong><small>{snippet.tags.join(" · ") || "No tags"}</small></button>)}</aside>
       <SnippetForm key={active.id} snippet={active} isNew={!selected} onSave={save} onDelete={remove} onCopy={onCopy} />
     </div>
-  </section></div>;
+  </section></Modal>;
 }
 
 function newMacroRecord(): MacroRecord {
@@ -5785,13 +5786,13 @@ function MacrosModal({ initialDraft, macros, terminals, savedSessions, onClose, 
 
   const readyTerminals = terminals.filter((terminal) => terminal.status === "connected" && terminal.remoteProtocol !== "rdp" && terminal.remoteProtocol !== "vnc");
 
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}><section className="macros-modal" role="dialog" aria-modal="true" aria-label="Terminal macros" onMouseDown={(event) => event.stopPropagation()}>
+  return <Modal label="Terminal macros" onClose={onClose}><section className="macros-modal">
     <div className="session-editor-heading"><div><span className="eyebrow">OPERATOR AUTOMATION</span><h2>Macros</h2><p>Run only after review and confirmation. Actions are bounded, visible, and cancellable.</p></div><button type="button" className="icon-button" aria-label="Close macros" onClick={onClose}><X size={17} /></button></div>
     <div className="macro-layout">
       <aside className="macro-list" aria-label="Saved macros"><div className="snippet-list-heading"><span>{macros.length} saved</span><button type="button" className="outline-button" onClick={() => { setSelectedId(null); setDraft(newMacroRecord()); }}><Plus size={13} /> New</button></div>{macros.length === 0 ? <p className="snippet-empty">No macros yet. Save a small, reviewable sequence.</p> : macros.map((record) => <button type="button" key={record.id} className={`snippet-list-item ${record.id === selectedId ? "selected" : ""}`} onClick={() => setSelectedId(record.id)}><strong>{record.title || "Untitled macro"}</strong><small>{record.actions.length} action{record.actions.length === 1 ? "" : "s"} · {record.tags.join(" · ") || "No tags"}</small></button>)}</aside>
       <MacroEditor key={active.id} record={active} isNew={!selected} savedSessions={savedSessions} terminals={terminals} targets={targetIds} readyTerminals={readyTerminals} onTargetsChange={setTargetIds} onSave={save} onDelete={remove} onRun={(record) => void onRun(record, targetIds)} />
     </div>
-  </section></div>;
+  </section></Modal>;
 }
 
 function MacroEditor({ record, isNew, savedSessions, terminals, targets, readyTerminals, onTargetsChange, onSave, onDelete, onRun }: { record: MacroRecord; isNew: boolean; savedSessions: SavedSession[]; terminals: WorkspaceTerminal[]; targets: string[]; readyTerminals: WorkspaceTerminal[]; onTargetsChange: (ids: string[]) => void; onSave: (record: MacroRecord) => Promise<void>; onDelete: () => Promise<void>; onRun: (record: MacroRecord) => void }) {
@@ -5841,11 +5842,11 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
   const ready = new Set(terminals.filter(({ status, remoteProtocol }) => status === "connected" && remoteProtocol !== "rdp" && remoteProtocol !== "vnc").map(({ id }) => id));
   const targetLabels = broadcastTargetLabels(terminals);
   const canEnable = selectedIds.length > 0 && selectedIds.every((id) => ready.has(id));
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
-    <section className="broadcast-modal" role="dialog" aria-modal="true" aria-label="Broadcast input" onMouseDown={(event) => event.stopPropagation()}>
+  return <Modal label="Broadcast input" onClose={onClose}>
+    <section className="broadcast-modal">
       <div className="session-editor-heading">
         <div><h2>Broadcast input</h2><p>Choose the terminals to show together and type into.</p></div>
-        <button type="button" className="icon-button" aria-label="Close broadcast settings" onClick={onClose} autoFocus><X size={17} /></button>
+        <button type="button" className="icon-button" aria-label="Close broadcast settings" onClick={onClose}><X size={17} /></button>
       </div>
       <div className="broadcast-warning"><ShieldAlert size={17} /><div>
         <strong>All selected terminals receive the same input.</strong>
@@ -5866,7 +5867,7 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
         <div><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button type="button" className="primary-button" onClick={onEnable} disabled={!canEnable}><Radio size={14} /> Enable broadcast</button></div>
       </div>
     </section>
-  </div>;
+  </Modal>;
 }
 
 function SnippetForm({ snippet, isNew, onSave, onDelete, onCopy }: { snippet: SnippetRecord; isNew: boolean; onSave: (snippet: SnippetRecord) => Promise<void>; onDelete: () => Promise<void>; onCopy: (command: string) => Promise<void> }) {
@@ -6048,8 +6049,8 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
     : session.auth.kind === "keyboardInteractivePrompt" ? "Ask each SSH challenge" : session.auth.kind === "none" ? "No authentication" : session.auth.kind === "agent" ? "SSH agent" : session.auth.kind === "password" ? "Vault credential reference" : session.auth.kind === "keyboardInteractive" ? "Keyboard-interactive vault response" : "Private key reference";
 
   return (
-    <div className="palette-backdrop" role="presentation" onMouseDown={() => { if (!saving) onClose(); }}>
-      <form className="session-editor" role="dialog" aria-modal="true" aria-label={`Edit ${session.name}`} onMouseDown={(event) => event.stopPropagation()} onSubmit={(event) => void submit(event)}>
+    <Modal label={`Edit ${session.name}`} onClose={() => { if (!saving) onClose(); }}>
+      <form className="session-editor" onSubmit={(event) => void submit(event)}>
         <div className="session-editor-heading">
           <div>
             <span className="eyebrow">SESSION / METADATA</span>
@@ -6072,7 +6073,7 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
         <div className="session-editor-grid">
           <label className="quick-connect-wide">
             Session name
-            <input autoFocus required value={name} onChange={(event) => setName(event.target.value)} />
+            <input data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />
           </label>
           <label>
             Folder
@@ -6214,7 +6215,7 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
           <div><button type="button" className="outline-button" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-button" disabled={saving || copying || !IS_TAURI}><CheckCircle2 size={14} /> {saving ? "Saving…" : "Save changes"}</button></div>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -6267,8 +6268,8 @@ function SettingsModal({ settings, terminalAppearance, error, portableVaultStatu
   };
 
   return (
-    <div className="palette-backdrop" role="presentation" onMouseDown={close}>
-      <form className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
+    <Modal label="Settings" onClose={close}>
+      <form className="settings-modal" onSubmit={submit}>
         <div className="session-editor-heading">
           <div>
             <span className="eyebrow">MOBA / SETTINGS</span>
@@ -6352,7 +6353,7 @@ function SettingsModal({ settings, terminalAppearance, error, portableVaultStatu
           <div><button type="button" className="outline-button" onClick={close}>Cancel</button><button type="submit" className="primary-button"><CheckCircle2 size={14} /> Save settings</button></div>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -6549,15 +6550,8 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
   };
 
   return (
-    <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
-      <form
-        className="quick-connect"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Quick connect"
-        onMouseDown={(event) => event.stopPropagation()}
-        onSubmit={submit}
-      >
+    <Modal label="Quick connect" onClose={onClose}>
+      <form className="quick-connect" onSubmit={submit}>
         <div className="quick-connect-heading">
           <div>
             <span className="eyebrow">NEW REMOTE SESSION</span>
@@ -6582,7 +6576,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
         <div className="quick-connect-uri">
           <label htmlFor="quick-connect-uri-input">SSH shorthand or connection URI <span className="optional">optional</span></label>
           <div className="quick-connect-uri-row">
-            <input id="quick-connect-uri-input" autoFocus autoComplete="off" value={uri}
+            <input id="quick-connect-uri-input" data-initial-focus autoComplete="off" value={uri}
               onChange={(event) => { setUri(event.target.value); setUriError(null); }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) {
@@ -6896,7 +6890,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
           </div>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, FileUp, LoaderCircle, X } from "lucide-react";
+import { Modal } from "./Modal";
 
 type ImportedSession = {
   id: string;
@@ -74,8 +75,8 @@ export function MobaXtermImportDialog({ onClose, onImported }: { onClose: () => 
   const counts = { add: actions.filter((a) => a === "add").length, replace: actions.filter((a) => a === "replace").length, skip: actions.filter((a) => a === "skip").length };
   const duplicates = preview?.candidates.filter((candidate) => candidate.duplicateOf).length ?? 0;
 
-  return <div className="palette-backdrop" role="presentation" onMouseDown={() => { if (!busy) onClose(); }}>
-    <section className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="mobaxterm-import-title" onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape" && !busy) onClose(); }}>
+  return <Modal labelledBy="mobaxterm-import-title" onClose={() => { if (!busy) onClose(); }}>
+    <section className="import-dialog">
       <header className="import-dialog-header">
         <div><h2 id="mobaxterm-import-title">Import MobaXterm sessions</h2><p>Choose a <code>.mxtsessions</code>, <code>.moba</code> or <code>MobaXterm.ini</code> file. Review supported bookmarks and skipped entries before importing. Passwords are never read.</p></div>
         <button type="button" className="icon-button" aria-label="Close import" onClick={onClose} disabled={busy}><X size={16} /></button>
@@ -83,7 +84,7 @@ export function MobaXtermImportDialog({ onClose, onImported }: { onClose: () => 
       <label className="import-file-picker">
         <FileUp size={16} />
         <span>{fileName ?? "Choose file…"}</span>
-        <input type="file" accept=".mxtsessions,.moba,.ini,.txt" autoFocus onChange={(event) => void choose(event.target.files?.[0])} disabled={busy} />
+        <input type="file" accept=".mxtsessions,.moba,.ini,.txt" data-initial-focus onChange={(event) => void choose(event.target.files?.[0])} disabled={busy} />
       </label>
       {busy && <p className="import-status"><LoaderCircle className="spin" size={14} /> Working…</p>}
       {error && <div className="connect-error" role="alert"><span>{error}</span></div>}
@@ -132,5 +133,5 @@ export function MobaXtermImportDialog({ onClose, onImported }: { onClose: () => 
         <button type="button" className="primary-button" onClick={() => void apply()} disabled={busy || !preview || counts.add + counts.replace === 0}>Import {counts.add + counts.replace > 0 ? `${counts.add + counts.replace} session${counts.add + counts.replace === 1 ? "" : "s"}` : ""}</button>
       </footer>
     </section>
-  </div>;
+  </Modal>;
 }
