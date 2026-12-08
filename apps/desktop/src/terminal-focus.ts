@@ -5,7 +5,7 @@ export function focusConnectedTerminal(terminal: { element?: HTMLElement; focus(
     const active = document.activeElement;
     if (!stillSelected() || !host?.isConnected || host.closest('[hidden], [aria-hidden="true"]')) return;
     if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
-    if (active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])') && !host.contains(active)) return;
+    if (active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])') && !active.closest(".xterm")) return;
     terminal.focus();
   });
 }

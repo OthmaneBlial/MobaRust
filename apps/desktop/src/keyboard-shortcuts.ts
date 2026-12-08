@@ -25,3 +25,27 @@ export function formatShortcut(shortcut: string): string {
     return part;
   }).join(" ");
 }
+
+/** Inside a terminal on Windows and Linux, Ctrl+letter belongs to the shell, so
+ * a Ctrl+letter app shortcut answers to Ctrl+Shift+letter there instead. */
+export function matchesTerminalShortcut(event: KeyboardEvent, shortcut: string): boolean {
+  const letter = usesMacShortcuts() ? null : /^(?:Mod|Ctrl)\+([a-z])$/i.exec(shortcut);
+  return matchesShortcut(event, letter ? `Ctrl+Shift+${letter[1]}` : shortcut);
+}
+
+/** Shortcuts that are not configurable: [action, keys]. */
+export function fixedShortcuts(): Array<[string, string]> {
+  const mac = usesMacShortcuts();
+  return [
+    ["Go to tab 1–9", mac ? "⌃ 1–9" : "Alt 1–9"],
+    ["Move tab left / right", `${formatShortcut("Ctrl+Shift+PageUp")} / ${formatShortcut("PageDown")}`],
+    ["Rename tab", formatShortcut("Mod+Shift+R")],
+    ["Reopen closed tab", formatShortcut("Mod+Shift+T")],
+    ["Move between panes", `${formatShortcut(mac ? "Mod+Alt" : "Alt")} Arrow`],
+    ["Resize pane", `${formatShortcut(mac ? "Mod+Ctrl" : "Alt+Shift")} Arrow`],
+    ["Swap with next pane", formatShortcut("Mod+Shift+X")],
+    ["Broadcast input", formatShortcut("Mod+Shift+D")],
+    ["Focus mode", formatShortcut("Mod+Shift+Enter")],
+    ...(mac ? [] : [["Copy / paste in terminal", "Ctrl Shift C / Ctrl Shift V"] as [string, string]]),
+  ];
+}

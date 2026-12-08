@@ -6,12 +6,12 @@ const frames = [];
 globalThis.window = { requestAnimationFrame: callback => frames.push(callback) };
 let modal = null;
 let editable = false;
-let ownInput = false;
+let inTerminal = false;
 let hidden = false;
 let selected = true;
 let focused = 0;
-const host = { isConnected: true, closest: () => hidden, contains: () => ownInput };
-globalThis.document = { querySelector: () => modal, activeElement: { matches: () => editable } };
+const host = { isConnected: true, closest: () => hidden };
+globalThis.document = { querySelector: () => modal, activeElement: { matches: () => editable, closest: () => inTerminal } };
 const terminal = { element: host, focus: () => focused++ };
 const attempt = () => focusConnectedTerminal(terminal, () => selected);
 attempt();
@@ -31,7 +31,7 @@ for (const blocked of ["modal", "editable", "hidden", "removed", "selection chan
   modal = null; editable = false; hidden = false; host.isConnected = true; selected = true;
 }
 editable = true;
-ownInput = true;
+inTerminal = true;
 attempt();
 frames.shift()();
 assert.equal(focused, 2, "an already focused terminal input may stay focused");

@@ -23,6 +23,29 @@ credential vault.
 | Open macros | `Mod+Shift+M` |
 | Disable broadcast | `Escape` |
 
+These work everywhere, including at a terminal prompt, and are fixed:
+
+| Action | macOS | Windows and Linux |
+| --- | --- | --- |
+| Go to tab 1–9 | `Ctrl+1`–`9` | `Alt+1`–`9` |
+| Move tab left / right | `Ctrl+Shift+PageUp` / `PageDown` | same |
+| Rename tab | `Cmd+Shift+R` | `Ctrl+Shift+R` |
+| Reopen closed tab | `Cmd+Shift+T` | `Ctrl+Shift+T` |
+| Move between panes | `Cmd+Option+Arrow` | `Alt+Arrow` |
+| Resize pane | `Cmd+Ctrl+Arrow` | `Alt+Shift+Arrow` |
+| Swap with next pane | `Cmd+Shift+X` | `Ctrl+Shift+X` |
+| Broadcast input | `Cmd+Shift+D` | `Ctrl+Shift+D` |
+| Focus mode | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
+| Copy / paste in a terminal | `Cmd+C` / `Cmd+V` | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
+
+On Windows and Linux, plain `Ctrl+letter` keys typed at a prompt belong to the
+shell. Add Shift there to reach the app shortcut: `Ctrl+Shift+N` opens a
+terminal, `Ctrl+Shift+W` closes it, `Ctrl+Shift+K` opens Quick Connect and
+`Ctrl+Shift+F` searches.
+
+In the broadcast dialog, the arrow keys move, Space chooses a terminal and
+Enter starts. The pane keys apply only while the view is split.
+
 In **Quick Connect**, type `user@host:port` and press Enter to fill in the
 SSH connection. Check the target and authentication, then press Enter again or
 choose **Connect SSH**. Use brackets around an IPv6 address.

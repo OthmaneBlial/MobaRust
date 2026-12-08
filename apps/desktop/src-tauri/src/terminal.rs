@@ -210,10 +210,22 @@ impl TerminalManager {
                 environment,
                 startup_command,
             } => {
+                let explicit = !matches!(shell, LocalShell::Default);
                 let shell = shell_command(shell)?;
                 let mut command = portable_pty::CommandBuilder::new(&shell);
+                // Otherwise $SHELL still names the login shell in a chosen one.
+                if explicit
+                    && !cfg!(target_os = "windows")
+                    && let Some(path) =
+                        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                            .map(|folder| folder.join(&shell))
+                            .find(|path| path.is_file())
+                {
+                    command.env("SHELL", path);
+                }
+                // Without a directory, portable-pty starts in the home folder.
                 if let Some(cwd) = cwd {
-                    command.cwd(cwd);
+                    command.cwd(expand_home(&cwd));
                 }
                 for (name, value) in environment {
                     command.env(name, value);
@@ -494,6 +506,27 @@ fn cleanup_session(session: &TerminalSession) -> Result<(), TerminalError> {
     cleanup_child(child.as_mut())
 }
 
+fn expand_home(path: &str) -> std::path::PathBuf {
+    match path.trim().strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            let home = std::env::home_dir().unwrap_or_default();
+            home.join(rest.trim_start_matches(['/', '\\']))
+        }
+        _ => path.into(),
+    }
+}
+
+/// True once the shell process itself is gone, even if something keeps the PTY
+/// open: a background job it left behind, or ConPTY, which never reports EOF.
+fn shell_exited(manager: &TerminalManager, terminal_id: &str) -> bool {
+    manager.session(terminal_id).is_ok_and(|session| {
+        session
+            .child
+            .lock()
+            .is_ok_and(|mut child| matches!(child.try_wait(), Ok(Some(_))))
+    })
+}
+
 fn cleanup_child(child: &mut dyn portable_pty::Child) -> Result<(), TerminalError> {
     if child.try_wait().map_err(TerminalError::Io)?.is_some() {
         return Ok(());
@@ -645,6 +678,8 @@ fn stream_output<R: Read + Send + 'static>(
 
     let mut batcher = OutputBatcher::new(OUTPUT_BATCH_BYTES);
     let mut decoder = Utf8OutputDecoder::default();
+    let mut last_exit_check = std::time::Instant::now();
+    let mut exit_seen = false;
     loop {
         match receiver.recv_timeout(Duration::from_millis(8)) {
             Ok(bytes) => {
@@ -655,6 +690,16 @@ fn stream_output<R: Read + Send + 'static>(
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if let Some(chunk) = batcher.flush() {
                     emit_chunk(&app, &terminal_id, &mut decoder, chunk.bytes);
+                }
+                if last_exit_check.elapsed() >= Duration::from_millis(250) {
+                    // Two quiet checks in a row: the last output has been read.
+                    if shell_exited(&manager, &terminal_id) {
+                        if exit_seen {
+                            break;
+                        }
+                        exit_seen = true;
+                    }
+                    last_exit_check = std::time::Instant::now();
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -745,6 +790,15 @@ mod tests {
     // Let the selected shell print readiness, then use a plain reader for the PTY exchange.
     const UNIX_PTY_ROUND_TRIP: &str = "printf 'MOBARUST_PTY_OK\\n'; \
         exec /bin/sh -c 'read line; printf \"INPUT:%s\\n\" \"$line\"; read done'";
+
+    #[test]
+    fn tilde_means_the_home_folder() {
+        let home = std::env::home_dir().expect("home");
+        assert_eq!(expand_home("~"), home);
+        assert_eq!(expand_home("~/src"), home.join("src"));
+        assert_eq!(expand_home("/srv/~x"), std::path::PathBuf::from("/srv/~x"));
+        assert_eq!(expand_home("~other"), std::path::PathBuf::from("~other"));
+    }
 
     #[test]
     fn poisoned_session_map_does_not_panic_terminal_lookup() {

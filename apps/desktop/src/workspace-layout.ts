@@ -19,6 +19,27 @@ export function writeUiPref(key: string, value: string): void {
   }
 }
 
+function startupApprovals(): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(readUiPref("startupApprovals") ?? "{}");
+    return value && typeof value === "object" ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/** True only for the exact command the user approved on this device, so an
+ * import or edit that changes it is asked about again. */
+export function startupPreapproved(sessionId: string | undefined, command: string | null | undefined): boolean {
+  const trimmed = command?.trim();
+  return Boolean(sessionId && trimmed && startupApprovals()[sessionId] === trimmed);
+}
+
+export function preapproveStartup(sessionId: string, command: string | null | undefined): void {
+  // JSON leaves out an undefined entry, which forgets the approval.
+  writeUiPref("startupApprovals", JSON.stringify({ ...startupApprovals(), [sessionId]: command?.trim() || undefined }));
+}
+
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
 export function clampSidebarWidth(width: number): number {

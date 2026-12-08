@@ -6,6 +6,10 @@
 
 - **Use the keys you already have.** Sign in with RSA keys, cloud `.pem` files and PuTTY `.ppk` files, as well as Ed25519 and ECDSA.
 - **No more pasting fingerprints.** A new server shows its fingerprint and asks once. A folder asks once for all its new servers. MobaRust still refuses to connect if a known key changes.
+- **Work without the mouse.** Split, resize, swap and move between panes, jump to a tab, rename it or start a broadcast, all from the prompt. On Linux and Windows, add Shift to app shortcuts inside a terminal (`Ctrl+Shift+N`), so Ctrl keys stay with your shell. [All shortcuts](https://github.com/OthmaneBlial/MobaRust/blob/main/docs/keyboard-shortcuts.md)
+- **Terminals behave as you expect.** `exit` or Ctrl+D closes the tab, you can close the last one, opening or clicking a terminal puts you at its prompt, and nothing in the app can reload it and lose your shells.
+- **Find a session in the command palette.** Type its name and press Enter.
+- **Trusted startup commands.** Let a saved session run its startup command without asking.
 - **Files next to the terminal.** Browse remote files beside the shell. Double-click one to edit it and save it back, or keep a local copy if the connection drops.
 - **See where a broadcast goes.** Selected terminals appear in a grid, each clearly marked. Escape stops it.
 - **Import more from MobaXterm.** Telnet, serial, RDP and VNC bookmarks now come along too. RDP and VNC are still experimental.
@@ -13,7 +17,7 @@
 - **Make the terminal yours.** Choose fonts and colors, turn on right-click paste, and save output to a file.
 - **Open another shell** on a connection you already have.
 
-Dozens of fixes cover saving sessions, reconnecting, file transfers, keyboard focus and quitting with unsaved edits.
+Dozens of fixes cover messages that moved the tabs, saving sessions, reconnecting, file transfers, keyboard focus and quitting with unsaved edits.
 
 ## Downloads
 
