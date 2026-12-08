@@ -1322,7 +1322,16 @@ fn session_catalog_revision(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-fn lock_session_catalog(path: &Path) -> Result<fs::File, StoreError> {
+struct SessionCatalogLock(fs::File);
+
+impl Drop for SessionCatalogLock {
+    fn drop(&mut self) {
+        // A forked shell can hold a copy of this descriptor until it execs.
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock_session_catalog(path: &Path) -> Result<SessionCatalogLock, StoreError> {
     let write_error = |source| StoreError::Write {
         path: path.to_owned(),
         source,
@@ -1353,7 +1362,7 @@ fn lock_session_catalog(path: &Path) -> Result<fs::File, StoreError> {
         fs::TryLockError::WouldBlock => StoreError::SessionCatalogBusy,
         fs::TryLockError::Error(source) => write_error(source),
     })?;
-    Ok(file)
+    Ok(SessionCatalogLock(file))
 }
 
 fn read_session_catalog_if_present(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
@@ -2329,6 +2338,23 @@ mod tests {
 
         store.save(profile.clone()).unwrap();
         assert_eq!(SessionStore::open(&path).unwrap().list(), &[profile]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn catalog_lock_releases_while_a_shared_descriptor_is_open() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join(".sessions.json.lock");
+        let lock = lock_session_catalog(&path).unwrap();
+        let inherited = lock.0.try_clone().unwrap();
+        assert!(matches!(
+            lock_session_catalog(&path),
+            Err(StoreError::SessionCatalogBusy)
+        ));
+
+        drop(lock);
+        assert!(lock_session_catalog(&path).is_ok());
+        drop(inherited);
     }
 
     #[test]

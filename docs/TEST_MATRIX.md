@@ -105,6 +105,12 @@ Two native app processes started local shells while an independent process
 held the catalog lock. The initial file stayed byte-for-byte identical. The
 next launch after releasing the lock saved the default local profile.
 
+A desktop stress repeat found a catalog busy error after a completed
+write. Keeping a duplicate of the lock descriptor open reproduced the
+failure on macOS. The store now unlocks explicitly when the transaction
+ends. The regression verifies that a competing writer remains blocked
+during the transaction and can take the lock before the duplicate closes.
+
 Separate profile editor evidence for H: the old save path overwrote a newer
 host key and last-used timestamp and restored a profile after deletion. The
 store regression checked that saving with a newer last-used timestamp retains

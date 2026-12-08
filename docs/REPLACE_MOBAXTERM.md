@@ -65,6 +65,7 @@
 - In the same package, two native terminal panes each returned their own xterm cursor reports over SSH. Nine replies reached the control shell while the other fixture shell sent 200,000 lines.
 - The native package at `b370636` kept ten sessions open through two hours of generated output and 20 minutes idle. It recorded ten successful connections in total and released the fixture processes.
 - The strict OpenSSH timeouts recurred when macOS suppressed the original native app. The SSH session now holds a macOS activity that allows system idle sleep. The native regression verified the activity through overlapping sessions and its release after the last shell exited.
+- The session store explicitly unlocks at the end of a write. A duplicated descriptor reproduced a false busy response after the old guard closed. The regression still checks that a second writer is refused while the transaction is active.
 
 ## Blocked
 
