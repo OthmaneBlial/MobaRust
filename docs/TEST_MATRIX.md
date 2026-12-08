@@ -139,6 +139,13 @@ broadcast input remains open.
 An xterm unit test distinguishes user input from emulator data. Broadcast
 input and macro recording use that signal.
 
+Chromium with a test backend also checked the broadcast grid with two and ten
+terminals in both themes at 1100×680 and 1440×900. Typed input went to the two
+selected terminal IDs, and Escape returned to the original 55% split and
+restored the SFTP dock. Existing xterm elements stayed mounted. A selected
+terminal's reported disconnect stopped the broadcast and required a fresh
+selection or reconnection before enabling it again.
+
 The direct desktop fixture mapped RDP username, domain, resolution and color
 depth and a direct VNC endpoint. RDP gateway and restricted credential modes
 and VNC TLS and view-only settings produced skip reasons. Imported profiles

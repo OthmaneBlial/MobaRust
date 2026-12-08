@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Give active broadcast targets their own visible terminal panes. Reuse mounted panes so enabling and stopping keeps the shells and scrollback.
+- Show saved Telnet profiles in the session tree. Chromium reproduced that search counts them but omits their rows. Then check normal Quit with an open remote draft.
 
 ## Queue
 
@@ -42,7 +42,8 @@
 - Terminal split dividers are easier to grab in `efccd8b`. Chromium reproduced a missed drag near the visible line, then resized both orientations by mouse and keyboard.
 - The packaged Mac app authenticated with Ed25519 and ECDSA keys from PuTTYgen 0.85 in both clear PPK versions in `b370636`. The previous app refused both Ed25519 files. The decoder also verified encrypted v2 and v3 files, and the importer maps available PPK paths.
 - Escape and the stop button cancel pending broadcast input in `dfe12e4`. With a test backend holding two writes, Chromium reproduced stale input after stopping and re-enabling. The fixed UI discarded both stale writes and delivered fresh input to the chosen targets.
-- Terminal protocol replies stay with their own session and out of macro recordings (`fix(terminal): keep protocol replies in their own session`). A test using the pinned xterm verifies the input-origin signal.
+- Terminal protocol replies stay with their own session and out of macro recordings in `a03ea99`. A test using the locked xterm verifies the input-origin signal.
+- Broadcast shows the selected terminals together (`feat(ui): show broadcast targets in a terminal grid`). Chromium checked two and ten panes, explicit recipient labels, Escape, disconnect and restoration of the previous split and Files dock in both themes and viewport sizes.
 
 ## Blocked
 

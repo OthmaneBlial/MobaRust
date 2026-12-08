@@ -34,6 +34,15 @@ export function clampSftpDockWidth(percent: number): number {
     : SFTP_DOCK_DEFAULT;
 }
 
+export function broadcastTargetLabels(tabs: readonly { id: string; label: string }[]): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const { label } of tabs) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return new Map(tabs.map(({ id, label }, index) => [
+    id,
+    counts.get(label) === 1 ? label : `${label} · tab ${index + 1}`,
+  ]));
+}
+
 export const MAX_CLOSED_TABS = 10;
 export function pushClosed<T>(stack: T[], item: T): T[] {
   return [...stack, item].slice(-MAX_CLOSED_TABS);

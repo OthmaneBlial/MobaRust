@@ -19,7 +19,7 @@ here). Tabby notes (Tabby 1.0.238, from its public docs) are in
 | Telnet / RDP / VNC bookmarks | Skipped with a warning | Map once field layouts are verified | P2 | — |
 | SFTP side browser | Docked beside the active SSH terminal | Uses the same SSH connection. Resizable, remembers its width and visibility, and accepts file and folder drops | P1 | Native OpenSSH directory listing and Chromium layout and drop routing checks. Finder drag remains open |
 | SSH tunnels | Local/remote/dynamic with manager | Keep; UI polish | P1 | Existing sshd tests |
-| Multi-exec | Broadcast input to chosen tabs | Keep | P1 | Existing |
+| Multi-exec | Show explicitly selected terminals in a grid, broadcast input and stop with Escape | Keep | P1 | Browser and input-queue checks; native interaction pending |
 | Macros / snippets | Present | Keep | P2 | Existing |
 | Open selected sessions | Done (browser preview) | Group picker: tick sessions, open N, 4 at a time | P1 | — |
 | Workspace restore | Done (browser preview) | Opt-in from the tab menu; stores only saved-session ids and plain local shells | P2 | — |

@@ -39,7 +39,7 @@ import { remoteChildPath, remoteParentPath } from "./remote-path";
 import { quoteRemotePromptPath } from "./remote-prompt";
 import { dropHitsPanel, normalizeDroppedUploadPaths } from "./transfer-input";
 import desktopPackage from "../package.json";
-import { clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN } from "./workspace-layout";
+import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN } from "./workspace-layout";
 import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
 import {
   preserveRemoteDesktopError,
@@ -1417,6 +1417,8 @@ function RemoteDesktopViewport({ workspaceId, instanceKey, request, onStatusChan
 function TerminalLayoutView({
   node,
   terminals,
+  broadcastTargets,
+  configuringBroadcast,
   renderPane,
   onFocus,
   onStartResize,
@@ -1425,12 +1427,15 @@ function TerminalLayoutView({
 }: {
   node: TerminalLayoutNode;
   terminals: WorkspaceTerminal[];
+  broadcastTargets: readonly string[] | null;
+  configuringBroadcast: boolean;
   renderPane: (terminal: WorkspaceTerminal) => ReactNode;
   onFocus: (terminalId: string) => void;
   onStartResize: (event: ReactMouseEvent<HTMLDivElement>, path: SplitPath, direction: Exclude<SplitDirection, "none">) => void;
   onAdjustResize: (event: ReactKeyboardEvent<HTMLDivElement>, path: SplitPath, direction: Exclude<SplitDirection, "none">) => void;
   onResetResize: (path: SplitPath) => void;
 }) {
+  const targetLabels = broadcastTargets ? broadcastTargetLabels(terminals) : null;
   const paneBounds = new Map<string, { left: number; top: number; width: number; height: number }>();
   const collectBounds = (current: TerminalLayoutNode, left: number, top: number, width: number, height: number) => {
     if (current.kind === "pane") {
@@ -1447,7 +1452,7 @@ function TerminalLayoutView({
       collectBounds(current.second, left, top + firstHeight, width, height - firstHeight);
     }
   };
-  collectBounds(node, 0, 0, 100, 100);
+  if (!broadcastTargets) collectBounds(node, 0, 0, 100, 100);
 
   const renderGuides = (current: TerminalLayoutNode, path: SplitPath): ReactNode => {
     if (current.kind === "pane") return <div key={`slot-${current.terminalId}`} />;
@@ -1474,18 +1479,26 @@ function TerminalLayoutView({
     </div>;
   };
 
-  return <div className="terminal-layout-root">
+  return <div className={`terminal-layout-root${broadcastTargets ? " broadcast-grid" : ""}`} inert={configuringBroadcast} aria-label={broadcastTargets ? "Broadcast terminals" : undefined} role={broadcastTargets ? "group" : undefined}>
     {terminals.map((terminal) => {
       const bounds = paneBounds.get(terminal.id);
+      const receiving = broadcastTargets?.includes(terminal.id);
+      const visible = Boolean(bounds || receiving);
       const style = bounds ? {
         left: `${bounds.left}%`,
         top: `${bounds.top}%`,
         width: `${bounds.width}%`,
         height: `${bounds.height}%`,
       } : undefined;
-      return <div key={`pane-${terminal.id}`} className={`terminal-pane terminal-layout-pane ${bounds ? "active" : "terminal-pane-hidden"}`} style={style} aria-hidden={!bounds} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)}>{renderPane(terminal)}</div>;
+      return <div key={`pane-${terminal.id}`} className={`terminal-pane terminal-layout-pane ${visible ? "active" : "terminal-pane-hidden"}${receiving ? " broadcast-pane" : ""}`} style={style} aria-hidden={!visible} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)}>
+        {renderPane(terminal)}
+        {receiving && <div className="broadcast-pane-heading">
+          <div className="broadcast-pane-identity"><strong title={targetLabels?.get(terminal.id)}>{targetLabels?.get(terminal.id)}</strong><span title={terminal.remoteHost ?? "Local shell"}>{terminal.remoteHost ?? "Local shell"}</span></div>
+          <span className="broadcast-pane-receiving"><Radio size={13} aria-hidden="true" /> Receives input</span>
+        </div>}
+      </div>;
     })}
-    {node.kind === "split" && <div className="terminal-layout-guides">{renderGuides(node, [])}</div>}
+    {!broadcastTargets && node.kind === "split" && <div className="terminal-layout-guides">{renderGuides(node, [])}</div>}
   </div>;
 }
 
@@ -1513,6 +1526,8 @@ function App() {
   const [activeBroadcastTargets, setActiveBroadcastTargets] = useState<readonly string[] | null>(null);
   const broadcastEnabled = activeBroadcastTargets !== null;
   const [broadcastTargetIds, setBroadcastTargetIds] = useState<string[]>([]);
+  const [broadcastFocusId, setBroadcastFocusId] = useState("");
+  const broadcastButtonRef = useRef<HTMLButtonElement>(null);
   const [macroRun, setMacroRun] = useState<{ title: string; step: number; total: number; targets: string[] } | null>(null);
   const [macroRecording, setMacroRecording] = useState<MacroRecordingState | null>(null);
   const [recordedMacroDraft, setRecordedMacroDraft] = useState<MacroRecord | null>(null);
@@ -1643,6 +1658,28 @@ function App() {
     setActiveBroadcastTargets(snapshot);
   }, []);
 
+  const stopBroadcast = useCallback((notice = "Broadcast stopped. Queued broadcast input was cancelled.") => {
+    if (!broadcastTargetsRef.current) return;
+    setBroadcast(null);
+    setSessionNotice(notice);
+  }, [setBroadcast]);
+
+  const showTerminalTab = useCallback((id: string) => {
+    if (broadcastTargetsRef.current?.includes(id)) {
+      setBroadcastFocusId(id);
+    } else {
+      stopBroadcast();
+      setActiveTerminalId(id);
+      setTerminalLayout({ kind: "pane", terminalId: id });
+    }
+    setActiveView("terminal");
+  }, [stopBroadcast]);
+
+  const closeBroadcastSettings = useCallback(() => {
+    setBroadcastOpen(false);
+    broadcastButtonRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     const mediaQuery = window.matchMedia("(max-width: 720px)");
     const syncSidebarToViewport = () => setSidebarOpen(!mediaQuery.matches);
@@ -1678,7 +1715,8 @@ function App() {
     };
   }, []);
 
-  const activeTerminal = terminalTabs.find((terminal) => terminal.id === activeTerminalId) ?? terminalTabs[0];
+  const focusedTerminalId = activeBroadcastTargets ? broadcastFocusId : activeTerminalId;
+  const activeTerminal = terminalTabs.find((terminal) => terminal.id === focusedTerminalId) ?? terminalTabs[0];
   const selectedTerminalId = activeTerminal?.id ?? "";
   selectedTerminalIdRef.current = selectedTerminalId;
   const remoteSessionId = activeTerminal?.remoteSessionId ?? null;
@@ -1687,7 +1725,7 @@ function App() {
   const remoteHost = activeTerminal?.remoteHost ?? null;
   const terminalStatus = activeTerminal?.status ?? "closed";
   const hasSshSession = remoteProtocol === "ssh" && !!remoteSessionId;
-  const sftpDockVisible = hasSshSession && sftpDockOpen && activeView === "terminal" && !focusMode;
+  const sftpDockVisible = hasSshSession && sftpDockOpen && activeView === "terminal" && !focusMode && !broadcastEnabled;
   const remoteFilesVisible = sftpDockVisible || (hasSshSession && activeView === "files");
 
   const toggleSftpDock = () => {
@@ -1716,12 +1754,10 @@ function App() {
       savedId,
     });
     setTerminalTabs((current) => [...current, terminal]);
-    setActiveTerminalId(terminal.id);
-    setTerminalLayout({ kind: "pane", terminalId: terminal.id });
     setConnectionError(null);
     setSessionNotice(null);
-    setActiveView("terminal");
-  }, []);
+    showTerminalTab(terminal.id);
+  }, [showTerminalTab]);
 
   const startExplicitShell = useCallback((shell: LocalShellChoice) => {
     const isWindowsShell = shell === "powershell" || shell === "cmd";
@@ -1812,6 +1848,9 @@ function App() {
     const protocol = auditProtocol(terminal?.remoteProtocol);
     const previous = terminalAuditStateRef.current.get(workspaceId);
     terminalAuditStateRef.current.set(workspaceId, status);
+    if (status !== "connected" && broadcastTargetsRef.current?.includes(workspaceId)) {
+      stopBroadcast(`Broadcast stopped because “${terminal?.label ?? "a target"}” lost its connection. Select ready terminals to start again.`);
+    }
     // SSH reconnects can keep the same native ID. Invalidate old approvals.
     if (previous !== status) terminalGenerationsRef.current.set(workspaceId, (terminalGenerationsRef.current.get(workspaceId) ?? 0) + 1);
     if (!protocol || previous === status) return;
@@ -1819,7 +1858,7 @@ function App() {
     if (status === "connected") recordAudit("connectionSucceeded", protocol);
     if (status === "error") recordAudit("connectionFailed", protocol);
     if (status === "closed") recordAudit("disconnected", protocol);
-  }, [recordAudit, requestTerminalFocus]);
+  }, [recordAudit, requestTerminalFocus, stopBroadcast]);
 
   const handleTerminalTitle = useCallback((workspaceId: string, title: string) => {
     const safeTitle = sanitizeTerminalTitle(title);
@@ -1946,6 +1985,7 @@ function App() {
       return;
     }
     const broadcast = fromUser ? broadcastTargetsRef.current : null;
+    if (broadcast && !broadcast.includes(workspaceId)) return;
     const selectedTargets = broadcast ?? [workspaceId];
     const targetIds = [...new Set(selectedTargets)];
     if (targetIds.length === 0) {
@@ -1972,6 +2012,7 @@ function App() {
       : Promise.resolve(true);
     if (!IS_TAURI) return !await approve();
     const broadcast = broadcastTargetsRef.current;
+    if (broadcast && !broadcast.includes(workspaceId)) return true;
     const targetIds = [...new Set(broadcast ?? [workspaceId])];
     const source = terminalInstancesRef.current.get(workspaceId)?.terminal;
     const terminals = new Map(targetIds.map((id) => [id, terminalInstancesRef.current.get(id)?.terminal]));
@@ -2097,12 +2138,11 @@ function App() {
       terminalGenerationsRef.current.delete(terminal.id);
     }
     setBroadcastTargetIds((current) => current.filter((id) => id === keepId));
-    const broadcasting = broadcastTargetsRef.current;
-    if (broadcasting?.some((id) => id !== keepId)) setBroadcast(broadcasting.filter((id) => id === keepId));
+    if (broadcastTargetsRef.current?.some((id) => id !== keepId)) stopBroadcast();
     setTerminalTabs([kept]);
     setActiveTerminalId(keepId);
     setTerminalLayout({ kind: "pane", terminalId: keepId });
-  }, [rememberClosed, setBroadcast, terminalTabs]);
+  }, [rememberClosed, stopBroadcast, terminalTabs]);
 
   const closeTerminal = useCallback((workspaceId: string) => {
     rememberClosed(terminalTabs.find((terminal) => terminal.id === workspaceId));
@@ -2110,8 +2150,7 @@ function App() {
     terminalAuditStateRef.current.delete(workspaceId);
     terminalGenerationsRef.current.delete(workspaceId);
     setBroadcastTargetIds((current) => current.filter((id) => id !== workspaceId));
-    const broadcasting = broadcastTargetsRef.current;
-    if (broadcasting?.includes(workspaceId)) setBroadcast(broadcasting.filter((id) => id !== workspaceId));
+    if (broadcastTargetsRef.current?.includes(workspaceId)) stopBroadcast();
     if (terminalTabs.length === 1) {
       const replacement = createWorkspaceTerminal();
       setTerminalTabs([replacement]);
@@ -2127,16 +2166,14 @@ function App() {
     if (activeTerminalId === workspaceId) {
       setActiveTerminalId(remaining[Math.min(closingIndex, remaining.length - 1)].id);
     }
-  }, [activeTerminalId, rememberClosed, setBroadcast, terminalTabs]);
+  }, [activeTerminalId, rememberClosed, stopBroadcast, terminalTabs]);
 
   const cycleTerminal = useCallback((direction: 1 | -1) => {
     if (terminalTabs.length < 2) return;
     const index = Math.max(0, terminalTabs.findIndex((terminal) => terminal.id === selectedTerminalId));
     const nextIndex = (index + direction + terminalTabs.length) % terminalTabs.length;
-    setActiveTerminalId(terminalTabs[nextIndex].id);
-    setTerminalLayout({ kind: "pane", terminalId: terminalTabs[nextIndex].id });
-    setActiveView("terminal");
-  }, [selectedTerminalId, terminalTabs]);
+    showTerminalTab(terminalTabs[nextIndex].id);
+  }, [selectedTerminalId, showTerminalTab, terminalTabs]);
 
   const handleWorkspaceTabKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
     const tabs = Array.from(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
@@ -2172,6 +2209,10 @@ function App() {
   const openSplit = useCallback((direction: Exclude<SplitDirection, "none">) => {
     const firstId = selectedTerminalId;
     if (!firstId) return;
+    if (broadcastTargetsRef.current) {
+      stopBroadcast();
+      setActiveTerminalId(firstId);
+    }
     const visibleIds = new Set(layoutTerminalIds(terminalLayout));
     let second = terminalTabs.find((terminal) => terminal.id !== firstId && !visibleIds.has(terminal.id));
     if (!second) {
@@ -2184,7 +2225,7 @@ function App() {
       return path ? replaceLayoutNode(current, path, newSplit) : newSplit;
     });
     setActiveView("terminal");
-  }, [selectedTerminalId, terminalLayout, terminalTabs]);
+  }, [selectedTerminalId, stopBroadcast, terminalLayout, terminalTabs]);
 
   const beginSplitResize = useCallback((event: ReactMouseEvent<HTMLDivElement>, path: SplitPath, direction: Exclude<SplitDirection, "none">) => {
     const frame = event.currentTarget.parentElement;
@@ -2599,9 +2640,7 @@ function App() {
         savedId: origin?.savedId,
       });
       setTerminalTabs((current) => [...current, terminal]);
-      setActiveTerminalId(terminal.id);
-      setTerminalLayout({ kind: "pane", terminalId: terminal.id });
-      setActiveView("terminal");
+      showTerminalTab(terminal.id);
       setQuickConnectOpen(false);
       if (offerSave) {
         const suggestedName = `${request.username}@${response.host}`;
@@ -2625,7 +2664,7 @@ function App() {
       setConnectionError(failure.message);
       return failure;
     }
-  }, [recordAudit, refreshSavedSessions, requestTerminalFocus]);
+  }, [recordAudit, refreshSavedSessions, requestTerminalFocus, showTerminalTab]);
 
   const connectTelnet = useCallback(async (request: TelnetConnectRequest, offerSave = true) => {
     setConnectionError(null);
@@ -2644,9 +2683,7 @@ function App() {
         remoteHost: response.host,
       });
       setTerminalTabs((current) => [...current, terminal]);
-      setActiveTerminalId(terminal.id);
-      setTerminalLayout({ kind: "pane", terminalId: terminal.id });
-      setActiveView("terminal");
+      showTerminalTab(terminal.id);
       setQuickConnectOpen(false);
       setSessionNotice("Connected over Telnet. This connection is unencrypted.");
       if (offerSave) {
@@ -2665,7 +2702,7 @@ function App() {
       recordAudit("connectionFailed", "TELNET");
       setConnectionError(String(error));
     }
-  }, [recordAudit, refreshSavedSessions]);
+  }, [recordAudit, refreshSavedSessions, showTerminalTab]);
 
   const connectSerial = useCallback(async (request: SerialConnectRequest, offerSave = true) => {
     setConnectionError(null);
@@ -2684,9 +2721,7 @@ function App() {
         remoteHost: response.device,
       });
       setTerminalTabs((current) => [...current, terminal]);
-      setActiveTerminalId(terminal.id);
-      setTerminalLayout({ kind: "pane", terminalId: terminal.id });
-      setActiveView("terminal");
+      showTerminalTab(terminal.id);
       setQuickConnectOpen(false);
       setSessionNotice(`Connected to ${response.device}. Serial traffic is not encrypted by MobaRust.`);
       if (offerSave) {
@@ -2705,7 +2740,7 @@ function App() {
       recordAudit("connectionFailed", "SERIAL");
       setConnectionError(String(error));
     }
-  }, [recordAudit, refreshSavedSessions]);
+  }, [recordAudit, refreshSavedSessions, showTerminalTab]);
 
   const connectRemoteDesktop = useCallback(async (request: RemoteDesktopConnectRequest, offerSave = true) => {
     if (request.protocol === "vnc" && request.allowInsecureVnc && !await confirmAction("VNC over TCP is unencrypted. Continue only if this target is trusted or protected by an external tunnel?")) {
@@ -2721,9 +2756,7 @@ function App() {
       remoteDesktopRequest: request,
     });
     setTerminalTabs((current) => [...current, terminal]);
-    setActiveTerminalId(terminal.id);
-    setTerminalLayout({ kind: "pane", terminalId: terminal.id });
-    setActiveView("terminal");
+    showTerminalTab(terminal.id);
     setQuickConnectOpen(false);
     setSessionNotice(`${request.protocol.toUpperCase()} session queued. The native helper will report its actual connection state.`);
     if (offerSave && IS_TAURI) {
@@ -2738,7 +2771,7 @@ function App() {
           .catch((error) => setConnectionError(`Queued, but the session could not be saved: ${String(error)}`));
       }
     }
-  }, [recordAudit, refreshSavedSessions]);
+  }, [recordAudit, refreshSavedSessions, showTerminalTab]);
 
   const importOpenSshConfig = useCallback(async () => {
     if (!IS_TAURI) return;
@@ -3198,8 +3231,7 @@ function App() {
         if (action.kind === "wait") await wait(action.milliseconds);
         if (action.kind === "switchWorkspace") {
           if (!terminalTabsRef.current.some((terminal) => terminal.id === action.workspaceId)) throw new Error("workspace target no longer exists");
-          setActiveTerminalId(action.workspaceId);
-          setActiveView("terminal");
+          showTerminalTab(action.workspaceId);
         }
         if (action.kind === "openSession") {
           const session = savedSessions.find((item) => item.id === action.sessionId);
@@ -3225,7 +3257,7 @@ function App() {
         setConnectionError(`Macro “${record.title}” stopped: ${String(error)}. Earlier actions or other targets may have received input; check before retrying.`);
       }
     }
-  }, [connectSavedSession, savedSessions, writeToExplicitTargets]);
+  }, [connectSavedSession, savedSessions, showTerminalTab, writeToExplicitTargets]);
 
   const cancelMacro = useCallback(() => {
     if (!macroRun) return;
@@ -4170,7 +4202,8 @@ function App() {
         return;
       }
       if (!isEmergency(event)) return;
-      const activeExecution = broadcastTargetsRef.current || macroRunRef.current || macroRecordingRef.current;
+      const activeExecution = broadcastTargetsRef.current || macroRunRef.current || macroRecordingRef.current || broadcastOpen;
+      if (broadcastOpen) closeBroadcastSettings();
       if (terminalSearchOpen) closeTerminalSearch();
       setPaletteOpen(false);
       if (macroRunRef.current) {
@@ -4179,9 +4212,8 @@ function App() {
       }
       if (macroRecordingRef.current) stopMacroRecording();
       if (broadcastTargetsRef.current) {
-        setBroadcast(null);
-        setBroadcastOpen(false);
-        setSessionNotice("Broadcast mode disabled. Queued broadcast input was cancelled.");
+        stopBroadcast();
+        requestTerminalFocus(activeTerminalId);
       }
       if (activeExecution) {
         // Escape must retain the browser's default modal cancellation. With no
@@ -4191,7 +4223,7 @@ function App() {
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEmergency(event)) return;
+      if (isEmergency(event) || broadcastOpen) return;
       if (editingRemoteFile) {
         if (matchesShortcut(event, settings.keyboard.closeTab)) event.preventDefault();
         return;
@@ -4280,7 +4312,7 @@ function App() {
       window.removeEventListener("keydown", onEmergencyKeyDown, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [adjustTerminalFontSize, broadcastEnabled, cancelMacro, closing, closeTerminal, closeTerminalSearch, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, reopenClosedTerminal, selectedTerminalId, setBroadcast, settings.keyboard, startNewTerminal, stopMacroRecording, terminalSearchOpen]);
+  }, [activeTerminalId, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closing, closeTerminal, closeTerminalSearch, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, reopenClosedTerminal, requestTerminalFocus, selectedTerminalId, settings.keyboard, startNewTerminal, stopBroadcast, stopMacroRecording, terminalSearchOpen]);
 
   // Typing stays instant: the list catches up with the deferred query.
   const deferredSearch = useDeferredValue(search);
@@ -4538,7 +4570,7 @@ function App() {
                         <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""}`} style={terminal.hue ? { "--tab-hue": terminal.hue } as CSSProperties : undefined} title={terminal.remoteHost ? `${terminal.label} · ${terminal.remoteHost}` : terminal.label}
                           onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTerminal(terminal.id); } }}
                           onContextMenu={(event) => { event.preventDefault(); setTabMenu({ id: terminal.id, x: event.clientX, y: event.clientY }); }}>
-                          <button type="button" className="terminal-tab-select" aria-pressed={selected} onClick={() => { setActiveTerminalId(terminal.id); setTerminalLayout({ kind: "pane", terminalId: terminal.id }); setActiveView("terminal"); }}>
+                          <button type="button" className="terminal-tab-select" aria-pressed={selected} onClick={() => showTerminalTab(terminal.id)}>
                             <span className={`terminal-tab-dot terminal-tab-dot-${terminal.status}`} />
                             <span>{terminal.label}</span>
                             <span className="terminal-tab-meta">{terminal.status === "connected" ? (terminal.remoteHost ? terminal.remoteProtocol : "zsh") : terminal.status}</span>
@@ -4547,11 +4579,11 @@ function App() {
                         </div>
                       );
                     })}</div>
-                  <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /></button>}<button type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Configure broadcast input" title="Configure broadcast input" onClick={() => setBroadcastOpen(true)}><Radio size={14} /> {broadcastEnabled ? `${broadcastTargetIds.length} targets` : "Broadcast"}</button><button type="button" className="terminal-new-tab" aria-label="New terminal tab" title="New terminal tab" onClick={() => startNewTerminal()}><Plus size={14} /></button><button type="button" aria-label="Reopen closed tab" title={`Reopen closed tab (${formatShortcut("Mod+Shift+T")})`} onClick={reopenClosedTerminal} disabled={closedTabs.length === 0}><RotateCcw size={14} /></button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" className={macroRecording ? "terminal-record-button active" : ""} aria-label={macroRecording ? "Stop macro recording" : "Record macro from terminal input"} title={macroRecording ? "Stop macro recording" : "Record macro from terminal input"} onClick={macroRecording ? stopMacroRecording : startMacroRecording} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Radio size={14} /></button><button type="button" aria-label="Search terminal" title="Search terminal" onClick={() => setTerminalSearchOpen(true)} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Search size={14} /></button><button type="button" aria-label="Copy terminal selection" title="Copy selected terminal text" onClick={() => void copyTerminalSelection()} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Copy size={14} /></button><button type="button" aria-label="Clear terminal scrollback" title="Clear terminal scrollback" onClick={clearTerminalScrollback} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Trash2 size={14} /></button><button type="button" aria-label={railOpen ? "Hide session details" : "Show session details"} aria-pressed={railOpen} title="Session details" onClick={() => setRailOpen((current) => { writeUiPref("railOpen", current ? "0" : "1"); return !current; })}><Info size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><button type="button" aria-label="Terminal options" title="Open terminal settings" onClick={openSettings}><MoreHorizontal size={16} /></button></div>
+                  <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /></button>}<button ref={broadcastButtonRef} type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Configure broadcast input" title="Configure broadcast input" onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? `${activeBroadcastTargets.length} targets` : "Broadcast"}</button><button type="button" className="terminal-new-tab" aria-label="New terminal tab" title="New terminal tab" onClick={() => startNewTerminal()}><Plus size={14} /></button><button type="button" aria-label="Reopen closed tab" title={`Reopen closed tab (${formatShortcut("Mod+Shift+T")})`} onClick={reopenClosedTerminal} disabled={closedTabs.length === 0}><RotateCcw size={14} /></button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" className={macroRecording ? "terminal-record-button active" : ""} aria-label={macroRecording ? "Stop macro recording" : "Record macro from terminal input"} title={macroRecording ? "Stop macro recording" : "Record macro from terminal input"} onClick={macroRecording ? stopMacroRecording : startMacroRecording} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Radio size={14} /></button><button type="button" aria-label="Search terminal" title="Search terminal" onClick={() => setTerminalSearchOpen(true)} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Search size={14} /></button><button type="button" aria-label="Copy terminal selection" title="Copy selected terminal text" onClick={() => void copyTerminalSelection()} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Copy size={14} /></button><button type="button" aria-label="Clear terminal scrollback" title="Clear terminal scrollback" onClick={clearTerminalScrollback} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Trash2 size={14} /></button><button type="button" aria-label={railOpen ? "Hide session details" : "Show session details"} aria-pressed={railOpen} title="Session details" onClick={() => setRailOpen((current) => { writeUiPref("railOpen", current ? "0" : "1"); return !current; })}><Info size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><button type="button" aria-label="Terminal options" title="Open terminal settings" onClick={openSettings}><MoreHorizontal size={16} /></button></div>
                   </div>
                   {terminalSearchOpen && <div className="terminal-search-bar" role="search"><Search size={14} /><input autoFocus value={terminalSearchQuery} onChange={(event) => updateTerminalSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeTerminalSearch(); } if (event.key === "Enter") { event.preventDefault(); findTerminalMatch(event.shiftKey ? "previous" : "next"); } }} placeholder="Find in terminal" aria-label="Find in terminal" /><span>{terminalSearchResult.resultCount > 0 ? `${terminalSearchResult.resultIndex + 1}/${terminalSearchResult.resultCount}` : terminalSearchQuery ? "No match" : "Search"}</span><label><input type="checkbox" checked={terminalSearchCaseSensitive} onChange={(event) => setTerminalSearchCaseSensitive(event.target.checked)} /> Aa</label><button type="button" aria-label="Previous terminal match" title="Previous match" onClick={() => findTerminalMatch("previous")} disabled={!terminalSearchQuery}><ArrowUpFromLine size={13} /></button><button type="button" aria-label="Next terminal match" title="Next match" onClick={() => findTerminalMatch("next")} disabled={!terminalSearchQuery}><ArrowDownToLine size={13} /></button><button type="button" aria-label="Close terminal search" title="Close search" onClick={closeTerminalSearch}><X size={14} /></button></div>}
                   {macroRecording && <div className="macro-recording-banner" role="alert"><Radio size={15} /><div><strong>RECORDING INPUT · {macroRecording.terminalLabel}</strong><span>Only terminal input is captured locally. Do not type passwords, tokens, or private keys.</span></div><button type="button" className="danger-button" onClick={stopMacroRecording}><Square size={13} /> Stop recording</button></div>}
-                  {broadcastEnabled && <div className="broadcast-banner" role="alert"><ShieldAlert size={15} /><div><strong>BROADCAST INPUT ACTIVE</strong><span>{broadcastTargetIds.length} explicitly selected terminal{broadcastTargetIds.length === 1 ? "" : "s"} · every keystroke is fanned out</span></div><button type="button" className="danger-button" onClick={() => { setBroadcast(null); setBroadcastOpen(false); setSessionNotice("Broadcast mode disabled. Queued broadcast input was cancelled."); }}><Square size={13} /> Emergency disable <kbd>Esc</kbd></button></div>}
+                  {activeBroadcastTargets && <div className="broadcast-banner" role="alert"><ShieldAlert size={15} /><div><strong>BROADCAST INPUT ACTIVE</strong><span>Typing in a marked pane sends to all {activeBroadcastTargets.length} selected</span></div><button type="button" className="danger-button" onClick={() => { stopBroadcast(); requestTerminalFocus(activeTerminalId); }}><Square size={13} /> Stop broadcast <kbd>Esc</kbd></button></div>}
                   {macroRun && <div className="macro-run-banner" role="status"><LoaderCircle className="spin" size={15} /><div><strong>MACRO RUNNING · {macroRun.title}</strong><span>Step {macroRun.step}/{macroRun.total} · {macroRun.targets.join(", ")}</span></div><button type="button" className="danger-button" onClick={cancelMacro}><Square size={13} /> Cancel macro <kbd>Esc</kbd></button></div>}
                   {groupRun && <div className="group-run-panel" role="status" aria-live="polite">
                     <div className="group-run-heading">
@@ -4568,7 +4600,7 @@ function App() {
                     <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}<small>{item.status}</small></li>)}</ul>
                   </div>}
                   <div className="terminal-workspace-content">
-                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} renderPane={renderTerminalPane} onFocus={setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
+                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} broadcastTargets={activeBroadcastTargets} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <div className="terminal-statusbar"><span><span className="status-square" /> {terminalStatus === "connected" ? "connected" : terminalStatus}</span><span>{remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>scrollback {settings.terminal.scrollbackLines.toLocaleString()}</span><span>{settings.appearance.fontSize}px · Mod +/- zoom</span><span className="terminal-status-spacer" />{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>
@@ -4632,26 +4664,20 @@ function App() {
       {groupPickScope && <GroupPicker path={groupPickScope.path} sessions={savedSessions.filter((session) => groupPickScope.ids.includes(session.id))} onClose={() => setGroupPickScope(null)} onOpen={(ids) => { setGroupPickScope(null); void openSessionGroup(groupPickScope.path, ids); }} />}
       {mobaXtermImportOpen && <MobaXtermImportDialog onClose={() => setMobaXtermImportOpen(false)} onImported={(message) => { refreshSavedSessions(); setSessionNotice(message); setConnectionError(null); }} />}
       {broadcastOpen && <BroadcastModal terminals={terminalTabs} selectedIds={broadcastTargetIds}
-        enabled={broadcastEnabled} onClose={() => setBroadcastOpen(false)}
-        onToggle={(id) => {
-          const targets = broadcastTargetIds.includes(id) ? broadcastTargetIds.filter((item) => item !== id) : [...broadcastTargetIds, id];
-          setBroadcastTargetIds(targets);
-          if (broadcastTargetsRef.current) setBroadcast(targets);
-        }}
+        onClose={closeBroadcastSettings}
+        onToggle={(id) => setBroadcastTargetIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
         onEnable={() => {
           if (broadcastTargetIds.length === 0 || broadcastTargetIds.some((id) => terminalAuditStateRef.current.get(id) !== "connected")) {
             setConnectionError("Select only ready terminals before enabling broadcast.");
             return;
           }
+          const firstTarget = broadcastTargetIds.includes(selectedTerminalId) ? selectedTerminalId : broadcastTargetIds[0];
+          setBroadcastFocusId(firstTarget);
           setBroadcast(broadcastTargetIds);
           setBroadcastOpen(false);
           setConnectionError(null);
-          setSessionNotice("Broadcast mode enabled. Review the red banner before typing.");
-        }}
-        onDisable={() => {
-          setBroadcast(null);
-          setBroadcastOpen(false);
-          setSessionNotice("Broadcast mode disabled. Queued broadcast input was cancelled.");
+          setSessionNotice(null);
+          requestTerminalFocus(firstTarget);
         }}
       />}
     </main>
@@ -5595,9 +5621,42 @@ function MacroActionRow({ index, action, savedSessions, terminals, onChange, onR
   return <div className="macro-action-row"><div className="macro-action-row-heading"><span>{String(index + 1).padStart(2, "0")} · {macroActionSummary(action)}</span><button type="button" className="session-action danger" onClick={() => onRemove(index)} aria-label={`Remove action ${index + 1}`} title="Remove action"><Trash2 size={13} /></button></div><label>Type<select value={action.kind} onChange={(event) => onChange(index, newMacroAction(event.target.value as MacroAction["kind"]))}><option value="sendText">Send text</option><option value="executeCommand">Execute command</option><option value="sendKey">Send key</option><option value="wait">Wait</option><option value="openSession">Open saved session</option><option value="switchWorkspace">Switch workspace</option></select></label>{action.kind === "sendText" && <label>Text<textarea value={action.text} onChange={(event) => onChange(index, { kind: "sendText", text: event.target.value })} rows={2} placeholder="Text sent exactly as entered" /></label>}{action.kind === "executeCommand" && <label>Command<textarea value={action.command} onChange={(event) => onChange(index, { kind: "executeCommand", command: event.target.value })} rows={2} placeholder="systemctl status app" /></label>}{action.kind === "sendKey" && <label>Key<select value={action.key} onChange={(event) => onChange(index, { kind: "sendKey", key: event.target.value as MacroKey })}><option value="enter">Enter</option><option value="escape">Escape</option><option value="tab">Tab</option><option value="backspace">Backspace</option><option value="ctrlC">Ctrl+C</option><option value="ctrlD">Ctrl+D</option><option value="arrowUp">Arrow up</option><option value="arrowDown">Arrow down</option><option value="arrowLeft">Arrow left</option><option value="arrowRight">Arrow right</option></select></label>}{action.kind === "wait" && <label>Milliseconds<input type="number" min="1" max="300000" value={action.milliseconds} onChange={(event) => onChange(index, { kind: "wait", milliseconds: Number(event.target.value) })} /></label>}{action.kind === "openSession" && <label>Saved session<select value={action.sessionId} onChange={(event) => onChange(index, { kind: "openSession", sessionId: event.target.value })}><option value="">Select a saved session</option>{savedSessions.map((session) => <option key={session.id} value={session.id}>{session.name} · {session.protocol}</option>)}</select></label>}{action.kind === "switchWorkspace" && <label>Workspace<select value={action.workspaceId} onChange={(event) => onChange(index, { kind: "switchWorkspace", workspaceId: event.target.value })}><option value="">Select a workspace</option>{terminals.map((terminal) => <option key={terminal.id} value={terminal.id}>{terminal.label}</option>)}</select></label>}</div>;
 }
 
-function BroadcastModal({ terminals, selectedIds, enabled, onClose, onToggle, onEnable, onDisable }: { terminals: WorkspaceTerminal[]; selectedIds: string[]; enabled: boolean; onClose: () => void; onToggle: (id: string) => void; onEnable: () => void; onDisable: () => void }) {
-  const ready = terminals.filter((terminal) => terminal.status === "connected" && terminal.remoteProtocol !== "rdp" && terminal.remoteProtocol !== "vnc");
-  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}><section className="broadcast-modal" role="dialog" aria-modal="true" aria-label="Broadcast input" onMouseDown={(event) => event.stopPropagation()}><div className="session-editor-heading"><div><span className="eyebrow">TERMINAL / BROADCAST</span><h2>Broadcast input</h2><p>Select exact targets before enabling. Every keystroke is sent to all selected terminals.</p></div><button type="button" className="icon-button" aria-label="Close broadcast settings" onClick={onClose}><X size={17} /></button></div><div className="broadcast-warning"><ShieldAlert size={17} /><div><strong>{enabled ? "Broadcast is active" : "Broadcast is off"}</strong><span>Use <kbd>Esc</kbd> at any time to disable it. Pasted multiline input still requires confirmation.</span></div></div><div className="broadcast-target-list"><div className="macro-targets-heading"><span>Target terminals</span><small>{selectedIds.length} selected · {ready.length} ready</small></div>{terminals.map((terminal) => { const isReady = terminal.status === "connected" && terminal.remoteProtocol !== "rdp" && terminal.remoteProtocol !== "vnc"; return <label className={`macro-target ${!isReady ? "disabled" : ""}`} key={terminal.id}><input type="checkbox" disabled={!isReady && !selectedIds.includes(terminal.id)} checked={selectedIds.includes(terminal.id)} onChange={() => onToggle(terminal.id)} /><span>{terminal.label}</span><small>{isReady ? (terminal.remoteHost ?? "local") : terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc" ? "remote desktop · text broadcast disabled" : terminal.status}</small></label>; })}</div><div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> No input is sent while configuring</span><div><button type="button" className="outline-button" onClick={enabled ? onDisable : onClose}>{enabled ? "Disable" : "Cancel"}</button>{!enabled && <button type="button" className="primary-button" onClick={onEnable} disabled={selectedIds.length === 0}><Radio size={14} /> Enable broadcast</button>}</div></div></section></div>;
+function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }: {
+  terminals: WorkspaceTerminal[];
+  selectedIds: string[];
+  onClose: () => void;
+  onToggle: (id: string) => void;
+  onEnable: () => void;
+}) {
+  const ready = new Set(terminals.filter(({ status, remoteProtocol }) => status === "connected" && remoteProtocol !== "rdp" && remoteProtocol !== "vnc").map(({ id }) => id));
+  const targetLabels = broadcastTargetLabels(terminals);
+  const canEnable = selectedIds.length > 0 && selectedIds.every((id) => ready.has(id));
+  return <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
+    <section className="broadcast-modal" role="dialog" aria-modal="true" aria-label="Broadcast input" onMouseDown={(event) => event.stopPropagation()}>
+      <div className="session-editor-heading">
+        <div><h2>Broadcast input</h2><p>Choose the terminals to show together and type into.</p></div>
+        <button type="button" className="icon-button" aria-label="Close broadcast settings" onClick={onClose} autoFocus><X size={17} /></button>
+      </div>
+      <div className="broadcast-warning"><ShieldAlert size={17} /><div>
+        <strong>All selected terminals receive the same input.</strong>
+        <span>Press <kbd>Esc</kbd> at any time to stop broadcast.</span>
+      </div></div>
+      <div className="macro-targets-heading"><span>Target terminals</span><small>{selectedIds.length} selected · {ready.size} ready</small></div>
+      <div className="broadcast-target-list">{terminals.map((terminal) => {
+        const isReady = ready.has(terminal.id);
+        const checked = selectedIds.includes(terminal.id);
+        return <label className={`macro-target ${isReady ? "" : "disabled"}`} key={terminal.id}>
+          <input type="checkbox" disabled={!isReady && !checked} checked={checked} onChange={() => onToggle(terminal.id)} />
+          <span title={targetLabels.get(terminal.id)}>{targetLabels.get(terminal.id)}</span>
+          <small>{isReady ? (terminal.remoteHost ?? "Local shell") : terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc" ? "Remote desktop" : terminal.status}</small>
+        </label>;
+      })}</div>
+      <div className="session-editor-footer">
+        <span className="remote-editor-safety"><ShieldCheck size={13} /> {selectedIds.some((id) => !ready.has(id)) ? "Remove disconnected targets to begin." : "Input starts when you enable broadcast."}</span>
+        <div><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button type="button" className="primary-button" onClick={onEnable} disabled={!canEnable}><Radio size={14} /> Enable broadcast</button></div>
+      </div>
+    </section>
+  </div>;
 }
 
 function SnippetForm({ snippet, isNew, onSave, onDelete, onCopy }: { snippet: SnippetRecord; isNew: boolean; onSave: (snippet: SnippetRecord) => Promise<void>; onDelete: () => Promise<void>; onCopy: (command: string) => Promise<void> }) {
