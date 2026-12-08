@@ -2923,7 +2923,7 @@ function App() {
       const protocol = session.protocol.toLowerCase() as DesktopProtocol;
       const credentialId = session.auth.kind === "password" ? session.auth.credentialRef : undefined;
       if (protocol === "rdp" && (!session.username?.trim() || !credentialId?.trim())) {
-        setConnectionError("This RDP profile has no complete username or credential reference.");
+        setConnectionError("Edit this RDP profile to set its username and select a vault credential, then reconnect.");
         return;
       }
       return connectRemoteDesktop({

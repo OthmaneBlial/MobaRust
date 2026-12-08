@@ -12,7 +12,7 @@ here). Tabby notes (Tabby 1.0.238, from its public docs) are in
 | Split terminals | Right/down splits with draggable dividers | Keep | P1 | Existing |
 | Session tree with nested folders | Flat folder labels | Nested collapsible tree from `A/B` paths | P0 | Browser preview |
 | Open a whole folder of sessions | Missing | "Open all" (4 concurrent), progress, cancel, retry, `--open-group` | P0 | Unit + real local sshd (14 sessions) |
-| Import MobaXterm sessions | SSH, SFTP, direct Telnet and basic serial | `.mxtsessions`, `.moba` or `MobaXterm.ini` with a preview and merge choices. Windows-1252, UTF-8 and UTF-16 | P0 | Fixture import and saved-catalog checks, plus a local OpenSSH connection through an imported gateway. Import with a file written by MobaXterm remains open |
+| Import MobaXterm sessions | SSH, SFTP, direct Telnet, basic serial and direct RDP/VNC | `.mxtsessions`, `.moba` or `MobaXterm.ini` with a preview and merge choices. Windows-1252, UTF-8 and UTF-16 | P0 | Fixture import and saved-catalog checks, plus a local OpenSSH connection through an imported gateway. Import with a file written by MobaXterm remains open |
 | Import passwords from MobaXterm | Not supported | Deliberately not imported (encrypted, not portable) | — | By design |
 | Private-key path, gateway, X11 from MobaXterm bookmarks | Key and gateway done; X11/proxy not imported | Key paths map to `~/.ssh/<file name>` (agent kept when that file is missing; `.ppk` gets a puttygen hint); SSH gateways become jump hosts | P2 | Field layout from the community format study (MobaXterm 26.3); end-to-end test with local sshd |
 | Telnet / RDP / VNC bookmarks | Skipped with a warning | Map once field layouts are verified | P2 | — |

@@ -74,7 +74,7 @@ matrix below to check which preview installers are available.
 | SFTP/SCP transfers, remote text editing | Working against local OpenSSH. Connecting by SSH opens a resizable SFTP panel beside the terminal. The panel remembers its width and visibility |
 | Local, remote and SOCKS5 tunnels | Working; traffic tested through real OpenSSH |
 | One-click groups (open all, open selected, `--open-group`) | Working; 14 concurrent sessions tested on loopback |
-| MobaXterm import | SSH, SFTP, direct Telnet and basic serial bookmarks. Folders and supported settings are preserved. The preview explains skipped bookmarks. Synthetic SSH exports were tested with local OpenSSH |
+| MobaXterm import | SSH, SFTP, direct Telnet, basic serial, and direct RDP and VNC bookmarks. Folders and supported settings are preserved. The preview explains skipped bookmarks. Synthetic SSH exports were tested with local OpenSSH |
 | Telnet, serial | Working; unencrypted transports are labelled |
 | VNC, RDP | **Experimental**; RDP is not in normal installers |
 

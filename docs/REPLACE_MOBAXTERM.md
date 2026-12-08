@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Verify direct VNC and RDP bookmark layouts. Keep route and authentication requirements visible in the import preview.
+- Correct the PuTTY Ed25519 decoder using the actual PuTTYgen output. Follow the published library's boundaries for encrypted-file resources.
 
 ## Queue
 
@@ -37,7 +37,8 @@
 - Recorded ten live SSH sessions in `998ba35`. The app at `d09dbb4` sustained 62 minutes of generated output and 20 minutes of idle, then stopped with its children and the lab. [Recorded measurements](TEST_MATRIX.md).
 - The import preview now skips malformed SSH gateway chains and SSH or SFTP proxies it cannot use in `69a996b`. The isolated parser reproduction previously returned direct profiles for all three cases.
 - Quick Connect accepts `user@host:port` and bracketed IPv6 addresses in `d350152`. Chromium checked the keyboard flow and the target sent to the test backend. Malformed input and inline passwords did not send a connection request.
-- Direct Telnet and basic serial bookmarks now import with their folders (`feat(store): import Telnet and serial bookmarks`). A fixture exercised preview, save, reopen, duplicate identification and skip reasons. Chromium checked the protocol labels and import decisions with a test backend.
+- Direct Telnet and basic serial bookmarks now import with their folders in `636a212`. A fixture exercised preview, save, reopen, duplicate identification and skip reasons. Chromium checked the protocol labels and import decisions with a test backend.
+- The importer previews direct RDP and VNC endpoints (`feat(store): import direct RDP and VNC bookmarks`). Fixtures checked RDP domain, resolution and depth, the skip reasons for incompatible gateway and security options, and that VNC requires the existing plaintext opt-in outside loopback.
 
 ## Blocked
 

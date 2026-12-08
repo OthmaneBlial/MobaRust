@@ -4,9 +4,12 @@
 
 use std::collections::BTreeSet;
 
+use mobarust_core::session::{
+    DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED,
+};
 use mobarust_core::{
-    AuthMethod, JumpHostRecord, MAX_SSH_JUMP_HOSTS, Protocol, SerialProfile, SessionId,
-    SessionRecord, TelnetProfile,
+    AuthMethod, JumpHostRecord, MAX_SSH_JUMP_HOSTS, Protocol, RemoteDesktopProfile, SerialProfile,
+    SessionId, SessionRecord, TelnetProfile,
 };
 use serde::{Deserialize, Serialize};
 
@@ -152,6 +155,8 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
         let protocol = match kind {
             MOBAXTERM_SSH_TYPE | MOBAXTERM_SFTP_TYPE => Protocol::Ssh,
             "1" => Protocol::Telnet,
+            "4" => Protocol::Rdp,
+            "5" => Protocol::Vnc,
             "8" => Protocol::Serial,
             _ => {
                 let label = session_type_label(kind);
@@ -194,15 +199,28 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
         let port = match protocol {
             Protocol::Serial => Some(0),
             Protocol::Telnet => parse_port(field(2), 23),
+            Protocol::Vnc => parse_port(field(2), 5900),
+            Protocol::Rdp => parse_port(field(2), 3389),
             _ => parse_port(field(2), 22),
         };
         let Some(port) = port else {
             preview.skipped.push(format!("{key}: invalid port"));
             continue;
         };
-        let username = (protocol == Protocol::Ssh)
+        let mut username = matches!(protocol, Protocol::Ssh | Protocol::Rdp)
             .then(|| clean_user(field(3)))
             .flatten();
+        let remote_desktop_profile = if matches!(protocol, Protocol::Rdp | Protocol::Vnc) {
+            match import_remote_desktop_profile(protocol, field, &mut username) {
+                Ok(profile) => Some(profile),
+                Err(reason) => {
+                    preview.skipped.push(format!("{key}: {reason}"));
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         if !seen.insert((folder.clone(), key.to_owned())) {
             preview
                 .skipped
@@ -210,7 +228,7 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
             continue;
         }
         let mut notes = vec!["Imported from MobaXterm.".to_owned()];
-        if protocol == Protocol::Ssh && username.is_none() {
+        if matches!(protocol, Protocol::Ssh | Protocol::Rdp) && username.is_none() {
             notes.push(
                 "No username was saved (MobaXterm default login); set one before connecting."
                     .into(),
@@ -287,6 +305,11 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
         if serial_profile.is_some() {
             notes.push("Serial defaults to 8N1 with no flow control. Check the device path and line settings before connecting.".into());
         }
+        if protocol == Protocol::Rdp {
+            notes.push("RDP is experimental. Select a vault credential before connecting.".into());
+        } else if protocol == Protocol::Vnc {
+            notes.push("VNC is experimental. Plaintext access outside loopback requires an explicit opt-in.".into());
+        }
         notes.extend(
             segments
                 .get(5)
@@ -321,7 +344,7 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
             notes: Some(notes.join(" ")),
             serial_profile,
             telnet_profile,
-            remote_desktop_profile: None,
+            remote_desktop_profile,
         };
         if let Err(error) = session.validate() {
             preview.skipped.push(format!("{key}: {error}"));
@@ -407,6 +430,115 @@ fn is_direct_telnet_bookmark(fields: &[&str]) -> bool {
         .skip(3)
         .enumerate()
         .all(|(index, value)| value.is_empty() || Some(value) == DEFAULTS.get(index))
+}
+
+fn import_remote_desktop_profile<'a>(
+    protocol: Protocol,
+    field: impl Fn(usize) -> &'a str,
+    username: &mut Option<String>,
+) -> Result<RemoteDesktopProfile, &'static str> {
+    let (width, height, color_depth, domain) = if protocol == Protocol::Vnc {
+        if !field(5).is_empty() || !matches!(field(11), "" | "0") || !matches!(field(13), "" | "0")
+        {
+            return Err("VNC bookmark needs a gateway, proxy or TLS mode MobaRust cannot import");
+        }
+        if !matches!(field(4), "" | "0") || !matches!(field(12), "" | "0") {
+            return Err("VNC view-only or Unix login settings are unsupported");
+        }
+        (1280, 720, 32, None)
+    } else {
+        let mut expert = field(31).split(',');
+        let flags = expert.next().unwrap_or_default().as_bytes();
+        let gateway = expert.next().unwrap_or_default();
+        let gateway_host = expert.next().unwrap_or_default();
+        if !field(13).is_empty()
+            || !field(20).is_empty()
+            || !matches!(gateway, "" | "0")
+            || !gateway_host.is_empty()
+        {
+            return Err("RDP bookmark needs a gateway. Add the route and credentials in MobaRust");
+        }
+        if !flags.is_empty()
+            && (flags.len() != 12
+                || !flags.iter().all(|flag| matches!(*flag, b'0' | b'1'))
+                || flags[0] != b'1'
+                || [1, 2, 5].into_iter().any(|index| flags[index] != b'0'))
+            || [4, 17, 29]
+                .into_iter()
+                .any(|index| !matches!(field(index), "" | "0"))
+            || !matches!(field(24), "" | "-1")
+            || !field(12).is_empty()
+        {
+            return Err("RDP authentication or startup settings are unsupported");
+        }
+        let domain = if let Some((domain, user)) =
+            username.as_deref().and_then(|user| user.split_once('\\'))
+        {
+            let domain = clean_user(domain);
+            *username = clean_user(user);
+            domain
+        } else {
+            None
+        };
+        const RESOLUTIONS: &[(u16, u16)] = &[
+            (1280, 720),
+            (1280, 720),
+            (640, 480),
+            (800, 600),
+            (1024, 768),
+            (1152, 864),
+            (1280, 720),
+            (1280, 968),
+            (1280, 1024),
+            (1400, 1050),
+            (1600, 1200),
+            (1920, 1080),
+            (1276, 936),
+            (1916, 988),
+            (1920, 1200),
+            (1280, 800),
+            (1360, 768),
+            (1366, 768),
+            (1440, 900),
+            (1536, 864),
+            (1600, 900),
+            (1680, 1050),
+            (2048, 1152),
+            (2560, 1080),
+            (2560, 1440),
+            (3440, 1440),
+            (3840, 2160),
+        ];
+        let resolution = field(10);
+        let index = if resolution.is_empty() {
+            Some(0)
+        } else {
+            resolution.parse::<usize>().ok()
+        };
+        let (width, height) = index
+            .and_then(|index| RESOLUTIONS.get(index))
+            .copied()
+            .ok_or("RDP resolution is unrecognized")?;
+        let depth = match field(28) {
+            "" | "0" | "4" => 32,
+            "2" => 16,
+            _ => return Err("RDP color depth is unsupported. Choose 16-bit or 32-bit color"),
+        };
+        (width, height, depth, domain)
+    };
+    Ok(RemoteDesktopProfile {
+        domain,
+        gateway: None,
+        width,
+        height,
+        color_depth,
+        audio_enabled: false,
+        clipboard_enabled: false,
+        vnc_quality: "balanced".into(),
+        allow_insecure_vnc: false,
+        reconnect_enabled: DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED,
+        reconnect_attempts: DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS,
+    })
 }
 
 fn import_serial_profile(fields: &[&str]) -> Option<SerialProfile> {
@@ -533,6 +665,15 @@ fn find_duplicate(existing: &[SessionRecord], session: &SessionRecord) -> Option
         .iter()
         .find(|item| {
             item.protocol == session.protocol
+                && (item.protocol != Protocol::Rdp
+                    || item.remote_desktop_profile.as_ref().is_some_and(|profile| {
+                        profile.gateway.is_none()
+                            && Some(&profile.domain)
+                                == session
+                                    .remote_desktop_profile
+                                    .as_ref()
+                                    .map(|candidate| &candidate.domain)
+                    }))
                 && ((item.hostname.eq_ignore_ascii_case(&session.hostname)
                     && item.port == session.port
                     && item.username == session.username
@@ -571,7 +712,7 @@ mod tests {
             preview
                 .skipped
                 .iter()
-                .any(|s| s.contains("RDP bookmarks are not supported"))
+                .any(|s| s.contains("RDP authentication or startup settings are unsupported"))
         );
         assert!(preview.skipped.iter().any(|s| s.contains("invalid port")));
         assert!(
@@ -684,6 +825,52 @@ Legacy serial=#131#8%-2%100115200%3%0%0%1%2%COM2#monospace";
     }
 
     #[test]
+    fn imports_known_direct_desktop_profiles_and_keeps_security_boundaries() {
+        let mut rdp = [""; 32];
+        rdp[0] = "4";
+        rdp[1] = "127.0.0.1";
+        rdp[3] = r"LAB\operator";
+        rdp[10] = "11";
+        rdp[24] = "-1";
+        rdp[28] = "2";
+        rdp[31] = "100000100000,0,,,0,0";
+        let direct_rdp = rdp.join("%");
+        rdp[31] = "110000100000,0,,,0,0";
+        let restricted = rdp.join("%");
+        rdp[31] = "100000100000,2,rdp-gateway.example,,,0";
+        let gateway = rdp.join("%");
+        let export = format!(
+            "[Bookmarks]\nDesktop=#91#{direct_rdp}\nRestricted=#91#{restricted}\nGateway=#91#{gateway}\nDisplay=#128#5%127.0.0.1\nTLS=#128#5%127.0.0.1%5900%-1%0%%%%%-1%-1%-1\nView only=#128#5%127.0.0.1%5900%-1%-1"
+        );
+        let preview = parse_mobaxterm_sessions(&export, &[]);
+        assert_eq!(preview.candidates.len(), 2);
+        assert_eq!(preview.skipped.len(), 4);
+        assert!(preview.skipped[0].contains("authentication"));
+        assert!(preview.skipped[1].contains("gateway"));
+        assert!(preview.skipped[2].contains("TLS"));
+        assert!(preview.skipped[3].contains("view-only"));
+        let rdp = &preview.candidates[0].session;
+        let profile = rdp.remote_desktop_profile.as_ref().unwrap();
+        assert_eq!((rdp.protocol, rdp.port), (Protocol::Rdp, 3389));
+        assert_eq!(rdp.username.as_deref(), Some("operator"));
+        assert_eq!(profile.domain.as_deref(), Some("LAB"));
+        assert_eq!(
+            (profile.width, profile.height, profile.color_depth),
+            (1920, 1080, 16)
+        );
+        assert_eq!(rdp.auth, AuthMethod::None);
+        assert!(!profile.clipboard_enabled);
+        let vnc = &preview.candidates[1].session;
+        assert_eq!((vnc.protocol, vnc.port), (Protocol::Vnc, 5900));
+        assert!(
+            !vnc.remote_desktop_profile
+                .as_ref()
+                .unwrap()
+                .allow_insecure_vnc
+        );
+    }
+
+    #[test]
     fn handles_garbage_and_latin1_without_panicking() {
         let preview =
             parse_mobaxterm_sessions("\u{0}\n[Bookmarks]\nnoequals\n=#109#0%h%22%u\n", &[]);
@@ -742,6 +929,20 @@ Legacy serial=#131#8%-2%100115200%3%0%0%1%2%COM2#monospace";
                     2022,
                     Some("sftpuser")
                 ),
+                (
+                    "Desk",
+                    Some("Clients/Acme/Prod"),
+                    "desk.example.test",
+                    5900,
+                    None
+                ),
+                (
+                    "Win",
+                    Some("Clients/Acme/Prod"),
+                    "win.example.test",
+                    3389,
+                    Some("admin")
+                ),
             ]
         );
         let cafe = &preview.candidates[0].session;
@@ -776,8 +977,8 @@ Legacy serial=#131#8%-2%100115200%3%0%0%1%2%COM2#monospace";
                 credential_ref: None
             }
         );
-        assert!(preview.skipped.iter().any(|s| s.starts_with("Desk: VNC")));
-        assert!(preview.skipped.iter().any(|s| s.starts_with("Win: RDP")));
+        assert_eq!(preview.candidates[4].session.protocol, Protocol::Vnc);
+        assert_eq!(preview.candidates[5].session.protocol, Protocol::Rdp);
         assert!(!format!("{preview:?}").contains("SECRET-SHOULD-NOT-LEAK"));
     }
 

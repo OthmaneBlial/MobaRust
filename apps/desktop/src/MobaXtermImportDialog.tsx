@@ -101,14 +101,15 @@ export function MobaXtermImportDialog({ onClose, onImported }: { onClose: () => 
             const login = session.username ? `${session.username}@` : "";
             const serial = session.serial_profile;
             const target = serial ? `${serial.device} · ${serial.baud_rate} baud` : `${login}${host}:${session.port}`;
-            const protocol = session.protocol === "TELNET" ? "Telnet · unencrypted" : session.protocol;
+            const protocol = session.protocol === "TELNET" ? "Telnet · unencrypted"
+              : ["RDP", "VNC"].includes(session.protocol) ? `${session.protocol} · experimental` : session.protocol;
             return <tr key={session.id}>
               <td>{session.folder}</td>
               <td>{session.name}{duplicateOf && <small className="import-duplicate">duplicate</small>}</td>
               <td>
                 <code>{target}</code>
                 <small className="import-duplicate">{protocol}</small>
-                {session.protocol === "SSH" && !session.username && <small className="import-duplicate">no user</small>}
+                {["SSH", "RDP"].includes(session.protocol) && !session.username && <small className="import-duplicate">no user</small>}
                 {!!session.jump_host_profiles?.length && <small className="import-duplicate">via {session.jump_host_profiles.map((jump) => jump.host).join(" → ")}</small>}
                 {session.auth?.kind === "privateKey" && <small className="import-duplicate">key {session.auth.keyRef}</small>}
               </td>

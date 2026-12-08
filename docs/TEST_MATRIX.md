@@ -125,6 +125,12 @@ serial profile. Its unknown Telnet options and coded serial layout produced
 skip reasons. Chromium verified the mixed preview and its saved decisions with
 a test backend. The serial import has no physical-device evidence.
 
+The direct desktop fixture mapped RDP username, domain, resolution and color
+depth and a direct VNC endpoint. RDP gateway and restricted credential modes
+and VNC TLS and view-only settings produced skip reasons. Imported profiles
+carried no credentials. Clipboard sharing and non-loopback plaintext VNC
+require explicit user choices. Chromium verified both experimental labels.
+
 Additional evidence for D: the packaged app opened SFTP and listed the initial
 directory over the same authenticated loopback SSH transport as the shell.
 Chromium with a test backend verified the layout in both themes at 1100×680
