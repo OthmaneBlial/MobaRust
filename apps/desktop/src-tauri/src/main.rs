@@ -43,6 +43,7 @@ use terminal::TerminalManager;
 use zeroize::Zeroizing;
 
 const MAX_NATIVE_PICKER_PATHS: usize = 16;
+const MAX_LOCAL_TEXT_EXPORT_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1944,6 +1945,73 @@ fn local_pick_upload_paths(kind: LocalPickerKind) -> Result<Vec<String>, String>
     native_picker_paths(paths)
 }
 
+fn write_new_text_file(path: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let parent = path.parent().ok_or("Choose a local destination folder.")?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(
+        |_| "Could not create a file in that folder. Check its permissions and free space.",
+    )?;
+    temporary
+        .write_all(text.as_bytes())
+        .and_then(|()| temporary.as_file().sync_all())
+        .map_err(
+            |_| "Could not finish saving the file. Check available disk space and try again.",
+        )?;
+    temporary.persist_noclobber(path).map_err(|error| {
+        if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+            "The selected file already exists. Choose a new name to save a copy."
+        } else {
+            "Could not save the file at that location. Choose another destination."
+        }
+    })?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn local_export_text(
+    window: tauri::Window,
+    suggested_name: String,
+    text: String,
+) -> Result<bool, String> {
+    if text.len() > MAX_LOCAL_TEXT_EXPORT_BYTES {
+        return Err("The text is larger than 16 MiB. Save a smaller amount of text.".into());
+    }
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_title("Save text to a new local file")
+        .set_file_name(native_picker_file_name(&suggested_name))
+        .save_file()
+        .await
+    else {
+        return Ok(false);
+    };
+    let path = file.path().to_owned();
+    tauri::async_runtime::spawn_blocking(move || write_new_text_file(&path, &text))
+        .await
+        .map_err(|_| "The text export could not finish.")??;
+    Ok(true)
+}
+
+#[cfg(test)]
+#[test]
+fn text_export_writes_unicode_and_refuses_to_replace_existing_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("terminal.txt");
+    let text = "café 水 🦀\nnext\n";
+    write_new_text_file(&path, text).unwrap();
+    assert!(write_new_text_file(&path, "other text").is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), text.as_bytes());
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,
+            0
+        );
+    }
+}
+
 #[tauri::command]
 fn ssh_cancel_transfer(
     manager: State<'_, SshManager>,
@@ -2532,6 +2600,7 @@ fn main() {
             ssh_upload,
             local_pick_upload_paths,
             local_pick_download_path,
+            local_export_text,
             ssh_cancel_transfer,
             ssh_start_local_forward,
             ssh_start_dynamic_forward,

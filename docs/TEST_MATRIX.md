@@ -151,6 +151,12 @@ pane received 200,000 synthetic lines. From the keydown event to the test
 IPC handler the largest measured interval was 0.5 ms. Native interruption and
 latency still need checking.
 
+The xterm export test kept logical line breaks and Unicode when capturing the
+active buffer. In Chromium, the tab menu exported a background SSH pane and
+the command palette exported the active pane. The Rust writer saved exact
+UTF-8 bytes with private Unix permissions and preserved an existing file
+when the same name was used again. The native file picker still needs testing.
+
 Additional evidence for B: a mouse drag starting four pixels beside the
 one-pixel split divider left the ratio at 50% in Chromium. With the wider
 hit area, both directions reached 65% from the same offset and both arrow

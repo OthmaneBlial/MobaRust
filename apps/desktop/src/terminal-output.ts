@@ -1,0 +1,21 @@
+import type { IBuffer } from "@xterm/xterm";
+
+const MAX_EXPORT_CHARACTERS = 16 * 1024 * 1024;
+
+/** Export the text in the active xterm buffer with its logical line breaks. */
+export function terminalBufferText(buffer: IBuffer): string {
+  const lines: string[] = [];
+  let length = 0;
+  for (let index = 0; index < buffer.length; index += 1) {
+    const line = buffer.getLine(index);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    const continues = line.isWrapped && lines.length > 0;
+    length += text.length + (continues ? 0 : 1);
+    if (length > MAX_EXPORT_CHARACTERS) throw new Error("The terminal buffer is too large to save. Save a smaller amount of text.");
+    if (continues) lines[lines.length - 1] += text;
+    else lines.push(text);
+  }
+  while (lines.at(-1) === "") lines.pop();
+  return lines.length ? lines.join("\n") + "\n" : "";
+}
