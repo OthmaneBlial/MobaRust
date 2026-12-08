@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs under full-suite load.
-- Prevent late session-list replies from undoing newer changes in the sidebar. Finish local shell labels and migration instructions.
+- Finish the local shell labels, remote editor toolbar and migration instructions.
 
 ## Queue
 
@@ -55,7 +55,8 @@
 - X11 failures explain how to start and configure a local display in `653dbd1`. Rust exercised both kinds of missing display. Chromium checked the text and Quick Connect's experimental RDP and VNC labels. The full check and protocol lab passed.
 - Saving a profile keeps its recent-use timestamp and refuses to replace a newer saved change or restore a deleted profile in `d953bdb`. Rust reproduced all three issues in the old path. The editor keeps the draft after refusal.
 - Shortcut matching now uses Command on macOS and Control on Windows/Linux in `0c71f88`. Chromium verified the platform mappings and checked that Control-K, Control-W, Control-F and Control-N reached the Mac test terminal as control characters.
-- Workspace dialogs keep keyboard focus inside the current dialog and give it back on close (`fix(ui): keep keyboard focus in workspace dialogs`). Chromium checked forward and reverse Tab, Escape, returning to the opener and retaining a remote draft after the discard prompt was cancelled.
+- Workspace dialogs keep keyboard focus inside the current dialog and give it back on close in `1e21cef`. Chromium checked forward and reverse Tab, Escape, returning to the opener and retaining a remote draft after the discard prompt was cancelled.
+- The sidebar ignores older session-list replies (`fix(ui): keep the latest session list`). Chromium delayed the first of two favorite updates and verified that both stayed visible when the older reply arrived last.
 
 ## Blocked
 

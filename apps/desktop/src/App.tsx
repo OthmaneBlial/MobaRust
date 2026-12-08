@@ -1605,6 +1605,7 @@ function App() {
   const [groupPickScope, setGroupPickScope] = useState<{ path: string; ids: string[] } | null>(null);
   const [restoreTabs, setRestoreTabs] = useState(() => readUiPref("restoreTabs") === "1");
   const sessionsLoadedRef = useRef(!IS_TAURI);
+  const sessionListRequestRef = useRef(0);
   const tabsRestoredRef = useRef(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [appVersion, setAppVersion] = useState(desktopPackage.version);
@@ -2332,14 +2333,20 @@ function App() {
 
   const refreshSavedSessions = useCallback(() => {
     if (!IS_TAURI) return;
+    const request = ++sessionListRequestRef.current;
     void invoke<SessionListResponse>("session_list")
       .then(({ sessions, problem }) => {
+        if (request !== sessionListRequestRef.current) return;
         sessionsLoadedRef.current = !problem;
         setSavedSessions(sessions);
         setSessionRows(sessions.map(toSessionListItem));
         setSessionListError(problem);
       })
-      .catch((error) => setSessionListError({ message: `Saved sessions could not be loaded: ${String(error)}`, canRestore: false }));
+      .catch((error) => {
+        if (request === sessionListRequestRef.current) {
+          setSessionListError({ message: `Saved sessions could not be loaded: ${String(error)}`, canRestore: false });
+        }
+      });
   }, []);
 
   const refreshSettings = useCallback(() => {
