@@ -1589,6 +1589,7 @@ function App() {
   const [remoteListingSessionId, setRemoteListingSessionId] = useState<string | null>(null);
   const [remoteDirectoryError, setRemoteDirectoryError] = useState<string | null>(null);
   const [editingRemoteFile, setEditingRemoteFile] = useState<{ sessionId: string; document: RemoteTextDocument; stillConnected: () => boolean } | null>(null);
+  const [remoteEditorQuitBlocked, setRemoteEditorQuitBlocked] = useState(false);
   const [sftpStatus, setSftpStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [localDropActive, setLocalDropActive] = useState(false);
   const [transfers, setTransfers] = useState<SshTransferEvent[]>([]);
@@ -3352,35 +3353,40 @@ function App() {
   }, []);
 
   const openRemoteTextFile = useCallback(async (entry: RemoteEntry, encoding: RemoteTextDocument["encoding"]) => {
-    if (!remoteSessionId || !entry.isRegular) return;
+    if (!remoteSessionId || !entry.isRegular || editingRemoteFile) return;
     const sessionId = remoteSessionId;
     const stillConnected = pinRemoteFileConnection(sessionId);
     if (!stillConnected()) return;
     const requestId = ++remoteFileOpenRequestRef.current;
+    const requestIsCurrent = () => isCurrentSessionRequest(
+      requestId, remoteFileOpenRequestRef.current, sessionId, remoteSessionIdRef.current,
+    );
     try {
       const document = await invoke<RemoteTextDocument>("ssh_open_remote_text_file", {
         terminalId: sessionId,
         path: entry.path,
         encoding,
       });
-      if (!isCurrentSessionRequest(
-        requestId,
-        remoteFileOpenRequestRef.current,
-        sessionId,
-        remoteSessionIdRef.current,
-      ) || !stillConnected()) return;
+      if (!requestIsCurrent() || !stillConnected()) return;
+      // Register the editor with the native quit path before exposing its input.
+      await invoke("remote_editor_set_open", { open: true });
+      if (!requestIsCurrent() || !stillConnected()) {
+        await invoke("remote_editor_set_open", { open: false });
+        return;
+      }
       setEditingRemoteFile({ sessionId, document, stillConnected });
       setConnectionError(null);
     } catch (error) {
-      if (!isCurrentSessionRequest(
-        requestId,
-        remoteFileOpenRequestRef.current,
-        sessionId,
-        remoteSessionIdRef.current,
-      )) return;
+      if (!requestIsCurrent()) return;
       setConnectionError(`Remote file could not be opened: ${String(error)}`);
     }
-  }, [pinRemoteFileConnection, remoteSessionId]);
+  }, [editingRemoteFile, pinRemoteFileConnection, remoteSessionId]);
+
+  const closeRemoteEditor = useCallback(async () => {
+    await invoke("remote_editor_set_open", { open: false });
+    setEditingRemoteFile(null);
+    setRemoteEditorQuitBlocked(false);
+  }, []);
 
   const reloadRemoteTextFile = useCallback(async (dirty: boolean) => {
     if (!editingRemoteFile) throw new Error("Reopen the file before reloading.");
@@ -4143,7 +4149,11 @@ function App() {
     if (!IS_TAURI) return;
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
-    void listen("app://closing", () => {
+    void listen<"close-remote-editor" | "closing">("app://shutdown", ({ payload }) => {
+      if (payload === "close-remote-editor") {
+        setRemoteEditorQuitBlocked(true);
+        return;
+      }
       macroCancelRef.current = true;
       setBroadcast(null);
       macroRecordingRef.current = null;
@@ -4430,7 +4440,7 @@ function App() {
 
   return (
     <main className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${focusMode ? "focus-mode" : ""} ${railOpen ? "rail-open" : ""} theme-${colorTheme}`} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties} onClick={() => tabMenu && setTabMenu(null)}>
-      <header className="topbar">
+      <header className="topbar" inert={!!editingRemoteFile}>
         <div className="brand-lockup">
           <div className="brand-mark" aria-hidden="true">
             <svg className="brand-symbol" viewBox="0 0 32 32">
@@ -4471,7 +4481,7 @@ function App() {
         </div>
       </header>
 
-      <div className="app-body">
+      <div className="app-body" inert={!!editingRemoteFile}>
         <aside className="sidebar">
           <div className="sidebar-toolbar">
             <button className="sidebar-toggle" onClick={() => setSidebarOpen(false)} aria-label="Collapse sidebar">
@@ -4647,7 +4657,7 @@ function App() {
       {editingSession && <SessionEditor session={editingSession} onClose={() => setEditingSession(null)} onSave={saveEditedSession} />}
       {settingsOpen && <SettingsModal settings={settings} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
-      {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} onClose={() => setEditingRemoteFile(null)} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
+      {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
       {snippetsOpen && <SnippetsModal snippets={snippets} onClose={() => setSnippetsOpen(false)} onSave={saveSnippet} onDelete={deleteSnippet} onCopy={copySnippet} />}
       {macrosOpen && <MacrosModal key={recordedMacroDraft?.id ?? "macros"} initialDraft={recordedMacroDraft ?? undefined} macros={macros} terminals={terminalTabs} savedSessions={savedSessions} onClose={() => { setMacrosOpen(false); setRecordedMacroDraft(null); }} onSave={saveMacro} onDelete={deleteMacro} onRun={runMacro} />}
       {tabMenu && <div className="tab-context-menu" role="menu" style={{ left: tabMenu.x, top: tabMenu.y }} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setTabMenu(null); } }}>
@@ -4964,7 +4974,7 @@ function RemoteFilesView({ docked, entries, path, status, error, localDropActive
   </section>;
 }
 
-function RemoteEditorModal({ document, onClose, onReload, onSave, onSaveAs }: { document: RemoteTextDocument; onClose: () => void; onReload: (dirty: boolean) => Promise<RemoteTextDocument | null>; onSave: (content: string, encoding: RemoteTextDocument["encoding"]) => Promise<void>; onSaveAs: (path: string, content: string, encoding: RemoteTextDocument["encoding"], overwrite: boolean) => Promise<void> }) {
+function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, onSaveAs }: { document: RemoteTextDocument; quitBlocked: boolean; onClose: () => Promise<void>; onReload: (dirty: boolean) => Promise<RemoteTextDocument | null>; onSave: (content: string, encoding: RemoteTextDocument["encoding"]) => Promise<void>; onSaveAs: (path: string, content: string, encoding: RemoteTextDocument["encoding"], overwrite: boolean) => Promise<void> }) {
   const highlightRef = useRef<HTMLPreElement>(null);
   const [content, setContent] = useState(document.content);
   const [encoding, setEncoding] = useState<RemoteTextDocument["encoding"]>(document.encoding);
@@ -4981,8 +4991,15 @@ function RemoteEditorModal({ document, onClose, onReload, onSave, onSaveAs }: { 
 
   const close = async () => {
     if (busy) return;
-    if (dirty && !await confirmAction("Discard unsaved remote changes?")) return;
-    onClose();
+    setBusy(true);
+    try {
+      if (dirty && !await confirmAction("Discard unsaved remote changes?")) return;
+      await onClose();
+    } catch (closeError) {
+      setError(String(closeError));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const reload = async () => {
@@ -5045,6 +5062,7 @@ function RemoteEditorModal({ document, onClose, onReload, onSave, onSaveAs }: { 
     <div className="session-editor-heading"><div><span className="eyebrow">REMOTE FILE / {encoding.toUpperCase()}</span><h2>{document.path}</h2><p>Bounded editor buffer · {formatBytes(document.size)} · revision {document.revision.slice(0, 18)}…</p></div><button type="button" className="icon-button" aria-label="Close remote editor" onClick={close} disabled={busy}><X size={17} /></button></div>
     <div className="remote-editor-toolbar"><div className="remote-editor-search"><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Find" aria-label="Find in remote file" /><input value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder="Replace with" aria-label="Replacement text" /><label className="remote-editor-case"><input type="checkbox" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} /> Aa</label><button type="button" className="outline-button" onClick={replaceAll} disabled={!searchQuery || matchCount === 0 || busy}>Replace all</button><span>{searchQuery ? `${matchCount.toLocaleString()} match${matchCount === 1 ? "" : "es"}` : "Search"}</span></div><div className="remote-editor-meta"><label>Save encoding<select value={encoding} onChange={(event) => setEncoding(event.target.value as RemoteTextDocument["encoding"])} aria-label="Remote file save encoding" disabled={busy}><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252</option></select></label><span>{lineCount.toLocaleString()} lines</span><span className={dirty ? "remote-editor-dirty" : ""}>{dirty ? "Unsaved changes" : "No local changes"}</span></div></div>
     {error && <div className="connect-error remote-editor-error" role="alert"><CircleX size={14} /><span>{error.includes("changed since") ? "The remote file changed after it was opened. Reload it before saving to avoid overwriting someone else’s work." : error.includes("target already exists") ? "That remote target already exists. Choose Replace when using Save as if overwriting is intentional." : error}</span></div>}
+    {quitBlocked && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>Close this file before quitting. Save any edits you want to keep.</span></div>}
     {document.backupCleanupFailed && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>{remoteEditorSaveNotice(document.path, true)}</span></div>}
     <div className="remote-editor-code-shell">
       <pre ref={highlightRef} className="remote-editor-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightRemoteCode(editorText, language) }} />

@@ -2117,6 +2117,47 @@ async fn finish_native_shutdown(
     }
 }
 
+#[derive(Clone, Copy, Default)]
+enum RemoteEditorExitGate {
+    #[default]
+    Idle,
+    Editing,
+    Exiting,
+}
+
+impl RemoteEditorExitGate {
+    fn set_open(&mut self, open: bool) -> Result<(), String> {
+        *self = match (*self, open) {
+            (Self::Idle, true) => Self::Editing,
+            (Self::Idle | Self::Editing, false) => Self::Idle,
+            (Self::Editing, true) => {
+                return Err("Close the current remote file before opening another.".into());
+            }
+            (Self::Exiting, _) => return Err("MobaRust is closing.".into()),
+        };
+        Ok(())
+    }
+
+    fn begin_exit(&mut self) -> bool {
+        if matches!(self, Self::Editing) {
+            return false;
+        }
+        *self = Self::Exiting;
+        true
+    }
+}
+
+#[tauri::command]
+fn remote_editor_set_open(
+    editor: State<'_, Mutex<RemoteEditorExitGate>>,
+    open: bool,
+) -> Result<(), String> {
+    editor
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .set_open(open)
+}
+
 fn main() {
     if let Some(message) = cli_message(std::env::args().nth(1).as_deref()) {
         println!("{message}");
@@ -2179,6 +2220,7 @@ fn main() {
     let desktop = builder
         .manage(TerminalManager::default())
         .manage(SshManager::default())
+        .manage(Mutex::new(RemoteEditorExitGate::default()))
         .manage(SerialManager::default())
         .manage(NetworkManager::default())
         .manage(TelnetManager::default())
@@ -2298,6 +2340,7 @@ fn main() {
             ssh_close,
             ssh_attach,
             ssh_list_directory,
+            remote_editor_set_open,
             ssh_open_remote_text_file,
             ssh_collect_remote_monitor,
             ssh_save_remote_text_file,
@@ -2349,8 +2392,21 @@ fn main() {
         RunEvent::ExitRequested { api, code, .. } if !exit_ready.load(Ordering::Acquire) => {
             api.prevent_exit();
             if !exit_pending {
+                let can_exit = app
+                    .state::<Mutex<RemoteEditorExitGate>>()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .begin_exit();
+                if !can_exit {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                    let _ = app.emit("app://shutdown", "close-remote-editor");
+                    return;
+                }
                 exit_pending = true;
-                let _ = app.emit("app://closing", ());
+                let _ = app.emit("app://shutdown", "closing");
                 let manager = app.state::<SshManager>().inner().clone();
                 let local_cleanup = app.state::<TerminalManager>().shutdown();
                 let app = app.clone();
@@ -2371,6 +2427,20 @@ fn main() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+#[test]
+fn open_remote_editor_blocks_exit_until_released() {
+    let mut gate = RemoteEditorExitGate::default();
+    gate.set_open(true).unwrap();
+    assert!(!gate.begin_exit());
+    assert!(gate.set_open(true).is_err());
+    assert!(!gate.begin_exit());
+    gate.set_open(false).unwrap();
+    assert!(gate.begin_exit());
+    assert!(gate.set_open(true).is_err());
+    assert!(gate.begin_exit());
 }
 
 #[cfg(test)]

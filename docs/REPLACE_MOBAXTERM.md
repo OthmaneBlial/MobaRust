@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Check normal Quit with an open remote draft. The editor warns before its own Close action, but the native shutdown path currently skips it.
+- Add duplication and bulk folder, username and key edits. Keep the saved profile identities and credential references intact.
 
 ## Queue
 
@@ -44,7 +44,8 @@
 - Escape and the stop button cancel pending broadcast input in `dfe12e4`. With a test backend holding two writes, Chromium reproduced stale input after stopping and re-enabling. The fixed UI discarded both stale writes and delivered fresh input to the chosen targets.
 - Terminal protocol replies stay with their own session and out of macro recordings in `a03ea99`. A test using the locked xterm verifies the input-origin signal.
 - Broadcast shows the selected terminals together in `f651a9b`. Chromium checked two and ten panes, explicit recipient labels, Escape, disconnect and restoration of the previous split and Files dock in both themes and viewport sizes.
-- Saved Telnet profiles appear in their folders and search results (`fix(ui): show saved Telnet profiles`). A Chromium fixture previously counted its saved profile without showing it. The fixed UI sent its saved terminal settings to the test backend.
+- Saved Telnet profiles appear in their folders and search results in `16fb2b9`. A Chromium fixture previously counted its saved profile without showing it. The fixed UI sent its saved terminal settings to the test backend. The full check and protocol lab passed.
+- Normal Quit waits for the remote editor to close (`fix(editor): keep remote drafts open on quit`). Chromium kept the draft after the quit request and a failed save. The native gate test checked that exiting blocks new editors and that closing the editor releases Quit.
 
 ## Blocked
 
