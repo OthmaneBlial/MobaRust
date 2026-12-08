@@ -633,6 +633,18 @@ confirmed and completed. Cancelling the next destination prompt left the
 other 15 files absent on the server. The completed file matched its source.
 The app exited, the lab stopped and its five ports were clear.
 
+## Native group failure and retry after picker changes (2026-12-08)
+
+The `974ee5c` unsigned Apple Silicon package imported 200 generated
+bookmarks. The native group action opened a mixed group of ten loopback
+profiles with one fixture server stopped. After verifying and accepting the
+two available server fingerprints, Retry failed connected nine profiles and
+reported one failure. Restarting the tenth server exposed its first-use key.
+After independently checking that fingerprint and accepting it, Retry failed
+connected the remaining profile. The app held ten established loopback SSH
+sockets at the end. The app exited, the lab stopped and its five ports were
+clear.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format
