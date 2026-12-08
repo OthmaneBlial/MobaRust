@@ -20,12 +20,12 @@ shell checks in 870 ms under suite load. No fixture `sshd` remained.
 |---|---|---|
 | SSH auth (key, agent, password, keyboard-interactive, wrong credentials) | Real local: `authentication.rs`, `local_sshd.rs` | Native UI prompts not re-checked this round |
 | SSH PTY shell, resize, startup command, env | Real local | — |
-| 14 concurrent SSH sessions (group open) | Real local: 14 sessions, bound 4, connect 209 ms, shells done 496 ms | Native picker and group run driven on 2026-11-19 (2 of 3 hosts, unreachable test hosts fail per host with Retry failed); a native group open against real `sshd` was not clicked |
+| 14 concurrent SSH sessions (group open) | Real local: 14 sessions, bound 4, connect 209 ms, shells done 496 ms. Native group open reached 14 loopback OpenSSH shells after host trust review on 2026-11-19. | Repeat the final-source picker and retry controls in the native window. |
 | Reconnect after server restart | Real local: `interrupted_transport_recovers_after_the_fixture_server_restarts`. A separate OpenSSH regression verifies that a fresh shell retains the startup directory and the startup command writes once across both connections. | An intermittent restarted fixture closed its shell request. See the work log. |
 | Handshake timeout / cancel | Real local | — |
 | SFTP / SCP transfers, interruption and retry, permissions, links | Real local: `local_sshd.rs`, `sftp_bounds.rs`, `sftp_metadata.rs` | — |
 | Remote text editing (encodings, conflicts, permissions) | Real local: `remote_editor.rs` | — |
-| Tunnels through real OpenSSH | Real local: `tunnels_carry_traffic_through_real_sshd_and_release_ports` — 256 KiB byte-exact over direct-tcpip (local/dynamic tunnel path), refused target fails only the channel, remote forward round trip, listener released after cancel | Desktop listener layer (`ssh.rs`) covered by its own unit tests, not driven through the native UI |
+| Tunnels through real OpenSSH | Real local: 256 KiB byte-exact over direct-tcpip, refused target isolated to its channel, remote forward round trip and listener release after cancel. The December native pass carried real traffic in all three modes. | Repeat normal Quit with each forward mode active in the final package. |
 | Remote-forward approval/revocation edge cases | In-process russh server: `forwarding.rs` (protocol-level, not OpenSSH) | — |
 | Jump hosts (IPv4/IPv6, rekey) | Real local | — |
 | X11 forwarding | Real local to a loopback display fixture. Tests check the message when a loopback display has no listener and when a Unix socket is missing. Chromium with a test backend checked the three platform hints and terminal message. | Xvfb test skipped when absent. An installed desktop X server has not been tested in the native Mac app. |
@@ -44,7 +44,7 @@ shell checks in 870 ms under suite load. No fixture `sshd` remained.
 | Workspace dialog focus and layout | Chromium with a test backend inspected seven workspace views and 12 dialogs in dark and light at 1100×680 and 1440×900, with no horizontal overflow in those captures. Forward and reverse Tab stayed in the open dialog. Escape returned focus, including returning to the remote draft after cancelling discard. | Native WebView focus and window chrome still need a click-through. |
 | Desktop managers (PTY, SSH manager, backpressure, shutdown) | 124 tests passed in each protocol run at `8e67018`. | — |
 | Native macOS app (release build) | Native: DMG `hdiutil verify` VALID, arm64 ad hoc bundle; window in 370 ms warm / 1.49 s first launch; idle CPU 0.1–0.2 %; 105 MB RSS main plus WebKit helpers; SIGTERM exit about 100 ms with no helpers left (`benchmarks/2026-11-19-native-macos.md`) | Screenshots and clicks in the native window are blocked: no Screen Recording or input-automation access in this session |
-| Linux / Windows | At `8e67018`, macOS type-checked the Windows x64 GNU workspace and all test targets with the previously cross-built Windows VNC helper. Linux x64 musl type-checked the core, store, SSH, Telnet, serial and network crates and their test targets. Chromium checked the shell labels for each platform. | Linux Tauri, both native GUIs, shell runtimes and installers still need checks. Quality and Release remain disabled. |
+| Linux / Windows | At `f805d65`, macOS type-checked the Windows x64 GNU workspace and test targets with the cross-built VNC helper, and the Linux x64 musl core, store, SSH, Telnet, serial and network crates and their test targets. The SSH fixture change at `6b15180` also type-checked for all Linux x64 musl SSH targets. Chromium checked the shell labels for each platform. | Linux Tauri, both native GUIs, shell runtimes and installers still need checks. Quality and Release remain disabled. |
 
 ## Persistent macOS lab (2026-12-07)
 
@@ -296,6 +296,13 @@ connections in total. Main process RSS peaked at 128.3 MiB and had a 66.2 MiB
 idle median. Mean idle CPU was 0.26% of one core. The app, its children and
 the lab stopped.
 
+The `3c6f54f` package repeated the two hours of generated output on ten
+ordinary OpenSSH sessions and held them for another 20 minutes idle. The
+audit counted exactly ten successful connections. Main process RSS peaked at
+127.7 MiB and ended at 72.2 MiB, with a 75.8 MiB idle median. Mean idle CPU
+was 0.24% of one core. The process, its children and all five lab listeners
+stopped.
+
 On `3c6f54f`, the timeout recurred with two strict native sessions in a
 comparison that sampled individual sockets once a second. The stock
 OpenSSH client on the same strict daemon and the app's ordinary session kept
@@ -320,7 +327,7 @@ and ECDSA keys in PPK v2 and v3. While one shell emitted 200,000 lines,
 the other received nine xterm cursor position replies with a 4.29 ms
 maximum loopback round trip.
 
-## Latest package and protocol checks on macOS (2026-12-08)
+## Package and protocol checks at 8e67018 (2026-12-08)
 
 At `8e67018`, both `cargo xtask check` and `./tools/local-protocol-lab.sh`
 passed three times in a row on the same source. Each run passed 124 desktop
@@ -349,10 +356,35 @@ All 500,000,000 bytes matched SHA-256 at the source, committed destination
 and downloaded copy. All five lab listeners stopped. This was an SSH library
 check. The corresponding transfer controls still need native interaction.
 
-The desktop download test and real OpenSSH upload test reproduced misleading
-cleanup messages for generated part names. Their checks now verify that the
-message identifies `.mobarust-` within the filename. The remote message also
-guides the user to reconnect and include hidden files when checking the folder.
+## Package and protocol checks at 6b15180 (2026-12-08)
+
+At `f805d65`, the desktop download and real OpenSSH upload tests verified
+that the cleanup messages identify `.mobarust-` within temporary filenames.
+The 500,000,000-byte interrupted overwrite and download check also passed
+again on that source. It verified that the remote message guides the user to
+reconnect and include hidden files during cleanup.
+
+The packaged `f805d65` app opened eight loopback shells in 2.68 seconds while
+reporting the two expected failures. A new launch kept ten original strict
+OpenSSH sockets for 30 minutes idle and ended at 91.9 MiB RSS. A separate
+run retired a frozen transport after 60.16 seconds, then reopened the shell
+1.65 seconds after an owned daemon restart. Its control socket stayed open.
+While one native xterm pane received 200,000 lines, another returned nine
+cursor-position replies with a maximum loopback round trip of 31.34 ms. This
+measured the emulator path. Native keyboard latency remains open.
+
+The third complete check at `f805d65` stopped because an OpenSSH fixture
+exited before binding. A separate test reproduced the gap where a second
+listener could claim the selected port during configuration. After the
+fixture kept the reservation through configuration in `6b15180`, both
+`cargo xtask check` and `./tools/local-protocol-lab.sh` passed three consecutive
+times on that source. Each protocol pass ran 124 desktop tests and finished
+without fixture `sshd` processes. The routed transfer verified at least 21
+key exchanges per hop on each pass.
+
+`cargo xtask package-check` verified the rebuilt unsigned Apple Silicon app,
+its VNC helper and its checksum manifest. It opened eight loopback shells in
+4.35 seconds alongside the two expected failures.
 
 ## Native macOS click-through (2026-11-19)
 
