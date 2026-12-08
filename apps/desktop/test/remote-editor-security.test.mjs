@@ -48,11 +48,14 @@ import {
 
 assert.equal(rdpExtendedScancode(0x48), 0x148);
 const bounds = { left: 620, top: 52, right: 920, bottom: 580 };
-assert.equal(dropHitsPanel({ x: 1240, y: 104 }, bounds, 2), true);
-assert.equal(dropHitsPanel({ x: 1239, y: 104 }, bounds, 2), false);
-assert.equal(dropHitsPanel({ x: 1500, y: 1160 }, bounds, 2), false);
-assert.equal(dropHitsPanel({ x: 620, y: 535 }, bounds, 1), true);
-assert.equal(dropHitsPanel({ x: 920, y: 535 }, bounds, 1), false);
+assert.equal(dropHitsPanel({ x: 1240, y: 104 }, bounds, 2, false), true);
+assert.equal(dropHitsPanel({ x: 1239, y: 104 }, bounds, 2, false), false);
+assert.equal(dropHitsPanel({ x: 1500, y: 1160 }, bounds, 2, false), false);
+assert.equal(dropHitsPanel({ x: 620, y: 535 }, bounds, 1, false), true);
+assert.equal(dropHitsPanel({ x: 920, y: 535 }, bounds, 1, false), false);
+assert.equal(dropHitsPanel({ x: 620, y: 535 }, bounds, 2, true), true);
+assert.equal(dropHitsPanel({ x: 619, y: 535 }, bounds, 2, true), false);
+assert.equal(dropHitsPanel({ x: 920, y: 535 }, bounds, 2, true), false);
 assert.equal(remoteDesktopKeyCode("rdp", "ArrowUp", "ArrowUp"), 0x148);
 assert.equal(remoteDesktopKeyCode("rdp", "NumpadEnter", "Enter"), 0x11c);
 assert.equal(remoteDesktopKeyCode("rdp", "Pause", "Pause"), null);

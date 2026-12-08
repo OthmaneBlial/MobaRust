@@ -3676,7 +3676,7 @@ function App() {
         return;
       }
       const bounds = sftpDockRef.current?.getBoundingClientRect();
-      const inside = activeView === "files" || !!bounds && dropHitsPanel(event.payload.position, bounds, window.devicePixelRatio);
+      const inside = activeView === "files" || !!bounds && dropHitsPanel(event.payload.position, bounds, window.devicePixelRatio, navigator.platform.includes("Mac"));
       if (event.payload.type === "drop") {
         setLocalDropActive(false);
         if (!inside) return;
