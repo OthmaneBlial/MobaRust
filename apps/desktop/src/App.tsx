@@ -1442,6 +1442,7 @@ function TerminalLayoutView({
   terminals,
   background,
   broadcastTargets,
+  broadcastPaused,
   configuringBroadcast,
   renderPane,
   onFocus,
@@ -1453,6 +1454,7 @@ function TerminalLayoutView({
   terminals: WorkspaceTerminal[];
   background?: string;
   broadcastTargets: readonly string[] | null;
+  broadcastPaused: boolean;
   configuringBroadcast: boolean;
   renderPane: (terminal: WorkspaceTerminal) => ReactNode;
   onFocus: (terminalId: string) => void;
@@ -1520,7 +1522,7 @@ function TerminalLayoutView({
         {renderPane(terminal)}
         {receiving && <div className="broadcast-pane-heading">
           <div className="broadcast-pane-identity"><strong title={targetLabels?.get(terminal.id)}>{targetLabels?.get(terminal.id)}</strong><span title={terminal.remoteHost ?? "Local shell"}>{terminal.remoteHost ?? "Local shell"}</span></div>
-          <span className="broadcast-pane-receiving"><Radio size={13} aria-hidden="true" /> Receives input</span>
+          <span className="broadcast-pane-receiving"><Radio size={13} aria-hidden="true" /> {broadcastPaused ? "Input paused" : "Receives input"}</span>
         </div>}
       </div>;
     })}
@@ -1550,6 +1552,7 @@ function App() {
   const [macrosOpen, setMacrosOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [activeBroadcastTargets, setActiveBroadcastTargets] = useState<readonly string[] | null>(null);
+  const [broadcastPaused, setBroadcastPaused] = useState(false);
   const broadcastEnabled = activeBroadcastTargets !== null;
   const [broadcastTargetIds, setBroadcastTargetIds] = useState<string[]>([]);
   const [broadcastFocusId, setBroadcastFocusId] = useState("");
@@ -1690,6 +1693,7 @@ function App() {
   const selectedTerminalIdRef = useRef("");
   const terminalTabsRef = useRef(terminalTabs);
   const broadcastTargetsRef = useRef<readonly string[] | null>(null);
+  const broadcastPausedRef = useRef(false);
   const macroRecordingRef = useRef<MacroRecordingState | null>(macroRecording);
   const macroCancelRef = useRef(false);
   const macroRunRef = useRef<{ title: string; step: number; total: number; targets: string[] } | null>(null);
@@ -1707,7 +1711,15 @@ function App() {
     // Each activation owns its pending input, even when the chosen IDs are identical.
     const snapshot = targets?.length ? [...targets] : null;
     broadcastTargetsRef.current = snapshot;
+    broadcastPausedRef.current = false;
+    setBroadcastPaused(false);
     setActiveBroadcastTargets(snapshot);
+  }, []);
+
+  const pauseBroadcast = useCallback((targets: readonly string[]) => {
+    if (broadcastTargetsRef.current !== targets || broadcastPausedRef.current) return;
+    broadcastPausedRef.current = true;
+    setBroadcastPaused(true);
   }, []);
 
   const stopBroadcast = useCallback((notice = "Broadcast stopped. Queued broadcast input was cancelled.") => {
@@ -1997,14 +2009,19 @@ function App() {
     }
     const command = terminal.remoteProtocol === "ssh" ? "ssh_write" : terminal.remoteProtocol === "telnet" ? "telnet_write" : terminal.remoteProtocol === "serial" ? "serial_write" : "terminal_write";
     const lifecycle = pinMacroTargets([workspaceId], nativeTerminalIdsRef.current, terminalGenerationsRef.current);
-    return terminalInputQueueRef.current.enqueue(terminalId, data, () => {
+    const scope = !beforeSend && lifecycle ? { workspaceId, generation: lifecycle[0].generation, broadcast } : undefined;
+    const write = terminalInputQueueRef.current.enqueue(terminalId, data, (queuedData) => {
       beforeSend?.();
       if (terminalAuditStateRef.current.get(workspaceId) !== "connected" || !lifecycle || lifecycle[0].nativeId !== terminalId || !macroTargetsStillBound(lifecycle, nativeTerminalIdsRef.current, terminalGenerationsRef.current)) {
         return Promise.reject(new Error("terminal changed or closed; queued input was not sent"));
       }
-      return invoke(command, { terminalId, data });
-    }, broadcast ? () => broadcastTargetsRef.current === broadcast : undefined);
-  }, []);
+      return invoke(command, { terminalId, data: queuedData });
+    }, broadcast ? () => broadcastTargetsRef.current === broadcast && !broadcastPausedRef.current : undefined, scope);
+    return broadcast ? write.catch((error) => {
+      pauseBroadcast(broadcast);
+      throw error;
+    }) : write;
+  }, [pauseBroadcast]);
 
   const recordTerminalInput = useCallback((workspaceId: string, data: string) => {
     const recording = macroRecordingRef.current;
@@ -2034,7 +2051,7 @@ function App() {
       return;
     }
     const broadcast = fromUser ? broadcastTargetsRef.current : null;
-    if (broadcast && !broadcast.includes(workspaceId)) return;
+    if (broadcast && (broadcastPausedRef.current || !broadcast.includes(workspaceId))) return;
     const selectedTargets = broadcast ?? [workspaceId];
     const targetIds = [...new Set(selectedTargets)];
     if (targetIds.length === 0) {
@@ -2047,13 +2064,19 @@ function App() {
     }));
     const unavailable = targets.filter((target) => !target.nativeId || terminalAuditStateRef.current.get(target.workspaceId) !== "connected");
     if (unavailable.length > 0) {
+      if (broadcast) pauseBroadcast(broadcast);
       setConnectionError(`Input was not sent: ${unavailable.length} selected terminal${unavailable.length === 1 ? " is" : "s are"} not ready.`);
       return;
     }
     if (fromUser) recordTerminalInput(workspaceId, data);
     void settleTerminalWrites(targets.map((target) => writeTerminalInput(target.workspaceId, target.nativeId!, data, undefined, broadcast ?? undefined)))
-      .catch((error) => setConnectionError(`Terminal input failed: ${String(error)}. Some selected terminals may have received it; check before retrying.`));
-  }, [recordTerminalInput, writeTerminalInput]);
+      .catch((error) => {
+        if (broadcast && broadcastTargetsRef.current !== broadcast) return;
+        if (broadcast) pauseBroadcast(broadcast);
+        const detail = error instanceof Error ? error.message : String(error);
+        setConnectionError(broadcast ? `Some selected terminals may have received part of the input. ${detail}` : `Terminal input failed. ${detail}`);
+      });
+  }, [pauseBroadcast, recordTerminalInput, writeTerminalInput]);
 
   const handleTerminalPaste = useCallback(async (workspaceId: string, nativeId: string | null, input: TerminalPasteSource, confirmationEnabled: boolean) => {
     const approve = (data: string) => shouldConfirmTerminalPaste(data, confirmationEnabled)
@@ -2061,14 +2084,14 @@ function App() {
       : Promise.resolve(true);
     if (!IS_TAURI) return typeof input !== "string" || !await approve(input);
     const broadcast = broadcastTargetsRef.current;
-    if (broadcast && !broadcast.includes(workspaceId)) return true;
+    if (broadcast && (broadcastPausedRef.current || !broadcast.includes(workspaceId))) return true;
     const targetIds = [...new Set(broadcast ?? [workspaceId])];
     const source = terminalInstancesRef.current.get(workspaceId)?.terminal;
     const terminals = new Map(targetIds.map((id) => [id, terminalInstancesRef.current.get(id)?.terminal]));
     const lifecycle = pinMacroTargets([workspaceId, ...targetIds], nativeTerminalIdsRef.current, terminalGenerationsRef.current);
     const currentTargets = () => {
       if (!lifecycle || !macroTargetsStillBound(lifecycle, nativeTerminalIdsRef.current, terminalGenerationsRef.current) || lifecycle.some(({ workspaceId: id }) => terminalAuditStateRef.current.get(id) !== "connected")) return null;
-      if (!nativeId || !source || broadcast !== broadcastTargetsRef.current || nativeTerminalIdsRef.current.get(workspaceId) !== nativeId || terminalInstancesRef.current.get(workspaceId)?.terminal !== source) return null;
+      if (!nativeId || !source || broadcast !== broadcastTargetsRef.current || broadcastPausedRef.current || nativeTerminalIdsRef.current.get(workspaceId) !== nativeId || terminalInstancesRef.current.get(workspaceId)?.terminal !== source) return null;
       const bindings = new Map<string, string>();
       for (const id of targetIds) {
         const target = nativeTerminalIdsRef.current.get(id);
@@ -2104,10 +2127,11 @@ function App() {
         }, broadcast ?? undefined);
       }));
     } catch (error) {
+      if (broadcast && dispatchStarted) pauseBroadcast(broadcast);
       setConnectionError(`Terminal paste failed: ${String(error)}${dispatchStarted ? " Some selected terminals may have received it. Check before retrying." : ""}`);
     }
     return true;
-  }, [recordTerminalInput, writeTerminalInput]);
+  }, [pauseBroadcast, recordTerminalInput, writeTerminalInput]);
 
   const findTerminalMatch = useCallback((direction: "next" | "previous", query = terminalSearchQuery) => {
     const instance = terminalInstancesRef.current.get(selectedTerminalIdRef.current);
@@ -4706,7 +4730,11 @@ function App() {
                   </div>
                   {terminalSearchOpen && <div className="terminal-search-bar" role="search"><Search size={14} /><input autoFocus value={terminalSearchQuery} onChange={(event) => updateTerminalSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeTerminalSearch(); } if (event.key === "Enter") { event.preventDefault(); findTerminalMatch(event.shiftKey ? "previous" : "next"); } }} placeholder="Find in terminal" aria-label="Find in terminal" /><span>{terminalSearchResult.resultCount > 0 ? `${terminalSearchResult.resultIndex + 1}/${terminalSearchResult.resultCount}` : terminalSearchQuery ? "No match" : "Search"}</span><label><input type="checkbox" checked={terminalSearchCaseSensitive} onChange={(event) => setTerminalSearchCaseSensitive(event.target.checked)} /> Aa</label><button type="button" aria-label="Previous terminal match" title="Previous match" onClick={() => findTerminalMatch("previous")} disabled={!terminalSearchQuery}><ArrowUpFromLine size={13} /></button><button type="button" aria-label="Next terminal match" title="Next match" onClick={() => findTerminalMatch("next")} disabled={!terminalSearchQuery}><ArrowDownToLine size={13} /></button><button type="button" aria-label="Close terminal search" title="Close search" onClick={closeTerminalSearch}><X size={14} /></button></div>}
                   {macroRecording && <div className="macro-recording-banner" role="alert"><Radio size={15} /><div><strong>RECORDING INPUT · {macroRecording.terminalLabel}</strong><span>Only terminal input is captured locally. Do not type passwords, tokens, or private keys.</span></div><button type="button" className="danger-button" onClick={stopMacroRecording}><Square size={13} /> Stop recording</button></div>}
-                  {activeBroadcastTargets && <div className="broadcast-banner" role="alert"><ShieldAlert size={15} /><div><strong>BROADCAST INPUT ACTIVE</strong><span>Typing in a marked pane sends to all {activeBroadcastTargets.length} selected</span></div><button type="button" className="danger-button" onClick={() => { stopBroadcast(); requestTerminalFocus(activeTerminalId); }}><Square size={13} /> Stop broadcast <kbd>Esc</kbd></button></div>}
+                  {activeBroadcastTargets && <div className="broadcast-banner" role="alert">
+                    <ShieldAlert size={15} />
+                    <div><strong>{broadcastPaused ? "BROADCAST INPUT PAUSED" : "BROADCAST INPUT ACTIVE"}</strong><span>{broadcastPaused ? "Stop broadcast and check each terminal before enabling it again." : `Typing in a marked pane sends to all ${activeBroadcastTargets.length} selected`}</span></div>
+                    <button type="button" className="danger-button" onClick={() => { stopBroadcast(); requestTerminalFocus(activeTerminalId); }}><Square size={13} /> Stop broadcast <kbd>Esc</kbd></button>
+                  </div>}
                   {macroRun && <div className="macro-run-banner" role="status"><LoaderCircle className="spin" size={15} /><div><strong>MACRO RUNNING · {macroRun.title}</strong><span>Step {macroRun.step}/{macroRun.total} · {macroRun.targets.join(", ")}</span></div><button type="button" className="danger-button" onClick={cancelMacro}><Square size={13} /> Cancel macro <kbd>Esc</kbd></button></div>}
                   {groupRun && <div className="group-run-panel" role="status" aria-live="polite">
                     <div className="group-run-heading">
@@ -4723,7 +4751,7 @@ function App() {
                     <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}<small>{item.status}</small></li>)}</ul>
                   </div>}
                   <div className="terminal-workspace-content">
-                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} background={terminalTheme.background} broadcastTargets={activeBroadcastTargets} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
+                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} background={terminalTheme.background} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <div className="terminal-statusbar"><span><span className="status-square" /> {terminalStatus === "connected" ? "connected" : terminalStatus}</span><span>{remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>scrollback {settings.terminal.scrollbackLines.toLocaleString()}</span><span>{settings.appearance.fontSize}px · Mod +/- zoom</span><span className="terminal-status-spacer" />{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>

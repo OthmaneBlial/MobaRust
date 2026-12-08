@@ -431,6 +431,26 @@ packaged executable's SHA-256.
 The system Dock inspection timed out. Finder drag, the remaining native
 terminal and authentication checks and two complete native passes remain open.
 
+## Fast native broadcast with ten saved sessions (2026-12-08)
+
+In the `75096df` package, fast typing in the native ten-pane broadcast grid
+filled the per-terminal write backlog. Seven SSH shells started the test
+command. Other panes showed incomplete text and the app reported uncertain
+delivery. The test stopped the seven owned workloads.
+
+The frontend regression holds an IPC write and queues hundreds of individual
+xterm input chunks. It failed before batching and passed with the fix. The
+queue still applies its byte limit, respects each target's generation and
+leaves paste and macro writes ordered separately. A broadcast with an input
+failure pauses its keyboard and paste delivery until the operator stops it.
+
+The rebuilt Apple Silicon app opened ten saved SSH profiles on real local
+OpenSSH. The native broadcast picker selected all ten and excluded the local
+shell. A 231-character command typed through the app and then submitted with
+Return started a separate workload in every selected shell. The app showed
+no input failure. Escape stopped broadcast while the ten SSH sockets stayed
+open.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

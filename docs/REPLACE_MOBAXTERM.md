@@ -2,7 +2,7 @@
 
 ## Now
 
-- Native window checks resumed on the `75096df` Apple Silicon package. The first import, group recovery and remote editing are recorded in [the test matrix](TEST_MATRIX.md). Continue with the remaining native terminal, transfer, authentication and shutdown checks.
+- The native ten-terminal broadcast regression passed on the rebuilt Apple Silicon package. A fresh endurance run is underway. Continue with the remaining native file, tunnel, authentication and shutdown checks.
 
 ## Queue
 
@@ -78,6 +78,7 @@
 - The OpenSSH group scenario in `75096df` holds all 14 PTYs before its shells run, resize and exit concurrently. A separate macOS PTY probe reproduced the lost device-name lookup without SSH. The focused SSH suite, eight additional OpenSSH runs and three complete check and protocol pairs passed.
 - The `75096df` package imported 200 test bookmarks and reached live SSH input in 124.47 seconds from launch. A native group run connected eight sessions in 2.26 seconds and reported both planned failures. A retry restored the restarted endpoint and kept all eight original sockets.
 - The desktop's recursive SFTP functions round-tripped a folder with nested Unicode and empty entries on real local OpenSSH. Cancellation and a daemon interruption preserved existing files. The retry matched SHA-256. [Transfer evidence](TEST_MATRIX.md#package-protocols-and-native-workflow-checks-at-75096df-2026-12-08)
+- Rapid typing in a native ten-terminal broadcast filled the per-terminal write queue. Seven shells started the command. The queue now batches successive keyboard chunks for the same live target and retains the paste and macro write boundaries. Repeating the 231-character command on the rebuilt package reached all ten shells. [Broadcast evidence](TEST_MATRIX.md#fast-native-broadcast-with-ten-saved-sessions-2026-12-08)
 
 ## Blocked
 

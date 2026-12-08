@@ -3,6 +3,22 @@ import type { IDisposable, Terminal } from "@xterm/xterm";
 const MAX_PENDING_INPUT_BYTES = 1024 * 1024;
 const MAX_PENDING_INPUT_WRITES = 128;
 
+type TerminalInputScope = {
+  workspaceId: string;
+  generation: number;
+  broadcast?: readonly string[];
+};
+
+type PendingInput = { data: string; bytes: number };
+
+type TerminalInputEntry = {
+  tail: Promise<unknown>;
+  bytes: number;
+  count: number;
+  failure?: unknown;
+  batch?: { input: PendingInput; scope: TerminalInputScope; write: Promise<unknown> };
+};
+
 export function listenTerminalInput(terminal: Terminal, onInput: (data: string, fromUser: boolean | undefined) => void): IDisposable {
   // shortcut: the pinned xterm only exposes the input origin internally, use the public signal when available.
   const { _core } = terminal as unknown as { _core?: { coreService?: { onUserInput?: (listener: () => void) => IDisposable } } };
@@ -18,31 +34,43 @@ export function listenTerminalInput(terminal: Terminal, onInput: (data: string, 
 
 /** Keep one IPC write in flight per native terminal, including paste and macros. */
 export class TerminalInputQueue {
-  private pending = new Map<string, { tail: Promise<unknown>; bytes: number; count: number; failure?: unknown }>();
+  private pending = new Map<string, TerminalInputEntry>();
 
-  enqueue(terminalId: string, data: string, send: () => Promise<unknown>, canDispatch?: () => boolean): Promise<unknown> {
+  enqueue(terminalId: string, data: string, send: (data: string) => Promise<unknown>, canDispatch?: () => boolean, scope?: TerminalInputScope): Promise<unknown> {
     const bytes = new TextEncoder().encode(data).byteLength;
-    const entry = this.pending.get(terminalId) ?? { tail: Promise.resolve(), bytes: 0, count: 0 };
-    if (entry.bytes + bytes > MAX_PENDING_INPUT_BYTES || entry.count >= MAX_PENDING_INPUT_WRITES) {
+    const entry: TerminalInputEntry = this.pending.get(terminalId) ?? { tail: Promise.resolve(), bytes: 0, count: 0 };
+    if (entry.failure !== undefined) return Promise.reject(entry.failure);
+    const previous = entry.batch;
+    const batch = previous && scope && previous.scope.workspaceId === scope.workspaceId
+      && previous.scope.generation === scope.generation && previous.scope.broadcast === scope.broadcast ? previous : undefined;
+    if (entry.bytes + bytes > MAX_PENDING_INPUT_BYTES || (!batch && entry.count >= MAX_PENDING_INPUT_WRITES)) {
       // Stop queued actions too: silently dropping part of a command is unsafe.
       entry.failure = new Error("Terminal input backlog is full. Pending input was cancelled; check the terminal before retrying.");
       return Promise.reject(entry.failure);
     }
     entry.bytes += bytes;
+    if (batch) {
+      batch.input.data += data;
+      batch.input.bytes += bytes;
+      return batch.write;
+    }
+    const input = { data, bytes };
     entry.count += 1;
     this.pending.set(terminalId, entry);
     const write = entry.tail.then(() => {
+      if (entry.batch?.input === input) entry.batch = undefined;
       if (entry.failure) throw entry.failure;
       if (canDispatch?.() === false) return;
-      return send();
+      return send(input.data);
     }).catch((error: unknown) => {
       entry.failure = error;
       throw error;
     }).finally(() => {
-      entry.bytes -= bytes;
+      entry.bytes -= input.bytes;
       entry.count -= 1;
       if (entry.count === 0) this.pending.delete(terminalId);
     });
+    entry.batch = scope ? { input, scope, write } : undefined;
     entry.tail = write;
     return write;
   }

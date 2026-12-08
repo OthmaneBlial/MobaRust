@@ -28,14 +28,42 @@ assert.deepEqual(origins, [["typed é", true], ["terminal reply", false], ["type
 const queue = new TerminalInputQueue();
 const gate = deferred();
 const sent = [];
+const paneBinding = { workspaceId: "pane", generation: 1 };
 const paste = queue.enqueue("pane", "paste", () => { sent.push("paste"); return gate.promise; });
-const key = queue.enqueue("pane", "key", async () => { sent.push("key"); });
+const key = queue.enqueue("pane", "key", async data => { sent.push(data); }, undefined, paneBinding);
 const macro = queue.enqueue("pane", "macro", async () => { sent.push("macro"); });
+const laterKey = queue.enqueue("pane", "later key", async data => { sent.push(data); }, undefined, paneBinding);
 await queue.enqueue("other", "key", async () => { sent.push("other"); });
 assert.deepEqual(sent, ["paste", "other"]);
 gate.resolve();
-await Promise.all([paste, key, macro]);
-assert.deepEqual(sent, ["paste", "other", "key", "macro"]);
+await Promise.all([paste, key, macro, laterKey]);
+assert.deepEqual(sent, ["paste", "other", "key", "macro", "later key"]);
+
+// Fast typing can deliver hundreds of xterm input events before a slow IPC
+// write finishes. The command should reach both recipients in full and in order.
+const burst = new TerminalInputQueue();
+const burstGate = deferred();
+const burstRecipients = ["slow", "fast"];
+const burstText = `printf '%s' '${"café 水 ".repeat(40)}'\r`;
+const burstSent = new Map(burstRecipients.map(id => [id, []]));
+const burstWrites = [];
+for (const char of burstText) {
+  for (const id of burstRecipients) {
+    burstWrites.push(burst.enqueue(id, char, async (chunk) => {
+      const output = burstSent.get(id);
+      output.push(chunk);
+      if (id === "slow" && output.length === 1) await burstGate.promise;
+    }, undefined, { workspaceId: id, generation: 1, broadcast: burstRecipients }));
+  }
+  if (burstWrites.length === burstRecipients.length) await tick();
+}
+const burstResults = Promise.allSettled(burstWrites);
+burstGate.resolve();
+assert.ok((await burstResults).every(result => result.status === "fulfilled"), "rapid typing must not overflow the write count");
+for (const chunks of burstSent.values()) {
+  assert.equal(chunks.join(""), burstText);
+  assert.equal(chunks.length, 2);
+}
 
 // An uncertain write cancels its followers rather than sending a command tail.
 const failed = deferred();
@@ -81,14 +109,14 @@ let activeRecipients = recipients;
 const inFlightBroadcast = queue.enqueue("pane", "a", () => broadcastGate.promise);
 const oldBroadcast = queue.enqueue("pane", "b", async () => {
   assert.fail("sent queued input from a retired broadcast");
-}, () => activeRecipients === recipients);
+}, () => activeRecipients === recipients, { ...paneBinding, broadcast: recipients });
 activeRecipients = null;
 activeRecipients = [...recipients];
-let nextBroadcastSent = false;
-const newBroadcast = queue.enqueue("pane", "c", async () => { nextBroadcastSent = true; });
+let nextBroadcastSent = "";
+const newBroadcast = queue.enqueue("pane", "c", async data => { nextBroadcastSent = data; }, undefined, { ...paneBinding, broadcast: activeRecipients });
 broadcastGate.resolve();
 await Promise.all([inFlightBroadcast, oldBroadcast, newBroadcast]);
-assert.equal(nextBroadcastSent, true);
+assert.equal(nextBroadcastSent, "c");
 
 // Byte pressure uses UTF-8 bytes, not JS string length. Overflow cancels queued
 // input, but the one write already in flight can have been partially delivered.
