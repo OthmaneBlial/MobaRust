@@ -4535,11 +4535,12 @@ function App() {
               const grouped = new Map(groupSessionsByFolder(remoteRows).map(([folder, sessions]) => [normalizeFolder(folder, "Unfiled"), sessions] as const));
               const nodes = folderTree(remoteRows.map((session) => normalizeFolder(session.folder, "Unfiled")));
               const sshIdsByFolder = sshSessionIdsByFolder(remoteRows);
-              const hidden = (path: string) => [...collapsedFolders].some((collapsed) => path !== collapsed && inFolder(path, collapsed));
+              const folded = search ? new Set<string>() : collapsedFolders;
+              const hidden = (path: string) => [...folded].some((collapsed) => path !== collapsed && inFolder(path, collapsed));
               const items: VirtualItem[] = [];
               for (const node of nodes) {
                 if (hidden(node.path)) continue;
-                const collapsed = collapsedFolders.has(node.path);
+                const collapsed = folded.has(node.path);
                 const sessions = collapsed ? [] : grouped.get(node.path) ?? [];
                 const ids = sshIdsByFolder.get(node.path) ?? [];
                 const sshCount = ids.length;
@@ -4580,7 +4581,7 @@ function App() {
                 <VirtualRows items={items} />
               </>;
             })()}
-  </>, [activeSavedId, collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, sessionAccents, togglePinnedGroup]);
+  </>, [activeSavedId, collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, search, sessionAccents, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const activeTunnelCount = tunnels.filter((tunnel) => !["stopped", "failed"].includes(tunnel.state)).length;
   const isDesktopTab = remoteProtocol === "rdp" || remoteProtocol === "vnc";
