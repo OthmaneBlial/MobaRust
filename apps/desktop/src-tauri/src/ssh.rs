@@ -4802,6 +4802,8 @@ mod tests {
     #[tokio::test]
     async fn failed_partial_download_cleanup_is_reported() {
         let directory = tempdir().unwrap();
+        let temporary = local_part_path(&directory.path().join("download.txt")).unwrap();
+        fs::create_dir(&temporary).unwrap();
         let open_file_path = directory.path().join("open-file");
         fs::write(&open_file_path, b"partial download").unwrap();
         let file = tokio::fs::OpenOptions::new()
@@ -4810,15 +4812,14 @@ mod tests {
             .await
             .unwrap();
 
-        let error = remove_partial_download(file, directory.path())
-            .await
-            .unwrap_err();
+        let error = remove_partial_download(file, &temporary).await.unwrap_err();
 
         assert!(matches!(
             error,
             mobarust_ssh::SshError::LocalPartialDownloadCleanupFailed
         ));
-        assert!(directory.path().exists());
+        assert!(error.to_string().contains("with .mobarust- in its name"));
+        assert!(temporary.is_dir());
     }
 
     #[test]

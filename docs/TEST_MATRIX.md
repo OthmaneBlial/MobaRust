@@ -349,6 +349,11 @@ All 500,000,000 bytes matched SHA-256 at the source, committed destination
 and downloaded copy. All five lab listeners stopped. This was an SSH library
 check. The corresponding transfer controls still need native interaction.
 
+The desktop download test and real OpenSSH upload test reproduced misleading
+cleanup messages for generated part names. Their checks now verify that the
+message identifies `.mobarust-` within the filename. The remote message also
+guides the user to reconnect and include hidden files when checking the folder.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

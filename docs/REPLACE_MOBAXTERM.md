@@ -72,6 +72,7 @@
 - At `8e67018`, the Apple Silicon package passed inspection and both full suites passed three times in a row. The packaged app opened eight loopback shells with two expected failures. A fresh launch held ten original strict OpenSSH sockets for 30 minutes idle, as did the `b383659` package. Both labs stopped. See [the latest checks](TEST_MATRIX.md#latest-package-and-protocol-checks-on-macos-2026-12-08).
 - On the same source, a cancelled SFTP upload and a daemon killed halfway through a second upload preserved the existing file. Reconnecting allowed explicit part cleanup and a full 500,000,000-byte retry with a matching SHA-256 round trip.
 - At `8e67018`, cross-target checking passed for the Windows x64 GNU workspace and the six Linux x64 musl crates listed in the matrix.
+- SFTP and SCP cleanup errors now explain how to identify remaining temporary files. The desktop and real OpenSSH tests reproduced the old misleading messages.
 
 ## Blocked
 

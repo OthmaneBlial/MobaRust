@@ -202,7 +202,7 @@ pub enum SshError {
     #[error("permissions target type is missing or unsupported; refresh and choose a known entry")]
     RemotePermissionsTargetUnsupported,
     #[error(
-        "operation failed and a temporary remote file could not be removed; inspect the destination folder for a hidden .mobarust-* file"
+        "The operation failed and a temporary file could not be removed from the server. Reconnect and look for names containing .mobarust- in the destination folder, including hidden files."
     )]
     RemoteTemporaryCleanupFailed,
     #[error("remote text file exceeds the 4 MiB editor limit")]
@@ -218,7 +218,7 @@ pub enum SshError {
     #[error("{}", local_file_error_message(.0))]
     LocalIo(#[source] std::io::Error),
     #[error(
-        "transfer failed and the partial download could not be removed; inspect the destination folder for a hidden .mobarust.part file"
+        "The download failed and its temporary file could not be removed. Check the destination folder for a hidden file with .mobarust- in its name and a .part extension."
     )]
     LocalPartialDownloadCleanupFailed,
     #[error("SFTP transfer cancelled")]

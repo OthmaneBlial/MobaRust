@@ -2425,18 +2425,22 @@ fn connects_to_a_reproducible_local_sshd_fixture_with_a_real_pty_shell() {
             .path()
             .join(format!("mobarust-upload-cleanup-{}", std::process::id()));
         fs::create_dir(&cleanup_directory).expect("create upload cleanup fixture directory");
-        let cleanup_temporary = cleanup_directory.join(".partial.part");
+        let cleanup_temporary = cleanup_directory.join(".existing.bin.mobarust-fixture.part");
         let cleanup_destination = cleanup_directory.join("existing.bin");
         fs::create_dir(&cleanup_temporary).expect("create unremovable temporary fixture");
         fs::write(&cleanup_destination, b"existing destination")
             .expect("create existing upload destination");
         let cleanup_temporary = cleanup_temporary.to_string_lossy().into_owned();
         let cleanup_destination = cleanup_destination.to_string_lossy().into_owned();
+        let cleanup_error = sftp
+            .promote_uploaded_file(&cleanup_temporary, &cleanup_destination, false)
+            .await
+            .unwrap_err();
         assert!(matches!(
-            sftp.promote_uploaded_file(&cleanup_temporary, &cleanup_destination, false)
-                .await,
-            Err(SshError::RemoteTemporaryCleanupFailed)
+            cleanup_error,
+            SshError::RemoteTemporaryCleanupFailed
         ));
+        assert!(cleanup_error.to_string().contains("names containing .mobarust-"));
         assert!(Path::new(&cleanup_temporary).is_dir());
         fs::remove_dir_all(&cleanup_directory).expect("remove upload cleanup fixture directory");
         assert!(
