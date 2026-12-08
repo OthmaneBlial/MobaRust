@@ -277,6 +277,9 @@ type SerialSessionEvent = {
   error?: string | null;
 };
 
+type TerminalPasteSource = string | (() => Promise<string>);
+type TerminalPreferences = TerminalAppearance & { rightClickPaste: boolean };
+
 type TerminalViewportProps = {
   label: string;
   theme: ITheme;
@@ -292,10 +295,11 @@ type TerminalViewportProps = {
   cursorBlink: boolean;
   copyOnSelect: boolean;
   confirmMultilinePaste: boolean;
+  rightClickPaste: boolean;
   onStatusChange: (workspaceId: string, status: TerminalStatus) => void;
   onNativeTerminalId: (workspaceId: string, terminalId: string | null) => void;
   onInput: (workspaceId: string, terminalId: string, data: string, fromUser: boolean | undefined) => void;
-  onTerminalPaste: (workspaceId: string, nativeId: string | null, data: string, confirmationEnabled: boolean) => Promise<boolean>;
+  onTerminalPaste: (workspaceId: string, nativeId: string | null, data: TerminalPasteSource, confirmationEnabled: boolean) => Promise<boolean>;
   onTerminalReady: (workspaceId: string, terminal: Terminal, searchAddon: SearchAddon) => void;
   onTerminalDisposed: (workspaceId: string) => void;
   onSearchResults: (workspaceId: string, resultIndex: number, resultCount: number) => void;
@@ -823,13 +827,14 @@ function auditProtocol(protocol: string | null | undefined): AuditProtocol | nul
     : null;
 }
 
-function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, copyOnSelect, confirmMultilinePaste, onStatusChange, onNativeTerminalId, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
+function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, copyOnSelect, confirmMultilinePaste, rightClickPaste, onStatusChange, onNativeTerminalId, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalIdRef = useRef<string | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const terminalOptionsRef = useRef({ fontSize, fontFamily, scrollbackLines, cursorBlink, theme });
   const fitTerminalRef = useRef<(() => void) | null>(null);
   const confirmMultilinePasteRef = useRef(confirmMultilinePaste);
+  const rightClickPasteRef = useRef(rightClickPaste);
   const copyOnSelectRef = useRef(copyOnSelect);
   useEffect(() => { copyOnSelectRef.current = copyOnSelect; }, [copyOnSelect]);
 
@@ -848,7 +853,8 @@ function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessio
 
   useEffect(() => {
     confirmMultilinePasteRef.current = confirmMultilinePaste;
-  }, [confirmMultilinePaste]);
+    rightClickPasteRef.current = rightClickPaste;
+  }, [confirmMultilinePaste, rightClickPaste]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -945,6 +951,19 @@ function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessio
       });
     };
     host.addEventListener("paste", onPaste, true);
+    const onContextMenu = (event: MouseEvent) => {
+      if (!IS_TAURI || !rightClickPasteRef.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void onTerminalPaste(workspaceId, terminalIdRef.current, async () => {
+        try {
+          return await navigator.clipboard.readText();
+        } catch {
+          throw new Error("Clipboard text is unavailable. Use the keyboard paste shortcut.");
+        }
+      }, confirmMultilinePasteRef.current);
+    };
+    host.addEventListener("contextmenu", onContextMenu, true);
 
     const boot = async () => {
       onStatusChange(workspaceId, "starting");
@@ -1074,6 +1093,7 @@ function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessio
       searchResults.dispose();
       terminalLinks.dispose();
       host.removeEventListener("paste", onPaste, true);
+      host.removeEventListener("contextmenu", onContextMenu, true);
       resizeObserver.disconnect();
       fitTerminalRef.current = null;
       window.cancelAnimationFrame(initialFitFrame);
@@ -1554,12 +1574,16 @@ function App() {
   const [settings, setSettings] = useState<AppSettings>(() => ({ ...defaultSettings, general: { ...defaultSettings.general, theme: cachedTheme() } }));
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const colorTheme: ColorTheme = settings.general.theme === "system" ? (systemDark ? "dark" : "light") : settings.general.theme;
-  const [terminalAppearance, setTerminalAppearance] = useState(() => terminalAppearanceFromPrefs(readUiPref("terminalFont"), readUiPref("terminalPalette")));
+  const [terminalAppearance, setTerminalAppearance] = useState<TerminalPreferences>(() => ({
+    ...terminalAppearanceFromPrefs(readUiPref("terminalFont"), readUiPref("terminalPalette")),
+    rightClickPaste: readUiPref("rightClickPaste") === "1",
+  }));
   const terminalTheme = terminalThemes[terminalAppearance.palette === "follow" ? colorTheme : terminalAppearance.palette];
   const terminalFont = terminalFonts[terminalAppearance.font].family;
-  const updateTerminalAppearance = useCallback((appearance: TerminalAppearance) => {
+  const updateTerminalAppearance = useCallback((appearance: TerminalPreferences) => {
     writeUiPref("terminalFont", appearance.font);
     writeUiPref("terminalPalette", appearance.palette);
+    writeUiPref("rightClickPaste", appearance.rightClickPaste ? "1" : "0");
     setTerminalAppearance(appearance);
   }, []);
   const [themeSaving, setThemeSaving] = useState(false);
@@ -2047,11 +2071,11 @@ function App() {
       .catch((error) => setConnectionError(`Terminal input failed: ${String(error)}. Some selected terminals may have received it; check before retrying.`));
   }, [recordTerminalInput, writeTerminalInput]);
 
-  const handleTerminalPaste = useCallback(async (workspaceId: string, nativeId: string | null, data: string, confirmationEnabled: boolean) => {
-    const approve = () => shouldConfirmTerminalPaste(data, confirmationEnabled)
+  const handleTerminalPaste = useCallback(async (workspaceId: string, nativeId: string | null, input: TerminalPasteSource, confirmationEnabled: boolean) => {
+    const approve = (data: string) => shouldConfirmTerminalPaste(data, confirmationEnabled)
       ? confirmAction("This paste contains multiple lines. The receiving shells may execute them. Send to the selected terminals?")
       : Promise.resolve(true);
-    if (!IS_TAURI) return !await approve();
+    if (!IS_TAURI) return typeof input !== "string" || !await approve(input);
     const broadcast = broadcastTargetsRef.current;
     if (broadcast && !broadcast.includes(workspaceId)) return true;
     const targetIds = [...new Set(broadcast ?? [workspaceId])];
@@ -2069,18 +2093,26 @@ function App() {
       }
       return bindings;
     };
+    let data: string | undefined;
+    let dispatchStarted = false;
     try {
-      const targets = await approveTerminalPaste(currentTargets, approve);
-      if (!targets) {
+      const targets = await approveTerminalPaste(currentTargets, async () => {
+        data = typeof input === "string" ? input : await input();
+        return Boolean(data && currentTargets()) && await approve(data);
+      });
+      if (data === "") return true;
+      if (!targets || data === undefined) {
         setSessionNotice("Paste cancelled or its selected terminals changed. No input was sent.");
         return true;
       }
       setSessionNotice(null);
       setConnectionError(null);
       recordTerminalInput(workspaceId, prepareTerminalPaste(data, source!.modes.bracketedPasteMode && source!.options.ignoreBracketedPasteMode !== true));
+      const approvedText = data;
+      dispatchStarted = true;
       await settleTerminalWrites([...targets].map(([id, target]) => {
         const terminal = terminals.get(id)!;
-        return writeTerminalInput(id, target, prepareTerminalPaste(data, terminal.modes.bracketedPasteMode && terminal.options.ignoreBracketedPasteMode !== true), () => {
+        return writeTerminalInput(id, target, prepareTerminalPaste(approvedText, terminal.modes.bracketedPasteMode && terminal.options.ignoreBracketedPasteMode !== true), () => {
           const current = currentTargets();
           if (current?.size !== targets.size || [...targets].some(([workspace, native]) => current.get(workspace) !== native)) {
             throw new Error("paste targets changed; queued input was not sent");
@@ -2088,7 +2120,7 @@ function App() {
         }, broadcast ?? undefined);
       }));
     } catch (error) {
-      setConnectionError(`Terminal paste failed: ${String(error)}. Some selected terminals may have received it; check before retrying.`);
+      setConnectionError(`Terminal paste failed: ${String(error)}${dispatchStarted ? " Some selected terminals may have received it. Check before retrying." : ""}`);
     }
     return true;
   }, [recordTerminalInput, writeTerminalInput]);
@@ -2439,7 +2471,7 @@ function App() {
     }
   }, []);
 
-  const saveSettings = useCallback(async (next: AppSettings, appearance: TerminalAppearance) => {
+  const saveSettings = useCallback(async (next: AppSettings, appearance: TerminalPreferences) => {
     setSettingsError(null);
     try {
       const saved = IS_TAURI ? await invoke<AppSettings>("settings_save", { settings: next }) : next;
@@ -2502,7 +2534,7 @@ function App() {
     try {
       const reset = IS_TAURI ? await invoke<AppSettings>("settings_reset") : defaultSettings;
       setSettings(reset);
-      updateTerminalAppearance(terminalAppearanceFromPrefs(null, null));
+      updateTerminalAppearance({ ...terminalAppearanceFromPrefs(null, null), rightClickPaste: false });
       setSettingsOpen(false);
       setSessionNotice("Settings reset to defaults.");
       setConnectionError(null);
@@ -4527,8 +4559,8 @@ function App() {
 
   const renderTerminalPane = useCallback((terminal: WorkspaceTerminal) => {
     const isDesktop = (terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc") && terminal.remoteDesktopRequest;
-    return isDesktop ? <RemoteDesktopViewport workspaceId={terminal.id} instanceKey={terminal.instanceKey} request={terminal.remoteDesktopRequest!} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} /> : <TerminalViewport label={terminal.label} theme={terminalTheme} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} copyOnSelect={settings.terminal.copyOnSelect} confirmMultilinePaste={settings.general.confirmMultilinePaste} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onSearchResults={handleSearchResults} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} />;
-  }, [terminalTheme, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleSearchResults, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.general.confirmMultilinePaste, settings.terminal.copyOnSelect, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
+    return isDesktop ? <RemoteDesktopViewport workspaceId={terminal.id} instanceKey={terminal.instanceKey} request={terminal.remoteDesktopRequest!} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} /> : <TerminalViewport label={terminal.label} theme={terminalTheme} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} copyOnSelect={settings.terminal.copyOnSelect} confirmMultilinePaste={settings.general.confirmMultilinePaste} rightClickPaste={terminalAppearance.rightClickPaste} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onSearchResults={handleSearchResults} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} />;
+  }, [terminalTheme, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleSearchResults, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.general.confirmMultilinePaste, settings.terminal.copyOnSelect, settings.terminal.cursorBlink, settings.terminal.scrollbackLines, terminalAppearance.rightClickPaste]);
 
   if (closing) return <main className={`app-shell shutdown-state theme-${colorTheme}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>Closing MobaRust</h1><p>Closing local terminals and finishing SSH file cleanup before exiting.</p></section></main>;
 
@@ -6199,7 +6231,7 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
   );
 }
 
-function SettingsModal({ settings, terminalAppearance, error, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: { settings: AppSettings; terminalAppearance: TerminalAppearance; error: string | null; portableVaultStatus: PortableVaultStatus | null; onClose: () => void; onSave: (settings: AppSettings, appearance: TerminalAppearance) => void; onReset: () => void; onExport: () => Promise<void>; onImport: () => Promise<void>; onExportDiagnostics: () => Promise<void>; onPortableCreate: (passphrase: string) => Promise<void>; onPortableUnlock: (passphrase: string) => Promise<void>; onPortableLock: () => Promise<void> }) {
+function SettingsModal({ settings, terminalAppearance, error, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: { settings: AppSettings; terminalAppearance: TerminalPreferences; error: string | null; portableVaultStatus: PortableVaultStatus | null; onClose: () => void; onSave: (settings: AppSettings, appearance: TerminalPreferences) => void; onReset: () => void; onExport: () => Promise<void>; onImport: () => Promise<void>; onExportDiagnostics: () => Promise<void>; onPortableCreate: (passphrase: string) => Promise<void>; onPortableUnlock: (passphrase: string) => Promise<void>; onPortableLock: () => Promise<void> }) {
   const [theme, setTheme] = useState(settings.general.theme);
   const [confirmMultilinePaste, setConfirmMultilinePaste] = useState(settings.general.confirmMultilinePaste);
   const [fontSize, setFontSize] = useState(String(settings.appearance.fontSize));
@@ -6289,6 +6321,7 @@ function SettingsModal({ settings, terminalAppearance, error, portableVaultStatu
             <label>Scrollback lines<input type="number" min="100" max="100000" value={scrollbackLines} onChange={(event) => setScrollbackLines(event.target.value)} /><small>100–100,000 lines.</small></label>
             <label className="settings-check"><input type="checkbox" checked={cursorBlink} onChange={(event) => setCursorBlink(event.target.checked)} /> Cursor blink</label>
             <label className="settings-check"><input type="checkbox" checked={copyOnSelect} onChange={(event) => setCopyOnSelect(event.target.checked)} /> Copy on select</label>
+            <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste</label>
             <label className="settings-check"><input type="checkbox" checked={confirmMultilinePaste} onChange={(event) => setConfirmMultilinePaste(event.target.checked)} /> Confirm multiline paste</label>
           </div>
         </div>

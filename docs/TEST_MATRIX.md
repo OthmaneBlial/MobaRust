@@ -165,6 +165,12 @@ Chromium also changed the color of an open SSH profile and a saved Telnet
 profile. The sidebar, existing SSH tab and new Telnet tab showed the chosen
 accents. Reload kept the colors, and resetting the SSH color restored its
 folder accent.
+With a simulated clipboard provider, Chromium verified opt-in right-click
+paste to a single pane and confirmed multiline paste to two selected panes.
+Stopping and restarting the same broadcast during the clipboard read
+cancelled the old paste. Cancelling confirmation and refusing clipboard
+access also produced zero writes. Native clipboard permission and input
+remain open.
 
 Additional evidence for B: a mouse drag starting four pixels beside the
 one-pixel split divider left the ratio at 50% in Chromium. With the wider
