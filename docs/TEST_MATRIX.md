@@ -615,6 +615,17 @@ source file remained in place. The computer-control drag did not establish
 that the drop reached the app window, so the result remains inconclusive.
 The test app exited and all five fixture ports were clear.
 
+## Native upload picker limit at 974ee5c (2026-12-08)
+
+The unsigned Apple Silicon package passed `cargo xtask package-check`.
+Its executable SHA-256 was
+`8ae6cd0404dd5f1ccb2d59d41e1d4eac44395e53911078327359e2ef1762ab89`.
+In an isolated app connected to disposable OpenSSH, the native file picker
+selected 17 generated files. It reported the 16-file limit and instructed
+the user to split the selection. The transfer count stayed at zero and none
+of the 17 files appeared on the server. The app exited, the lab stopped and
+its five ports were clear.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format
