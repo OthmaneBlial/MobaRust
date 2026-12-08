@@ -73,6 +73,7 @@
 - On the same source, a cancelled SFTP upload and a daemon killed halfway through a second upload preserved the existing file. Reconnecting allowed explicit part cleanup and a full 500,000,000-byte retry with a matching SHA-256 round trip.
 - At `8e67018`, cross-target checking passed for the Windows x64 GNU workspace and the six Linux x64 musl crates listed in the matrix.
 - SFTP and SCP cleanup errors now explain how to identify remaining temporary files. The desktop and real OpenSSH tests reproduced the old misleading messages.
+- The third complete pass at `f805d65` stopped before the two-bastion test because a fixture daemon exited before binding. A separate regression reproduced the released-port window. The fixture now keeps its loopback reservation through configuration and selects its ports outside the default ephemeral ranges.
 
 ## Blocked
 

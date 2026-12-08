@@ -10,8 +10,11 @@ configuration.
   files they created. The local SSH server also uses its fixture directory for
   every remote path and directory listing; it never enumerates or writes the
   system `/tmp` directory.
-- Network fixtures bind to `127.0.0.1` or `::1` on an OS-assigned port. Tests do not use
-  public hostnames, LAN addresses, cloud instances, or production endpoints.
+- Network fixtures bind to `127.0.0.1` or `::1`. Most use an OS-assigned port.
+  The OpenSSH integration daemon needs an explicit port. Its fixture reserves
+  a free port below the default macOS and Linux ephemeral ranges and holds it
+  through configuration. Tests do not use public hostnames, LAN addresses,
+  cloud instances, or production endpoints.
 - SSH tests generate fixture host/client keys in the temporary test directory.
   They pass an explicit fixture `known_hosts` path and never read `~/.ssh`,
   `SSH_AUTH_SOCK`, GitHub keys, or a user's private key.

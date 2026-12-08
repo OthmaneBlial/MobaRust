@@ -1094,7 +1094,7 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
             fixture.child.kill().unwrap();
             fixture.child.wait().unwrap();
             let config = fixture.directory.path().join("sshd_config");
-            let settings = fs::read_to_string(&config).unwrap().replace("LogLevel QUIET", "LogLevel DEBUG1");
+            let settings = fs::read_to_string(&config).unwrap().replace("LogLevel ERROR", "LogLevel DEBUG1");
             // OpenSSH's packet-length estimate makes 256 KiB rekey before
             // nearly every full packet at a 32 KiB maximum channel packet.
             fs::write(&config, format!("{settings}\nRekeyLimit 1M\n")).unwrap();
@@ -3330,7 +3330,8 @@ fn windows_mobaxterm_export_connects_through_its_gateway_to_local_sshd() {
     });
 }
 
-static STARTING_SSHD: Mutex<()> = Mutex::new(());
+const SSHD_TEST_PORTS: std::ops::Range<u16> = 18000..22000;
+static NEXT_SSHD_PORT: Mutex<Option<u16>> = Mutex::new(None);
 
 struct LocalSshd {
     child: Child,
@@ -3457,11 +3458,15 @@ exit "$xauth_result"
             .replace('"', "\\\"");
         let config = directory.path().join("sshd_config");
         let ipv6_listener = if ipv6 { "ListenAddress ::1\n" } else { "" };
-        // Keep parallel fixtures from selecting the same port before sshd binds.
-        let _starting = STARTING_SSHD
+        // Keep a fixture's port out of subsequent selections during daemon restarts.
+        let mut next_port = NEXT_SSHD_PORT
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let port = reserve_port()?;
+        let next_port = next_port.get_or_insert_with(|| {
+            SSHD_TEST_PORTS.start + (std::process::id() % SSHD_TEST_PORTS.len() as u32) as u16
+        });
+        let reservation = reserve_port(next_port, ipv6)?;
+        let port = reservation.0.local_addr()?.port();
         fs::write(
             &known_hosts,
             format!("[127.0.0.1]:{port} {host_key_material}\n"),
@@ -3469,12 +3474,14 @@ exit "$xauth_result"
         fs::write(
             &config,
             format!(
-                "Port {port}\nListenAddress 127.0.0.1\n{ipv6_listener}HostKey {}\nAuthorizedKeysFile {}\nPidFile \"{home}/sshd.pid\"\nSubsystem sftp internal-sftp -d \"{home}\"\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitUserRC no\nPermitUserEnvironment no\nUsePAM no\nStrictModes no\nAllowTcpForwarding yes\nAcceptEnv MOBARUST_FIXTURE\nSetEnv \"HOME={home}\" \"ZDOTDIR={home}\" \"XDG_CONFIG_HOME={home}\" \"XAUTHORITY={home}/.Xauthority\" BASH_ENV=/dev/null ENV=/dev/null\n{x11_config}AllowUsers {username}\nPrintMotd no\nUseDNS no\nLogLevel QUIET\n",
+                "Port {port}\nListenAddress 127.0.0.1\n{ipv6_listener}HostKey {}\nAuthorizedKeysFile {}\nPidFile \"{home}/sshd.pid\"\nSubsystem sftp internal-sftp -d \"{home}\"\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitUserRC no\nPermitUserEnvironment no\nUsePAM no\nStrictModes no\nAllowTcpForwarding yes\nAcceptEnv MOBARUST_FIXTURE\nSetEnv \"HOME={home}\" \"ZDOTDIR={home}\" \"XDG_CONFIG_HOME={home}\" \"XAUTHORITY={home}/.Xauthority\" BASH_ENV=/dev/null ENV=/dev/null\n{x11_config}AllowUsers {username}\nPrintMotd no\nUseDNS no\nLogLevel ERROR\n",
                 host_key.display(),
                 authorized_keys.display(),
             ),
         )?;
 
+        // The daemon needs to bind its own sockets after the config is complete.
+        drop(reservation);
         let child = spawn_sshd(&config, Stdio::inherit())?;
 
         Ok(Self {
@@ -3534,6 +3541,22 @@ fn wait_for_sshd(child: &mut Child, pid_file: &Path) -> std::io::Result<()> {
         }
         std::thread::sleep(Duration::from_millis(25));
     }
+}
+
+#[test]
+fn fixture_reservation_holds_its_port_until_launch() {
+    let mut next_port = SSHD_TEST_PORTS.start;
+    let reservation = reserve_port(&mut next_port, false).unwrap();
+    let port = reservation.0.local_addr().unwrap().port();
+    assert_eq!(
+        std::net::TcpListener::bind(("127.0.0.1", port))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::AddrInUse
+    );
+    drop(reservation);
+    let successor = reserve_port(&mut next_port, false).unwrap();
+    assert_ne!(successor.0.local_addr().unwrap().port(), port);
 }
 
 #[test]
@@ -3640,7 +3663,31 @@ fn clear_credential_environment(command: &mut Command) {
     }
 }
 
-fn reserve_port() -> Result<u16, Box<dyn std::error::Error>> {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-    Ok(listener.local_addr()?.port())
+fn reserve_port(
+    next: &mut u16,
+    ipv6: bool,
+) -> std::io::Result<(std::net::TcpListener, Option<std::net::TcpListener>)> {
+    for _ in SSHD_TEST_PORTS {
+        let port = *next;
+        *next = if port + 1 == SSHD_TEST_PORTS.end {
+            SSHD_TEST_PORTS.start
+        } else {
+            port + 1
+        };
+        let reserve = || -> std::io::Result<_> {
+            let ipv4 = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
+            let ipv6 = ipv6
+                .then(|| std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)))
+                .transpose()?;
+            Ok((ipv4, ipv6))
+        };
+        match reserve() {
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => continue,
+            result => return result,
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AddrNotAvailable,
+        "no loopback OpenSSH fixture port is available",
+    ))
 }
