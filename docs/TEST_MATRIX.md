@@ -657,6 +657,12 @@ without a mouse created a marker with the expected bytes in the isolated
 home. The app exited. The focus helper's unit checks still cover a later
 selection change, another editable field, hidden panes and open dialogs.
 
+On the same executable at `dfebf05`, Cmd+N was also used while the
+original local terminal had focus. The new terminal received a typed
+command and wrote the expected marker in the isolated home. Opening another
+terminal and immediately using Cmd+K left focus in Quick Connect, where a
+test address was typed. Escape closed the dialog and the app exited.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format
