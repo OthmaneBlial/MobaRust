@@ -4821,8 +4821,13 @@ function App() {
         onToggle={(id) => setBroadcastTargetIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
         onEnable={() => {
           if (broadcastTargetIds.length === 0 || broadcastTargetIds.some((id) => terminalAuditStateRef.current.get(id) !== "connected")) {
-            setConnectionError("Select only ready terminals before enabling broadcast.");
-            return;
+            return "Select only ready terminals before enabling broadcast.";
+          }
+          if (broadcastTargetIds.some((id) => {
+            const nativeId = nativeTerminalIdsRef.current.get(id);
+            return nativeId !== undefined && terminalInputQueueRef.current.hasPendingWrites(nativeId);
+          })) {
+            return "A selected terminal is still sending earlier input. Wait, then check its command line before enabling broadcast.";
           }
           const firstTarget = broadcastTargetIds.includes(selectedTerminalId) ? selectedTerminalId : broadcastTargetIds[0];
           setBroadcastFocusId(firstTarget);
@@ -5904,8 +5909,9 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
   selectedIds: string[];
   onClose: () => void;
   onToggle: (id: string) => void;
-  onEnable: () => void;
+  onEnable: () => string | void;
 }) {
+  const [enableError, setEnableError] = useState<string | null>(null);
   const ready = new Set(terminals.filter(({ status, remoteProtocol }) => status === "connected" && remoteProtocol !== "rdp" && remoteProtocol !== "vnc").map(({ id }) => id));
   const targetLabels = broadcastTargetLabels(terminals);
   const canEnable = selectedIds.length > 0 && selectedIds.every((id) => ready.has(id));
@@ -5924,14 +5930,14 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
         const isReady = ready.has(terminal.id);
         const checked = selectedIds.includes(terminal.id);
         return <label className={`macro-target ${isReady ? "" : "disabled"}`} key={terminal.id}>
-          <input type="checkbox" disabled={!isReady && !checked} checked={checked} onChange={() => onToggle(terminal.id)} />
+          <input type="checkbox" disabled={!isReady && !checked} checked={checked} onChange={() => { setEnableError(null); onToggle(terminal.id); }} />
           <span title={targetLabels.get(terminal.id)}>{targetLabels.get(terminal.id)}</span>
           <small>{isReady ? (terminal.remoteHost ?? "Local shell") : terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc" ? "Remote desktop" : terminal.status}</small>
         </label>;
       })}</div>
       <div className="session-editor-footer">
-        <span className="remote-editor-safety"><ShieldCheck size={13} /> {selectedIds.some((id) => !ready.has(id)) ? "Remove disconnected targets to begin." : "Input starts when you enable broadcast."}</span>
-        <div><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button type="button" className="primary-button" onClick={onEnable} disabled={!canEnable}><Radio size={14} /> Enable broadcast</button></div>
+        <span className="remote-editor-safety" role={enableError ? "alert" : undefined}><ShieldCheck size={13} /> {enableError ?? (selectedIds.some((id) => !ready.has(id)) ? "Remove disconnected targets to begin." : "Input starts when you enable broadcast.")}</span>
+        <div><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button type="button" className="primary-button" onClick={() => setEnableError(onEnable() ?? null)} disabled={!canEnable}><Radio size={14} /> Enable broadcast</button></div>
       </div>
     </section>
   </Modal>;

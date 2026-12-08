@@ -487,6 +487,21 @@ the transfer code directly. The full check, the loopback protocol lab and the
 unsigned Apple Silicon package check passed. The protocol lab ran 125 desktop
 tests and released its fixture daemons.
 
+## Broadcast activation with unfinished input (2026-12-08)
+
+Chromium drove the current workspace with simulated Tauri writes. The
+previous UI let a new broadcast start while writes from a stopped one were
+still in flight. A late refusal left just one of two selected terminals with
+the new input. The fixed dialog stayed open with a message to wait and check
+the selected terminal. At 1100×680 the message fit in the viewport. An
+explicit retry after both writes finished sent fresh input to both terminals.
+
+A separate check refused a write during an active broadcast. Both panes
+showed paused input. The remaining queued keystroke, new typing and paste
+sent no further writes. Escape stopped broadcast, and an explicit activation
+sent fresh input to both panes. The frontend unit suite, type check, lint and
+build also passed.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

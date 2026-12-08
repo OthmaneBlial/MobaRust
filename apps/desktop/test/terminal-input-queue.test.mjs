@@ -34,9 +34,12 @@ const key = queue.enqueue("pane", "key", async data => { sent.push(data); }, und
 const macro = queue.enqueue("pane", "macro", async () => { sent.push("macro"); });
 const laterKey = queue.enqueue("pane", "later key", async data => { sent.push(data); }, undefined, paneBinding);
 await queue.enqueue("other", "key", async () => { sent.push("other"); });
+assert.equal(queue.hasPendingWrites("pane"), true);
+assert.equal(queue.hasPendingWrites("other"), false);
 assert.deepEqual(sent, ["paste", "other"]);
 gate.resolve();
 await Promise.all([paste, key, macro, laterKey]);
+assert.equal(queue.hasPendingWrites("pane"), false);
 assert.deepEqual(sent, ["paste", "other", "key", "macro", "later key"]);
 
 // Fast typing can deliver hundreds of xterm input events before a slow IPC
@@ -72,6 +75,7 @@ const follower = queue.enqueue("pane", "tail", async () => { assert.fail("sent a
 const failures = Promise.allSettled([first, follower]);
 failed.reject(new Error("delivery uncertain"));
 assert.ok((await failures).every(result => result.status === "rejected"));
+assert.equal(queue.hasPendingWrites("pane"), false);
 await queue.enqueue("pane", "reviewed retry", async () => {});
 
 // A reconnect can keep its native ID. Recheck the generation when dispatching.

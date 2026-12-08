@@ -36,6 +36,10 @@ export function listenTerminalInput(terminal: Terminal, onInput: (data: string, 
 export class TerminalInputQueue {
   private pending = new Map<string, TerminalInputEntry>();
 
+  hasPendingWrites(terminalId: string): boolean {
+    return this.pending.has(terminalId);
+  }
+
   enqueue(terminalId: string, data: string, send: (data: string) => Promise<unknown>, canDispatch?: () => boolean, scope?: TerminalInputScope): Promise<unknown> {
     const bytes = new TextEncoder().encode(data).byteLength;
     const entry: TerminalInputEntry = this.pending.get(terminalId) ?? { tail: Promise.resolve(), bytes: 0, count: 0 };

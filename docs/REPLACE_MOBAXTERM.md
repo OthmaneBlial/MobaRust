@@ -2,7 +2,7 @@
 
 ## Now
 
-- The `3a9bfc4` package passed the native ten-terminal broadcast regression and an endurance run is underway. A console lock interrupted the second native pass. Prepare the updated Mac package and repeat the validation suites for the recursive download fix.
+- The `3a9bfc4` package passed the native ten-terminal broadcast regression and an endurance run is underway. A console lock interrupted the second native pass. Repeat the package and protocol checks with the broadcast activation fix.
 
 ## Queue
 
@@ -82,6 +82,7 @@
 - At `3a9bfc4`, both full suites passed three times. The rebuilt app imported a fresh generated catalog and reached live SSH input in 77.44 seconds. Native folder downloads and uploads matched SHA-256. A 500,000,000-byte download and an explicit upload replacement matched too. Cancelling and killing SSH near the midpoint each preserved the original download.
 - The `3a9bfc4` app carried the same loopback HTTP response over local forwarding, remote forwarding and SOCKS5. The occupied local port was refused and a daemon interruption released all three listeners. A separate native process retained 200 profiles and reopened saved connections after `SIGKILL` during a catalog write. [Native transfer, tunnel and recovery checks](TEST_MATRIX.md#native-files-tunnels-and-catalog-recovery-at-3a9bfc4-2026-12-08)
 - Recursive SFTP downloads report when two server names resolve to the same destination. The encrypted fixture confirmed that the first completed file keeps its bytes and colliding directories stop before any child files are written. [Recursive download checks](TEST_MATRIX.md#recursive-sftp-download-name-collisions-2026-12-08)
+- Broadcast checks the chosen terminal queues before enabling. Chromium reproduced partial delivery on immediate reactivation, verified the wait message and sent fresh input to both terminals after the earlier writes ended. [Broadcast activation checks](TEST_MATRIX.md#broadcast-activation-with-unfinished-input-2026-12-08)
 
 ## Blocked
 
