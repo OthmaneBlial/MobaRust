@@ -551,6 +551,8 @@ pub enum SshCredentials {
         username: String,
         path: PathBuf,
         passphrase: Option<Secret>,
+        /// Asked only when the key is encrypted and no passphrase was supplied.
+        responder: Option<InteractiveResponder>,
     },
     Agent {
         username: String,
@@ -599,6 +601,7 @@ impl SshCredentials {
             username: username.into(),
             path: path.into(),
             passphrase: passphrase.map(|value| Secret::new(value)),
+            responder: None,
         }
     }
 
@@ -611,6 +614,25 @@ impl SshCredentials {
             username: username.into(),
             path: path.into(),
             passphrase,
+            responder: None,
+        }
+    }
+
+    /// Ask for the passphrase, after host-key verification, if the key needs one.
+    pub fn private_key_prompt<F, Fut>(
+        username: impl Into<String>,
+        path: impl Into<PathBuf>,
+        mut responder: F,
+    ) -> Self
+    where
+        F: FnMut(KeyboardInteractiveChallenge) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Vec<Secret>, SshError>> + Send + 'static,
+    {
+        Self::PrivateKey {
+            username: username.into(),
+            path: path.into(),
+            passphrase: None,
+            responder: Some(Box::new(move |challenge| Box::pin(responder(challenge)))),
         }
     }
 
@@ -1253,9 +1275,15 @@ impl SshConnection {
         } else {
             options.timeout
         };
+        let credentials = tokio::time::timeout(
+            INTERACTIVE_AUTH_TIMEOUT,
+            unlock_private_key(&mut handle, options.credentials),
+        )
+        .await
+        .map_err(|_| SshError::Timeout)??;
         let authentication = tokio::time::timeout(
             authentication_timeout,
-            authenticate(&mut handle, options.credentials),
+            authenticate(&mut handle, credentials),
         )
         .await
         .map_err(|_| SshError::Timeout)??;
@@ -2304,6 +2332,7 @@ async fn authenticate(
             username,
             path,
             passphrase,
+            ..
         } => {
             let key = load_private_key(&path, passphrase.as_ref().map(Secret::as_str))?;
             let hash = handle
@@ -2327,10 +2356,89 @@ async fn authenticate(
     }
 }
 
+async fn ask_responder(
+    handle: &mut client::Handle<ClientHandler>,
+    responder: &mut InteractiveResponder,
+    challenge: KeyboardInteractiveChallenge,
+) -> Result<Vec<Secret>, SshError> {
+    let count = challenge.prompts.len();
+    let response_future = responder(challenge);
+    let responses = tokio::select! {
+        biased;
+        _ = &mut *handle => return Err(SshError::Transport(russh::Error::Disconnect)),
+        result = response_future => result?,
+    };
+    if responses.len() != count
+        || responses
+            .iter()
+            .any(|response| response.as_str().len() > MAX_KEYBOARD_INTERACTIVE_RESPONSE_BYTES)
+    {
+        return Err(SshError::KeyboardInteractiveInvalidResponses);
+    }
+    Ok(responses)
+}
+
+/// Fill in a missing passphrase by asking for it when the key file is encrypted.
+async fn unlock_private_key(
+    handle: &mut client::Handle<ClientHandler>,
+    credentials: SshCredentials,
+) -> Result<SshCredentials, SshError> {
+    let SshCredentials::PrivateKey {
+        username,
+        path,
+        passphrase: None,
+        responder: Some(mut responder),
+    } = credentials
+    else {
+        return Ok(credentials);
+    };
+    let passphrase = if private_key_is_encrypted(&read_private_key(&path)?) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        ask_responder(
+            handle,
+            &mut responder,
+            KeyboardInteractiveChallenge {
+                name: String::new(),
+                instructions: String::new(),
+                prompts: vec![format!("Passphrase for {name}")],
+            },
+        )
+        .await?
+        .pop()
+    } else {
+        None
+    };
+    Ok(SshCredentials::PrivateKey {
+        username,
+        path,
+        passphrase,
+        responder: None,
+    })
+}
+
+fn private_key_is_encrypted(text: &str) -> bool {
+    if text.starts_with("PuTTY-User-Key-File-") {
+        return text
+            .lines()
+            .find_map(|line| line.strip_prefix("Encryption: "))
+            .is_some_and(|cipher| cipher.trim() != "none");
+    }
+    text.contains("ENCRYPTED")
+        || matches!(
+            russh::keys::decode_secret_key(text, None),
+            Err(russh::keys::Error::KeyIsEncrypted)
+        )
+}
+
 fn load_private_key(
     path: &std::path::Path,
     passphrase: Option<&str>,
 ) -> Result<russh::keys::PrivateKey, SshError> {
+    russh::keys::decode_secret_key(&read_private_key(path)?, passphrase)
+        .map_err(map_private_key_error)
+}
+
+fn read_private_key(path: &std::path::Path) -> Result<Zeroizing<String>, SshError> {
     let file = std::fs::File::open(path)
         .map_err(|error| SshError::PrivateKey(russh::keys::Error::IO(error)))?;
     let metadata = file
@@ -2353,7 +2461,7 @@ fn load_private_key(
 
     let key_text = std::str::from_utf8(&key_bytes)
         .map_err(|_| SshError::PrivateKey(russh::keys::Error::CouldNotReadKey))?;
-    russh::keys::decode_secret_key(key_text, passphrase).map_err(map_private_key_error)
+    Ok(Zeroizing::new(key_text.to_owned()))
 }
 
 fn map_private_key_error(error: russh::keys::Error) -> SshError {
@@ -2375,7 +2483,7 @@ async fn authenticate_keyboard_interactive(
     mut responder: Option<InteractiveResponder>,
 ) -> Result<client::AuthResult, SshError> {
     let mut next = handle
-        .authenticate_keyboard_interactive_start(username, None::<String>)
+        .authenticate_keyboard_interactive_start(username.clone(), None::<String>)
         .await
         .map_err(SshError::Transport)?;
 
@@ -2389,6 +2497,29 @@ async fn authenticate_keyboard_interactive(
                 remaining_methods,
                 partial_success,
             } => {
+                // Servers that accept only the plain password method never
+                // send a challenge, so ask for the password ourselves.
+                if let Some(responder) = responder.as_mut()
+                    && rounds == 0
+                    && remaining_methods.contains(&russh::MethodKind::Password)
+                {
+                    let password = ask_responder(
+                        handle,
+                        responder,
+                        KeyboardInteractiveChallenge {
+                            name: String::new(),
+                            instructions: String::new(),
+                            prompts: vec!["Password".into()],
+                        },
+                    )
+                    .await?
+                    .pop()
+                    .ok_or(SshError::KeyboardInteractiveInvalidResponses)?;
+                    return handle
+                        .authenticate_password(username, password.as_str())
+                        .await
+                        .map_err(SshError::Transport);
+                }
                 return Ok(client::AuthResult::Failure {
                     remaining_methods,
                     partial_success,
@@ -2404,32 +2535,21 @@ async fn authenticate_keyboard_interactive(
                 let responses = if let Some(response) = &response {
                     keyboard_interactive_responses(response, &prompts)?
                 } else {
-                    let count = prompts.len();
-                    let response_future = responder
-                        .as_mut()
-                        .ok_or(SshError::AuthenticationCancelled)?(
+                    ask_responder(
+                        handle,
+                        responder
+                            .as_mut()
+                            .ok_or(SshError::AuthenticationCancelled)?,
                         KeyboardInteractiveChallenge {
                             name,
                             instructions,
                             prompts: prompts.into_iter().map(|prompt| prompt.prompt).collect(),
                         },
-                    );
-                    let responses = tokio::select! {
-                        biased;
-                        _ = &mut *handle => return Err(SshError::Transport(russh::Error::Disconnect)),
-                        result = response_future => result?,
-                    };
-                    if responses.len() != count
-                        || responses.iter().any(|response| {
-                            response.as_str().len() > MAX_KEYBOARD_INTERACTIVE_RESPONSE_BYTES
-                        })
-                    {
-                        return Err(SshError::KeyboardInteractiveInvalidResponses);
-                    }
-                    responses
-                        .into_iter()
-                        .map(|response| response.as_str().to_owned())
-                        .collect()
+                    )
+                    .await?
+                    .into_iter()
+                    .map(|response| response.as_str().to_owned())
+                    .collect()
                 };
                 handle
                     .authenticate_keyboard_interactive_respond(responses)

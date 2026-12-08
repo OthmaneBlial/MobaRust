@@ -1908,6 +1908,34 @@ async fn distinct_challenges_are_owned_by_each_hop_and_fail_closed() {
 }
 
 #[tokio::test]
+async fn prompting_asks_once_for_a_password_when_the_server_sends_no_challenge() {
+    for correct in [true, false] {
+        let fixture = Fixture::start(Method::Password, false).await;
+        let mut options = fixture.options(Method::Password, true);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&asked);
+        let password = if correct {
+            fixture.secret.clone()
+        } else {
+            Zeroizing::new(Uuid::new_v4().to_string())
+        };
+        options.credentials =
+            SshCredentials::keyboard_interactive_prompt("fixture", move |challenge| {
+                seen.lock().unwrap().extend(challenge.prompts);
+                let password = Secret::from_zeroizing(password.clone());
+                async move { Ok(vec![password]) }
+            });
+        match SshConnection::connect(options).await {
+            Ok(connection) if correct => connection.disconnect().await.expect("disconnect"),
+            Err(SshError::AuthenticationRejected) if !correct => {}
+            other => panic!("unexpected password result: {:?}", other.err()),
+        }
+        assert_eq!(*asked.lock().unwrap(), ["Password"]);
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test]
 async fn distinct_password_and_otp_work_in_one_or_multiple_rounds() {
     for together in [true, false] {
         let method = Method::Distinct { together };

@@ -39,7 +39,7 @@ export function createSshAuthHandler(onError: (message: string) => void): (event
         try {
           for (const prompt of event.prompts) {
             const response = await promptText(
-              `SSH login: ${event.username}@${event.host}:${event.port}\nServer challenge: ${event.name}\n${event.instructions}\nServer prompt: ${prompt}`,
+              [`SSH login: ${event.username}@${event.host}:${event.port}`, event.name && `Server challenge: ${event.name}`, event.instructions, event.name || event.instructions ? `Server prompt: ${prompt}` : prompt].filter(Boolean).join("\n"),
               "", { secret: true, signal: controller.signal },
             );
             if (response === null) {

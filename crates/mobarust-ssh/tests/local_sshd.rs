@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mobarust_ssh::{
@@ -933,6 +933,31 @@ fn encrypted_keys_authenticate_and_wrong_credentials_fail_closed() {
             .disconnect()
             .await
             .expect("disconnect encrypted-key fixture");
+
+        // With nothing stored, the passphrase is asked for; a plain key never asks.
+        for (key, expected_prompts) in [(&encrypted_key, 1), (&fixture.client_key, 0)] {
+            let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let seen = Arc::clone(&asked);
+            let mut options = fixture.options();
+            options.credentials = SshCredentials::private_key_prompt(
+                fixture.username.clone(),
+                key.clone(),
+                move |_| {
+                    seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    async move { Ok(vec![mobarust_ssh::Secret::new(passphrase)]) }
+                },
+            );
+            SshConnection::connect(options)
+                .await
+                .expect("authenticate after prompting")
+                .disconnect()
+                .await
+                .expect("disconnect prompted fixture");
+            assert_eq!(
+                asked.load(std::sync::atomic::Ordering::SeqCst),
+                expected_prompts
+            );
+        }
 
         for passphrase in [None, Some("incorrect-fixture-passphrase")] {
             let mut options = fixture.options();

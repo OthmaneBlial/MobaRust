@@ -1985,6 +1985,16 @@ fn credentials_from_auth(
                         .map(|secret| SshSecret::from_zeroizing(secret.into_zeroizing()))
                 })
                 .transpose()?;
+            if passphrase.is_none() {
+                return Ok(SshCredentials::private_key_prompt(
+                    prompt.username.clone(),
+                    expand_user_path(path),
+                    move |challenge| {
+                        let prompt = prompt.clone();
+                        async move { prompt.ask(challenge).await }
+                    },
+                ));
+            }
             Ok(SshCredentials::private_key_secret(
                 username,
                 expand_user_path(path),

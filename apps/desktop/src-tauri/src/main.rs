@@ -696,10 +696,28 @@ fn save_new_host_pin(
         .find(|session| session.id == session_id)
         .cloned()
         .ok_or("The saved SSH session was deleted.")?;
-    if session.protocol != Protocol::Ssh || session.hostname != host || session.port != port {
-        return Err(
-            "The saved SSH destination changed. Reopen the session before trusting its key.".into(),
-        );
+    let changed = "The saved SSH destination changed. Reopen the session before trusting its key.";
+    if session.protocol != Protocol::Ssh {
+        return Err(changed.into());
+    }
+    if session.hostname != host || session.port != port {
+        let jump = session
+            .jump_host_profiles
+            .iter_mut()
+            .find(|jump| jump.host == host && jump.port == port)
+            .ok_or(changed)?;
+        if jump.known_hosts_path.is_some()
+            || jump
+                .pinned_fingerprint
+                .as_ref()
+                .is_some_and(|current| current != &fingerprint)
+        {
+            return Err(
+                "The jump host already has a trusted key. Verify it before retrying.".into(),
+            );
+        }
+        jump.pinned_fingerprint = Some(fingerprint);
+        return store.save(session).map_err(|error| error.to_string());
     }
     if session.known_hosts_path.is_some() {
         return Err(
@@ -1648,8 +1666,29 @@ struct SshConnectFailure {
 }
 
 impl SshConnectFailure {
-    fn new(error: SshManagerError, untrusted_target: Option<(String, u16)>) -> Self {
+    fn new(
+        error: SshManagerError,
+        untrusted_target: Option<(String, u16)>,
+        untrusted_jumps: &[(String, u16)],
+    ) -> Self {
         let observed_host_key = match (&error, untrusted_target) {
+            (
+                SshManagerError::Transport(SshError::JumpHostKeyRejected {
+                    host,
+                    port,
+                    fingerprint,
+                }),
+                _,
+            ) if untrusted_jumps
+                .iter()
+                .any(|jump| jump.0 == *host && jump.1 == *port) =>
+            {
+                Some(SshHostKeyInspection {
+                    host: host.clone(),
+                    port: *port,
+                    fingerprint: fingerprint.clone(),
+                })
+            }
             (
                 SshManagerError::Transport(SshError::HostKeyRejected { fingerprint }),
                 Some((host, port)),
@@ -1679,10 +1718,16 @@ async fn ssh_connect(
     let untrusted_target = (request.known_hosts_path.is_none()
         && request.pinned_fingerprint.is_none())
     .then(|| (request.host.clone(), request.port));
+    let untrusted_jumps: Vec<_> = request
+        .jump_hosts
+        .iter()
+        .filter(|jump| jump.known_hosts_path.is_none() && jump.pinned_fingerprint.is_none())
+        .map(|jump| (jump.host.clone(), jump.port))
+        .collect();
     manager
         .connect(app, vault, request, auth_events)
         .await
-        .map_err(|error| SshConnectFailure::new(error, untrusted_target))
+        .map_err(|error| SshConnectFailure::new(error, untrusted_target, &untrusted_jumps))
 }
 
 #[tauri::command]
@@ -2732,24 +2777,30 @@ mod tests {
         let rejection = || SshError::HostKeyRejected {
             fingerprint: "SHA256:fixture".into(),
         };
-        let first = SshConnectFailure::new(rejection().into(), target());
+        let first = SshConnectFailure::new(rejection().into(), target(), &[]);
         assert_eq!(first.observed_host_key.unwrap().port, 22633);
         assert!(
-            SshConnectFailure::new(rejection().into(), None)
+            SshConnectFailure::new(rejection().into(), None, &[])
                 .observed_host_key
                 .is_none()
         );
-        let jump = SshConnectFailure::new(
-            SshError::JumpHostKeyRejected {
-                host: "127.0.0.1".into(),
-                port: 22633,
-                fingerprint: "SHA256:jump".into(),
-            }
-            .into(),
-            target(),
-        );
+        let jump = |untrusted: &[(String, u16)]| {
+            SshConnectFailure::new(
+                SshError::JumpHostKeyRejected {
+                    host: "127.0.0.1".into(),
+                    port: 22632,
+                    fingerprint: "SHA256:jump".into(),
+                }
+                .into(),
+                target(),
+                untrusted,
+            )
+        };
+        let first_jump = jump(&[("127.0.0.1".into(), 22632)]);
+        assert_eq!(first_jump.observed_host_key.unwrap().port, 22632);
+        let jump = jump(&[]);
         assert!(jump.observed_host_key.is_none());
-        assert!(jump.message.contains("jump host [127.0.0.1]:22633"));
+        assert!(jump.message.contains("jump host [127.0.0.1]:22632"));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent as ReactClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type UIEvent as ReactUIEvent, type WheelEvent as ReactWheelEvent } from "react";
 import type { RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { RemoteFramebufferQueue } from "./remote-desktop-framebuffer";
 import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
@@ -64,6 +65,7 @@ import {
 } from "./macro-recording";
 import { isCurrentSessionRequest } from "./session-request";
 import { resolveSavedJumpAlias } from "./saved-jump-alias";
+import { hostKeyOwner, hostKeyQuestion, pinObservedHostKey } from "./host-key-trust";
 import { acceptNetworkDiagnosticEvent, acceptNetworkDiagnosticResponse, beginNetworkDiagnostic, failNetworkDiagnosticStart, requestNetworkDiagnosticCancel, takePendingNetworkDiagnosticCancel, type NetworkDiagnosticRun } from "./network-diagnostic-lifecycle";
 import {
   Activity,
@@ -74,8 +76,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Info,
-  RotateCcw,
   CircleHelp,
   CircleX,
   Command,
@@ -90,7 +90,7 @@ import {
   History,
   KeyRound,
   LoaderCircle,
-  LayoutDashboard,
+  Wrench,
   Maximize2,
   MoreHorizontal,
   Minimize2,
@@ -2779,6 +2779,17 @@ function App() {
     }
   }, [recordAudit, refreshSavedSessions, requestTerminalFocus, showTerminalTab]);
 
+  // Every hop may present a new key, so review them one at a time.
+  const connectNewSsh = useCallback(async (request: SshConnectRequest) => {
+    for (;;) {
+      const key = (await connectSsh(request))?.observedHostKey;
+      if (!key || !await confirmAction(hostKeyQuestion(key))) return;
+      const pinned = pinObservedHostKey(request, key);
+      if (!pinned) return;
+      request = pinned;
+    }
+  }, [connectSsh]);
+
   const connectTelnet = useCallback(async (request: TelnetConnectRequest, offerSave = true, profileId?: string) => {
     setConnectionError(null);
     setSessionNotice(null);
@@ -3042,10 +3053,9 @@ function App() {
   }, [editingSession?.id, refreshSavedSessions, updateSessionAccent]);
 
   const reviewSavedHostKey = useCallback(async (key: SshHostKeyInspection, sessions: SavedSession[]) => {
-    const target = key.host.includes(":") ? `[${key.host}]:${key.port}` : `${key.host}:${key.port}`;
-    const names = sessions.map((session) => session.name).join(", ");
+    const target = `${key.host}:${key.port}`;
     const pinned: SavedSession[] = [];
-    if (!await confirmAction(`Trust the SSH host key for ${target} (${names})?\n\n${key.fingerprint}\n\nConfirm that the fingerprint matches a trusted value from the server administrator. Continuing saves this key for the listed sessions.`)) return pinned;
+    if (!await confirmAction(hostKeyQuestion(key, sessions.map((session) => session.name)))) return pinned;
     try {
       for (const session of sessions) {
         pinned.push(await invoke<SavedSession>("session_pin_host_key", { ...key, sessionId: session.id }));
@@ -3127,27 +3137,32 @@ function App() {
         reconnectAttempts: profile.reconnect_attempts ?? 3,
       }, false, session.id);
     }
-    const request = requestFromSavedSession(session, savedSessions);
-    if (!request) {
-      const message = session.username?.trim() ? "This SSH profile has incomplete authentication or an unresolved, cyclic, or oversized jump chain (maximum 8 hosts)." : "This SSH profile has no username; edit it before connecting.";
-      setConnectionError(message);
-      return { message };
-    }
     const origin = { hue: groupHue(session.folder), savedId: session.id };
-    const result = await connectSsh(request, false, session.name, origin);
-    if (!reviewFirstKey || !result?.observedHostKey) return result;
-    const [trusted] = await reviewSavedHostKey(result.observedHostKey, [session]);
-    if (!trusted) return result;
-    // Routed retries need a fresh catalog to resolve any edited jump aliases.
-    if (!request.jumpHosts && trusted.jump_hosts.length === 0 && !trusted.jump_host_profiles?.length) {
-      const verifiedRequest = requestFromSavedSession(trusted, []);
-      if (verifiedRequest) {
-        return connectSsh(verifiedRequest, false, trusted.name, { ...origin, hue: groupHue(trusted.folder) });
+    let catalog = savedSessions;
+    let current = session;
+    for (;;) {
+      const request = requestFromSavedSession(current, catalog);
+      if (!request) {
+        const message = current.username?.trim() ? "This SSH profile has incomplete authentication or an unresolved, cyclic, or oversized jump chain (maximum 8 hosts)." : "This SSH profile has no username; edit it before connecting.";
+        setConnectionError(message);
+        return { message };
       }
+      const result = await connectSsh(request, false, current.name, origin);
+      const key = result?.observedHostKey;
+      const owner = key && hostKeyOwner(key, current, catalog);
+      if (!reviewFirstKey || !owner || (await reviewSavedHostKey(key, [owner])).length === 0) return result;
+      // Pinning changed the stored profile, so continue from the saved copy.
+      try {
+        catalog = (await invoke<SessionListResponse>("session_list")).sessions;
+      } catch (error) {
+        const message = String(error);
+        setConnectionError(message);
+        return { message };
+      }
+      const saved = catalog.find((candidate) => candidate.id === session.id);
+      if (!saved) return result;
+      current = saved;
     }
-    setConnectionError(null);
-    setSessionNotice(`Host key pinned for ${trusted.name}. Open the session to connect.`);
-    return null;
   }, [connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKey, savedSessions, touchSavedSession]);
 
   const reopenSpec = useCallback((spec: ReopenSpec) => {
@@ -3211,10 +3226,11 @@ function App() {
       const key = item.status === "failed" ? item.error?.observedHostKey : undefined;
       if (!key) continue;
       const session = savedSessions.find((candidate) => candidate.id === item.id);
-      if (!session || session.hostname !== key.host || session.port !== key.port || session.known_hosts_path || session.pinned_fingerprint) continue;
+      const owner = session && hostKeyOwner(key, session, savedSessions);
+      if (!owner) continue;
       const id = JSON.stringify([key.host, key.port, key.fingerprint]);
       const entry = keys.get(id) ?? { key, sessions: [] };
-      entry.sessions.push(session);
+      if (!entry.sessions.includes(owner)) entry.sessions.push(owner);
       keys.set(id, entry);
     }
     return [...keys.values()];
@@ -4479,7 +4495,7 @@ function App() {
   const filteredSessions = useMemo(() => sessionRows.filter((session) => {
     const matchesSearch = `${session.name} ${session.detail} ${session.type} ${session.tags.join(" ")}`.toLowerCase().includes(deferredSearch.toLowerCase());
     return matchesSearch && (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null);
-  }).sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)), [deferredSearch, favoritesOnly, recentOnly, sessionRows]);
+  }).sort((first, second) => recentOnly ? (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0) : first.name.localeCompare(second.name, undefined, { numeric: true, sensitivity: "base" })), [deferredSearch, favoritesOnly, recentOnly, sessionRows]);
   const localSessionCount = filteredSessions.filter((session) => session.type === "LOCAL").length;
   const remoteSessionCount = filteredSessions.filter((session) => session.type !== "LOCAL").length;
   // The session tree can hold thousands of imported rows: rebuild it only when its data changes, not on every app render.
@@ -4489,7 +4505,7 @@ function App() {
   });
   const groupRunning = Boolean(groupRun?.running);
   const sessionTree = useMemo(() => <>
-            <div className="folder-heading"><ChevronDown size={13} /> Local terminals <span>{localSessionCount}</span></div>
+            {localSessionCount > 0 && <div className="folder-heading"><ChevronDown size={13} /> Local terminals <span>{localSessionCount}</span></div>}
             {filteredSessions.filter((session) => session.type === "LOCAL").map((session) => (
               <SessionRow key={session.id ?? session.name} {...session} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
                 const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
@@ -4503,7 +4519,7 @@ function App() {
                 if (saved) void sessionActionsRef.current.deleteSavedSession(saved);
               } : undefined} onToggleFavorite={() => void sessionActionsRef.current.toggleFavorite(session)} />
             ))}
-            <div className="folder-heading muted-folder"><ChevronDown size={13} /> Remote sessions <span>{remoteSessionCount}</span></div>
+            {remoteSessionCount > 0 && <div className="folder-heading muted-folder"><ChevronDown size={13} /> Servers <span>{remoteSessionCount}</span></div>}
             {(() => {
               const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
               const grouped = new Map(groupSessionsByFolder(remoteRows).map(([folder, sessions]) => [normalizeFolder(folder, "Unfiled"), sessions] as const));
@@ -4557,6 +4573,7 @@ function App() {
   </>, [collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, sessionAccents, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const activeTunnelCount = tunnels.filter((tunnel) => !["stopped", "failed"].includes(tunnel.state)).length;
+  const isDesktopTab = remoteProtocol === "rdp" || remoteProtocol === "vnc";
   const listingMatches = remoteListingSessionId === remoteSessionId;
   const visibleSftpStatus = terminalStatus !== "connected" ? "idle" : listingMatches ? sftpStatus : "loading";
   const remoteFiles = remoteFilesVisible && <RemoteFilesView
@@ -4611,22 +4628,21 @@ function App() {
         <div className="topbar-actions">
           <button className="topbar-command" onClick={() => setQuickConnectOpen(true)} title="Quick connect"><Network size={14} /> Quick connect <kbd>{formatShortcut(settings.keyboard.quickConnect)}</kbd></button>
           <button className="topbar-command" onClick={() => setPaletteOpen(true)} title="Command palette"><Command size={14} /> Commands <kbd>{formatShortcut(settings.keyboard.commandPalette)}</kbd></button>
-          <button className="icon-button" aria-label="Macros" title={`Macros (${formatShortcut(settings.keyboard.openMacros)})`} onClick={() => setMacrosOpen(true)}><Play size={16} strokeWidth={1.7} /></button>
+          <MenuButton className="topbar-command" label="Tools" items={[
+            { label: "Macros", hint: formatShortcut(settings.keyboard.openMacros), onSelect: () => setMacrosOpen(true) },
+            { label: "Snippets", onSelect: () => setSnippetsOpen(true) },
+            { label: "Credential vault", onSelect: () => setCredentialsOpen(true) },
+            { label: "Network diagnostics", onSelect: () => setActiveView("diagnostics") },
+            { label: "Audit history", onSelect: () => setActiveView("audit") },
+          ]}><Wrench size={14} /> Tools <ChevronDown size={12} /></MenuButton>
           <button className="theme-toggle" aria-label={`Switch to ${colorTheme === "dark" ? "light" : "dark"} mode`} title={`Switch to ${colorTheme === "dark" ? "light" : "dark"} mode`} disabled={themeSaving} onClick={() => void toggleTheme()}>
             {colorTheme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            <span>{colorTheme === "dark" ? "Light mode" : "Dark mode"}</span>
           </button>
           <button className="icon-button" aria-label="Help" title="Help" onClick={() => setHelpOpen(true)}>
             <CircleHelp size={17} strokeWidth={1.7} />
           </button>
           <button className="icon-button" aria-label="Settings" title="Settings" onClick={openSettings}>
             <Settings2 size={17} strokeWidth={1.7} />
-          </button>
-          <button className="icon-button" aria-label="Credential vault" title="Credential vault" onClick={() => setCredentialsOpen(true)}>
-            <KeyRound size={17} strokeWidth={1.7} />
-          </button>
-          <button className="icon-button" aria-label="Snippets" title="Snippets" onClick={() => setSnippetsOpen(true)}>
-            <BookOpen size={17} strokeWidth={1.7} />
           </button>
         </div>
       </header>
@@ -4642,43 +4658,46 @@ function App() {
               <span>New terminal</span>
               <span className="shortcut">{formatShortcut(settings.keyboard.newTerminal)}</span>
             </button>
-            <button className="icon-button new-terminal-menu-button" onClick={openWslTerminalPicker} aria-label="New WSL terminal" title="New WSL terminal">
+            {navigator.platform.includes("Win") && <button className="icon-button new-terminal-menu-button" onClick={openWslTerminalPicker} aria-label="New WSL terminal" title="New WSL terminal">
               <MoreHorizontal size={15} />
-            </button>
+            </button>}
           </div>
 
           <label className="search-box">
             <Search size={15} />
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search sessions" />
-            <span className="search-key">{formatShortcut(settings.keyboard.quickConnect)}</span>
           </label>
 
-          <nav className="sidebar-nav" aria-label="Workspace navigation">
-            <div className="nav-section-label">Workspace</div>
-            <button className={`nav-item ${!favoritesOnly && !recentOnly ? "active" : ""}`} onClick={() => { setFavoritesOnly(false); setRecentOnly(false); }}><LayoutDashboard size={15} /> Overview <span className="nav-count">{sessionRows.length}</span></button>
-            <button className={`nav-item ${favoritesOnly && !recentOnly ? "active" : ""}`} onClick={() => { setFavoritesOnly(true); setRecentOnly(false); }}><Star size={15} /> Favorites <span className="nav-count">{sessionRows.filter((session) => session.favorite).length}</span></button>
-            <button className={`nav-item ${recentOnly ? "active" : ""}`} onClick={() => { setFavoritesOnly(false); setRecentOnly(true); }}><Activity size={15} /> Recent <span className="nav-count">{sessionRows.filter((session) => session.lastUsedAt != null).length}</span></button>
-          </nav>
+          <div className="session-filter" role="group" aria-label="Filter sessions">
+            <button type="button" aria-pressed={!favoritesOnly && !recentOnly} onClick={() => { setFavoritesOnly(false); setRecentOnly(false); }}>All</button>
+            <button type="button" aria-pressed={favoritesOnly} onClick={() => { setFavoritesOnly(true); setRecentOnly(false); }}>Favorites</button>
+            <button type="button" aria-pressed={recentOnly} onClick={() => { setFavoritesOnly(false); setRecentOnly(true); }}>Recent</button>
+          </div>
 
           <div className="session-list">
-            <div className="list-heading"><span>{recentOnly ? "Recent sessions" : favoritesOnly ? "Favorite sessions" : "Sessions"}</span><span className="list-actions"><button ref={batchEditorButtonRef} type="button" aria-label="Edit saved sessions" title="Edit multiple saved sessions" onClick={() => setBatchEditorOpen(true)} disabled={!IS_TAURI || !!sessionListError || savedSessions.length === 0}><ListChecks size={14} /></button><button aria-label="Import MobaXterm sessions" title="Import MobaXterm sessions (.mxtsessions / MobaXterm.ini)" onClick={() => setMobaXtermImportOpen(true)} disabled={!!sessionListError}><FolderPlus size={14} /></button><button aria-label="Import OpenSSH config" title="Import OpenSSH config" onClick={importOpenSshConfig} disabled={!!sessionListError}><Upload size={14} /></button><button aria-label="Import MobaRust session export" title="Import MobaRust session export" onClick={importSessions} disabled={!!sessionListError}><ArrowDownToLine size={14} /></button><button aria-label="Export MobaRust sessions" title="Export secret-free session definitions" onClick={exportSessions} disabled={!!sessionListError}><ArrowUpFromLine size={14} /></button></span></div>
+            <div className="list-heading"><span>{recentOnly ? "Recent sessions" : favoritesOnly ? "Favorite sessions" : "Sessions"}</span><MenuButton buttonRef={batchEditorButtonRef} className="session-menu-button" label="Import and manage sessions" items={[
+              { label: "Import from MobaXterm…", disabled: !!sessionListError, onSelect: () => setMobaXtermImportOpen(true) },
+              { label: "Import OpenSSH config…", disabled: !!sessionListError, onSelect: importOpenSshConfig },
+              { label: "Import MobaRust export…", disabled: !!sessionListError, onSelect: importSessions },
+              { label: "Export sessions…", disabled: !!sessionListError, onSelect: exportSessions },
+              { label: "Edit several sessions…", disabled: !IS_TAURI || !!sessionListError || savedSessions.length === 0, onSelect: () => setBatchEditorOpen(true) },
+            ]}>Import <ChevronDown size={12} /></MenuButton></div>
             {sessionListError && <div className="connect-error" role="alert">
               <span>{sessionListError.message}</span>
               <div><button type="button" className="outline-button" onClick={refreshSavedSessions}>Retry</button>{" "}
                 {sessionListError.canRestore && <button type="button" className="outline-button" onClick={restoreSessions}>Restore export</button>}</div>
             </div>}
             {sessionTree}
-            {!sessionListError && filteredSessions.length === 0 && <div className="empty-search">No matching sessions</div>}
+            {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">No matching sessions</div>}
+            {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.length === 0 && !search && !favoritesOnly && !recentOnly && <div className="first-run">
+              <strong>Add your servers</strong>
+              <p>Bring the sessions you already have, or connect to one now.</p>
+              <button type="button" className="primary-button" onClick={() => setMobaXtermImportOpen(true)}>Import from MobaXterm</button>
+              <button type="button" className="outline-button" onClick={importOpenSshConfig}>Import OpenSSH config</button>
+              <button type="button" className="outline-button" onClick={() => setQuickConnectOpen(true)}>Connect to a server</button>
+            </div>}
           </div>
 
-          <div className="sidebar-footer">
-            <div className="security-note"><ShieldCheck size={15} /><span><strong>Saved secrets stay native</strong><small>Vault boundary is Rust-owned</small></span></div>
-            <button className={`nav-item ${activeView === "diagnostics" ? "active" : ""}`} onClick={() => setActiveView("diagnostics")}><Activity size={15} /> Network diagnostics</button>
-            <button className="nav-item" onClick={() => setActiveView("tunnels")}><Network size={15} /> Tunnel manager <span className="nav-count">{activeTunnelCount}</span></button>
-            <button className={`nav-item ${activeView === "monitor" ? "active" : ""}`} onClick={() => setActiveView("monitor")} disabled={!remoteSessionId || remoteProtocol !== "ssh"} title={remoteSessionId && remoteProtocol === "ssh" ? "Collect a one-shot SSH system snapshot" : "Open an SSH session first"}><Gauge size={15} /> Remote monitor</button>
-            <button className={`nav-item ${activeView === "transfers" ? "active" : ""}`} onClick={() => setActiveView("transfers")}><ArrowDownToLine size={15} /> Transfers <span className="nav-count">{activeTransferCount}</span></button>
-            <button className={`nav-item ${activeView === "audit" ? "active" : ""}`} onClick={() => setActiveView("audit")}><History size={15} /> Audit history <span className="nav-count">{auditEvents.length}</span></button>
-          </div>
           <div className="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize session sidebar" aria-valuemin={200} aria-valuemax={480} aria-valuenow={sidebarWidth} tabIndex={0}
             onPointerDown={(event) => {
               event.preventDefault();
@@ -4714,12 +4733,12 @@ function App() {
             <div className="main-column">
               <div className="view-tabs" role="tablist" aria-label="Workspace views">
                 <button type="button" id="workspace-tab-terminal" aria-controls="workspace-view-panel" tabIndex={activeView === "terminal" ? 0 : -1} className={activeView === "terminal" ? "selected" : ""} onClick={() => setActiveView("terminal")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "terminal"}><TerminalIcon size={15} /> Terminal</button>
-                <button type="button" id="workspace-tab-files" aria-controls="workspace-view-panel" tabIndex={activeView === "files" ? 0 : -1} className={activeView === "files" ? "selected" : ""} onClick={() => setActiveView("files")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "files"}><Folder size={15} /> Files <span className="tab-badge">SSH</span></button>
-                <button type="button" id="workspace-tab-tunnels" aria-controls="workspace-view-panel" tabIndex={activeView === "tunnels" ? 0 : -1} className={activeView === "tunnels" ? "selected" : ""} onClick={() => setActiveView("tunnels")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "tunnels"}><Network size={15} /> Tunnels <span className="tab-badge">{activeTunnelCount}</span></button>
+                <button type="button" id="workspace-tab-files" aria-controls="workspace-view-panel" tabIndex={activeView === "files" ? 0 : -1} className={activeView === "files" ? "selected" : ""} onClick={() => setActiveView("files")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "files"}><Folder size={15} /> Files</button>
+                <button type="button" id="workspace-tab-tunnels" aria-controls="workspace-view-panel" tabIndex={activeView === "tunnels" ? 0 : -1} className={activeView === "tunnels" ? "selected" : ""} onClick={() => setActiveView("tunnels")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "tunnels"}><Network size={15} /> Tunnels{activeTunnelCount > 0 && <span className="tab-badge">{activeTunnelCount}</span>}</button>
                 {remoteSessionId && remoteProtocol === "ssh" && <button type="button" id="workspace-tab-monitor" aria-controls="workspace-view-panel" tabIndex={activeView === "monitor" ? 0 : -1} className={activeView === "monitor" ? "selected" : ""} onClick={() => setActiveView("monitor")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "monitor"}><Gauge size={15} /> Monitor</button>}
-                <button type="button" id="workspace-tab-diagnostics" aria-controls="workspace-view-panel" tabIndex={activeView === "diagnostics" ? 0 : -1} className={activeView === "diagnostics" ? "selected" : ""} onClick={() => setActiveView("diagnostics")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "diagnostics"}><Activity size={15} /> Diagnostics</button>
-                <button type="button" id="workspace-tab-transfers" aria-controls="workspace-view-panel" tabIndex={activeView === "transfers" ? 0 : -1} className={activeView === "transfers" ? "selected" : ""} onClick={() => setActiveView("transfers")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "transfers"}><ArrowDownToLine size={15} /> Transfers <span className="tab-badge">{activeTransferCount}</span></button>
-                <button type="button" id="workspace-tab-audit" aria-controls="workspace-view-panel" tabIndex={activeView === "audit" ? 0 : -1} className={activeView === "audit" ? "selected" : ""} onClick={() => setActiveView("audit")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "audit"}><History size={15} /> Audit</button>
+                {activeView === "diagnostics" && <button type="button" id="workspace-tab-diagnostics" aria-controls="workspace-view-panel" tabIndex={activeView === "diagnostics" ? 0 : -1} className={activeView === "diagnostics" ? "selected" : ""} onClick={() => setActiveView("diagnostics")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "diagnostics"}><Activity size={15} /> Diagnostics</button>}
+                <button type="button" id="workspace-tab-transfers" aria-controls="workspace-view-panel" tabIndex={activeView === "transfers" ? 0 : -1} className={activeView === "transfers" ? "selected" : ""} onClick={() => setActiveView("transfers")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "transfers"}><ArrowDownToLine size={15} /> Transfers{activeTransferCount > 0 && <span className="tab-badge">{activeTransferCount}</span>}</button>
+                {activeView === "audit" && <button type="button" id="workspace-tab-audit" aria-controls="workspace-view-panel" tabIndex={activeView === "audit" ? 0 : -1} className={activeView === "audit" ? "selected" : ""} onClick={() => setActiveView("audit")} onKeyDown={handleWorkspaceTabKeyDown} role="tab" aria-selected={activeView === "audit"}><History size={15} /> Audit</button>}
               </div>
 
               <section hidden={activeView !== "terminal"} className="terminal-card" aria-label="Terminal workspace">
@@ -4740,7 +4759,15 @@ function App() {
                         </div>
                       );
                     })}</div>
-                  <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /></button>}<button ref={broadcastButtonRef} type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Configure broadcast input" title="Configure broadcast input" onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? `${activeBroadcastTargets.length} targets` : "Broadcast"}</button><button type="button" className="terminal-new-tab" aria-label="New terminal tab" title="New terminal tab" onClick={() => startNewTerminal()}><Plus size={14} /></button><button type="button" aria-label="Reopen closed tab" title={`Reopen closed tab (${formatShortcut("Mod+Shift+T")})`} onClick={reopenClosedTerminal} disabled={closedTabs.length === 0}><RotateCcw size={14} /></button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" className={macroRecording ? "terminal-record-button active" : ""} aria-label={macroRecording ? "Stop macro recording" : "Record macro from terminal input"} title={macroRecording ? "Stop macro recording" : "Record macro from terminal input"} onClick={macroRecording ? stopMacroRecording : startMacroRecording} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Radio size={14} /></button><button type="button" aria-label="Search terminal" title="Search terminal" onClick={() => setTerminalSearchOpen(true)} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Search size={14} /></button><button type="button" aria-label="Copy terminal selection" title="Copy selected terminal text" onClick={() => void copyTerminalSelection()} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Copy size={14} /></button><button type="button" aria-label="Clear terminal scrollback" title="Clear terminal scrollback" onClick={clearTerminalScrollback} disabled={remoteProtocol === "rdp" || remoteProtocol === "vnc"}><Trash2 size={14} /></button><button type="button" aria-label={railOpen ? "Hide session details" : "Show session details"} aria-pressed={railOpen} title="Session details" onClick={() => setRailOpen((current) => { writeUiPref("railOpen", current ? "0" : "1"); return !current; })}><Info size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><button type="button" aria-label="Terminal options" title="Open terminal settings" onClick={openSettings}><MoreHorizontal size={16} /></button></div>
+                  <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /> Files</button>}<button ref={broadcastButtonRef} type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Configure broadcast input" title="Configure broadcast input" onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? `${activeBroadcastTargets.length} targets` : "Broadcast"}</button><button type="button" className="terminal-new-tab" aria-label="New terminal tab" title="New terminal tab" onClick={() => startNewTerminal()}><Plus size={14} /></button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><MenuButton label="More terminal actions" items={[
+                    { label: "Find in terminal", hint: formatShortcut("Mod+F"), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
+                    { label: "Copy selection", disabled: isDesktopTab, onSelect: () => void copyTerminalSelection() },
+                    { label: "Clear scrollback", disabled: isDesktopTab, onSelect: clearTerminalScrollback },
+                    { label: macroRecording ? "Stop macro recording" : "Record a macro", disabled: isDesktopTab, onSelect: macroRecording ? stopMacroRecording : startMacroRecording },
+                    { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), disabled: closedTabs.length === 0, onSelect: reopenClosedTerminal },
+                    { label: railOpen ? "Hide session details" : "Show session details", onSelect: () => setRailOpen((current) => { writeUiPref("railOpen", current ? "0" : "1"); return !current; }) },
+                    { label: "Terminal settings…", onSelect: openSettings },
+                  ]}><MoreHorizontal size={16} /></MenuButton></div>
                   </div>
                   {terminalSearchOpen && <div className="terminal-search-bar" role="search"><Search size={14} /><input autoFocus value={terminalSearchQuery} onChange={(event) => updateTerminalSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeTerminalSearch(); } if (event.key === "Enter") { event.preventDefault(); findTerminalMatch(event.shiftKey ? "previous" : "next"); } }} placeholder="Find in terminal" aria-label="Find in terminal" /><span>{terminalSearchResult.resultCount > 0 ? `${terminalSearchResult.resultIndex + 1}/${terminalSearchResult.resultCount}` : terminalSearchQuery ? "No match" : "Search"}</span><label><input type="checkbox" checked={terminalSearchCaseSensitive} onChange={(event) => setTerminalSearchCaseSensitive(event.target.checked)} /> Aa</label><button type="button" aria-label="Previous terminal match" title="Previous match" onClick={() => findTerminalMatch("previous")} disabled={!terminalSearchQuery}><ArrowUpFromLine size={13} /></button><button type="button" aria-label="Next terminal match" title="Next match" onClick={() => findTerminalMatch("next")} disabled={!terminalSearchQuery}><ArrowDownToLine size={13} /></button><button type="button" aria-label="Close terminal search" title="Close search" onClick={closeTerminalSearch}><X size={14} /></button></div>}
                   {macroRecording && <div className="macro-recording-banner" role="alert"><Radio size={15} /><div><strong>RECORDING INPUT · {macroRecording.terminalLabel}</strong><span>Only terminal input is captured locally. Do not type passwords, tokens, or private keys.</span></div><button type="button" className="danger-button" onClick={stopMacroRecording}><Square size={13} /> Stop recording</button></div>}
@@ -4768,7 +4795,7 @@ function App() {
                     <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} background={terminalTheme.background} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
-                  <div className="terminal-statusbar"><span><span className="status-square" /> {terminalStatus === "connected" ? "connected" : terminalStatus}</span><span>{remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>scrollback {settings.terminal.scrollbackLines.toLocaleString()}</span><span>{settings.appearance.fontSize}px · Mod +/- zoom</span><span className="terminal-status-spacer" />{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>
+                  <div className="terminal-statusbar"><span><span className="status-square" /> {terminalStatus === "connected" ? "connected" : terminalStatus}</span><span>{remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>{settings.appearance.fontSize}px</span><span className="terminal-status-spacer" />{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>
               </section>
               {activeView === "files" && hasSshSession ? (
                 remoteFiles
@@ -4783,7 +4810,7 @@ function App() {
               ) : activeView === "diagnostics" ? (
                 <NetworkDiagnosticsView host={networkHost} port={networkPort} timeout={networkTimeout} status={networkStatus} addresses={networkAddresses} result={networkResult} fingerprint={networkFingerprint} error={networkError} scanId={networkScanId} scanStatus={networkScanStatus} scanStart={networkScanStart} scanEnd={networkScanEnd} scanConcurrency={networkScanConcurrency} scanScanned={networkScanScanned} scanTotal={networkScanTotal} scanResults={networkScanResults} diagnosticKind={networkDiagnosticKind} diagnosticStatus={networkDiagnosticStatus} pingResult={networkPingResult} tracerouteResult={networkTracerouteResult} traceMaxHops={networkTraceMaxHops} onHostChange={setNetworkHost} onPortChange={setNetworkPort} onTimeoutChange={setNetworkTimeout} onTraceMaxHopsChange={setNetworkTraceMaxHops} onResolve={resolveNetworkHost} onCheckTcp={checkNetworkTcp} onInspectFingerprint={inspectNetworkHostKey} onPing={startNetworkPing} onTraceroute={startNetworkTraceroute} onCancelDiagnostic={cancelNetworkDiagnostic} onScanStartChange={setNetworkScanStart} onScanEndChange={setNetworkScanEnd} onScanConcurrencyChange={setNetworkScanConcurrency} onStartScan={startNetworkScan} onCancelScan={cancelNetworkScan} />
               ) : activeView === "terminal" ? null : (
-                <EmptyProtocolView view={activeView} onAction={activeView === "tunnels" || activeView === "monitor" ? () => setQuickConnectOpen(true) : undefined} />
+                <EmptyProtocolView view={activeView} onAction={() => setQuickConnectOpen(true)} />
               )}
 
             </div>
@@ -4806,7 +4833,7 @@ function App() {
 
       {paletteOpen && <CommandPalette keyboard={settings.keyboard} onClose={() => setPaletteOpen(false)} onNewTerminal={() => startNewTerminal()} onNewShell={startExplicitShell} onNewWslTerminal={openWslTerminalPicker} onQuickConnect={() => { setQuickConnectOpen(true); setPaletteOpen(false); }} onOpenFiles={openSftpView} onOpenSettings={() => { openSettings(); setPaletteOpen(false); }} onOpenCredentials={() => { setCredentialsOpen(true); setPaletteOpen(false); }} onOpenSnippets={() => { setSnippetsOpen(true); setPaletteOpen(false); }} onOpenMacros={() => { setMacrosOpen(true); setPaletteOpen(false); }} onOpenAudit={() => { setActiveView("audit"); setPaletteOpen(false); }} onToggleSidebar={() => { setSidebarOpen((open) => !open); setPaletteOpen(false); }} onFocusPane={focusPane} onSaveTerminalOutput={() => void saveTerminalOutput()} />}
       {helpOpen && <HelpModal keyboard={settings.keyboard} onClose={() => setHelpOpen(false)} />}
-      {quickConnectOpen && <QuickConnectDialog error={connectionError} onClose={() => { setQuickConnectOpen(false); setConnectionError(null); }} onConnectSsh={connectSsh} onConnectTelnet={connectTelnet} onConnectSerial={connectSerial} onConnectRemoteDesktop={connectRemoteDesktop} />}
+      {quickConnectOpen && <QuickConnectDialog error={connectionError} onClose={() => { setQuickConnectOpen(false); setConnectionError(null); }} onConnectSsh={connectNewSsh} onConnectTelnet={connectTelnet} onConnectSerial={connectSerial} onConnectRemoteDesktop={connectRemoteDesktop} />}
       {tunnelDraft && <TunnelDialog kind={tunnelDraft.kind} onClose={() => setTunnelDraft(null)} onStart={startTunnel} />}
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
       {editingSession && <SessionEditor session={editingSession} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
@@ -4966,7 +4993,7 @@ function groupSessionsByFolder(sessions: SessionListItem[]): Array<[string, Sess
 
 type VirtualItem = { key: string; height: number; depth: number; node: ReactNode };
 const FOLDER_ITEM_HEIGHT = 28;
-const SESSION_ITEM_HEIGHT = 43;
+const SESSION_ITEM_HEIGHT = 30;
 const VIRTUAL_OVERSCAN_PX = 600;
 
 // Renders only the rows near the visible part of the scrolling `.session-list`, so a tree of thousands of sessions costs the same as one screenful.
@@ -5108,7 +5135,7 @@ function SessionBatchEditor({ sessions, onClose, onSave }: {
 
 function SessionRow({ name, detail, type, active, favorite, accent = "default", onSelect, onEdit, onDelete, onToggleFavorite }: SessionListItem & { accent?: SessionAccent; onSelect: () => void; onEdit?: () => void; onDelete?: () => void; onToggleFavorite: () => void }) {
   const { hue, label } = sessionAccentOptions[accent];
-  return <div className={`session-row ${active ? "active" : ""}`} style={hue ? { "--session-accent": hue } as CSSProperties : undefined} title={hue ? `${name} · ${label}` : undefined}><button className="session-row-main" onClick={onSelect}><span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}>{type === "LOCAL" ? <TerminalIcon size={14} /> : <Server size={14} />}</span><span className="session-copy"><strong>{name}</strong><small>{detail}</small></span><span className={`session-type ${type === "LOCAL" ? "local-type" : ""}`}>{type}</span></button><div className="session-row-actions">{onEdit && <button className="session-action" onClick={onEdit} aria-label={`Edit ${name}`} title="Edit session"><Pencil size={12} /></button>}{onDelete && <button className="session-action danger" onClick={onDelete} aria-label={`Delete ${name}`} title="Delete session"><Trash2 size={12} /></button>}<button className={`session-favorite ${favorite ? "selected" : ""}`} onClick={onToggleFavorite} aria-label={`${favorite ? "Remove" : "Add"} ${name} ${favorite ? "from" : "to"} favorites`} title={favorite ? "Remove from favorites" : "Add to favorites"}><Star size={13} fill={favorite ? "currentColor" : "none"} /></button></div></div>;
+  return <div className={`session-row ${active ? "active" : ""}`} style={hue ? { "--session-accent": hue } as CSSProperties : undefined} title={hue ? `${name} · ${detail} · ${label}` : `${name} · ${detail}`}><button className="session-row-main" onClick={onSelect}><span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}>{type === "LOCAL" ? <TerminalIcon size={14} /> : <Server size={14} />}</span><span className="session-copy"><strong>{name}</strong><small>{detail}</small></span>{type !== "SSH" && type !== "LOCAL" && <span className="session-type">{type}</span>}</button><div className="session-row-actions">{onEdit && <button className="session-action" onClick={onEdit} aria-label={`Edit ${name}`} title="Edit session"><Pencil size={12} /></button>}{onDelete && <button className="session-action danger" onClick={onDelete} aria-label={`Delete ${name}`} title="Delete session"><Trash2 size={12} /></button>}<button className={`session-favorite ${favorite ? "selected" : ""}`} onClick={onToggleFavorite} aria-label={`${favorite ? "Remove" : "Add"} ${name} ${favorite ? "from" : "to"} favorites`} title={favorite ? "Remove from favorites" : "Add to favorites"}><Star size={13} fill={favorite ? "currentColor" : "none"} /></button></div></div>;
 }
 
 function SftpDock({ panelRef, children }: { panelRef: RefObject<HTMLDivElement | null>; children: ReactNode }) {
@@ -5603,10 +5630,37 @@ function formatDuration(seconds?: number | null) {
   return `${minutes}m`;
 }
 
+type MenuItem = { label: string; hint?: string; disabled?: boolean; onSelect: () => void };
+
+function MenuButton({ label, items, className, buttonRef, children }: { label: string; items: MenuItem[]; className?: string; buttonRef?: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
+  const ownRef = useRef<HTMLButtonElement>(null);
+  const ref = buttonRef ?? ownRef;
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const close = (refocus: boolean) => { setPosition(null); if (refocus) ref.current?.focus(); };
+  return <>
+    <button ref={ref} type="button" className={className} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={position !== null} onClick={() => {
+      const bounds = ref.current?.getBoundingClientRect();
+      setPosition((current) => current || !bounds ? null : { top: bounds.bottom + 4, left: Math.max(8, Math.min(bounds.left, window.innerWidth - 260)) });
+    }}>{children}</button>
+    {position && createPortal(<div className="tab-context-menu" role="menu" aria-label={label} style={position}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== ref.current) close(false); }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); close(true); return; }
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        const enabled = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+        const index = enabled.indexOf(document.activeElement as HTMLButtonElement);
+        enabled[(index + (event.key === "ArrowDown" ? 1 : enabled.length - 1)) % enabled.length]?.focus();
+      }}>
+      {items.map((item, index) => <button key={item.label} type="button" role="menuitem" autoFocus={index === items.findIndex((entry) => !entry.disabled)} disabled={item.disabled} onClick={() => { close(true); item.onSelect(); }}>{item.label}{item.hint && <kbd>{item.hint}</kbd>}</button>)}
+    </div>, ref.current?.closest(".app-shell") ?? document.body)}
+  </>;
+}
+
 function EmptyProtocolView({ view, onAction }: { view: "files" | "tunnels" | "monitor"; onAction?: () => void }) {
   const isFiles = view === "files";
   const isMonitor = view === "monitor";
-  return <section className="empty-protocol"><div className="empty-protocol-art"><div className="empty-ring ring-one" /><div className="empty-ring ring-two" />{isFiles ? <Folder size={24} /> : isMonitor ? <Gauge size={24} /> : <Network size={24} />}</div><span className="eyebrow">{isFiles ? "REMOTE FILES" : isMonitor ? "REMOTE MONITOR" : "NETWORK FABRIC"}</span><h2>{isFiles ? "Open an SSH session to browse files" : isMonitor ? "Connect an SSH session to inspect it" : "No tunnels are active"}</h2><p>{isFiles ? "SFTP listing, streaming transfers, cancellation, and path safety are ready for a connected SSH session." : isMonitor ? "The monitor sends a single bounded read-only query and leaves unsupported platform metrics blank." : "Create a tunnel from a connected SSH session. The manager will expose endpoints, ownership, state, and byte counts."}</p>{onAction ? <button className="outline-button" onClick={onAction}><Network size={14} /> Quick connect</button> : <button className="outline-button" disabled><Settings2 size={14} /> Delivery map</button>}</section>;
+  return <section className="empty-protocol"><div className="empty-protocol-art"><div className="empty-ring ring-one" /><div className="empty-ring ring-two" />{isFiles ? <Folder size={24} /> : isMonitor ? <Gauge size={24} /> : <Network size={24} />}</div><h2>{isFiles ? "Open an SSH session to browse files" : isMonitor ? "Connect an SSH session to inspect it" : "No tunnels are active"}</h2><p>{isFiles ? "Connect to a server and its files appear here and beside the terminal." : isMonitor ? "See load, memory and disk use once you are connected." : "Connect to a server, then forward a port through it."}</p>{onAction && <button className="outline-button" onClick={onAction}><Network size={14} /> Quick connect</button>}</section>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
@@ -6453,7 +6507,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
   const [port, setPort] = useState("22");
   const [username, setUsername] = useState("");
   const [protocol, setProtocol] = useState<"ssh" | "telnet" | "serial" | DesktopProtocol>("ssh");
-  const [method, setMethod] = useState<"agent" | "privateKey" | "password" | "keyboardInteractive" | "keyboardInteractivePrompt">("agent");
+  const [method, setMethod] = useState<"agent" | "privateKey" | "password" | "keyboardInteractive" | "keyboardInteractivePrompt">(() => (["agent", "privateKey"] as const).find((value) => value === readUiPref("sshAuthMethod")) ?? "keyboardInteractivePrompt");
   const [keyPath, setKeyPath] = useState("");
   const [passphraseCredentialId, setPassphraseCredentialId] = useState("");
   const [credentialId, setCredentialId] = useState("");
@@ -6604,6 +6658,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
         : method === "keyboardInteractive"
           ? { method: "keyboardInteractive" as const, credentialId }
         : { method: "password" as const, credentialId };
+    writeUiPref("sshAuthMethod", method);
     const parsedJumpPort = Number(jumpPort);
     const parsedServerAliveInterval = serverAliveInterval.trim() ? Number(serverAliveInterval) : undefined;
     if (parsedServerAliveInterval !== undefined && (!Number.isInteger(parsedServerAliveInterval) || parsedServerAliveInterval < 0 || parsedServerAliveInterval > MAX_SERVER_ALIVE_INTERVAL_SECONDS)) {
@@ -6761,11 +6816,11 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                     <label className="quick-connect-wide">
                       Authentication
                       <select value={method} onChange={(event) => setMethod(event.target.value as "agent" | "privateKey" | "password" | "keyboardInteractive" | "keyboardInteractivePrompt")}>
-                        <option value="agent">Local SSH agent</option>
-                        <option value="privateKey">Private key path</option>
-                        <option value="password">Existing vault credential reference</option>
-                        <option value="keyboardInteractive">Keyboard-interactive · vault response</option>
-                        <option value="keyboardInteractivePrompt">Keyboard-interactive · ask each challenge</option>
+                        <option value="keyboardInteractivePrompt">Password or one-time code</option>
+                        <option value="privateKey">Private key file</option>
+                        <option value="agent">SSH agent</option>
+                        <option value="password">Password saved in the vault</option>
+                        <option value="keyboardInteractive">One-time response saved in the vault</option>
                       </select>
                     </label>
                     {method === "privateKey" ? (
@@ -6773,12 +6828,12 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                         <label className="quick-connect-wide">
                           Private key path
                           <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder="~/.ssh/id_ed25519" />
-                          <small>The key stays on disk; only its path crosses IPC.</small>
+                          <small>OpenSSH, PEM and PuTTY .ppk keys. The file stays where it is.</small>
                         </label>
                         <label className="quick-connect-wide">
-                          Passphrase credential reference <span className="optional">optional</span>
-                          <input value={passphraseCredentialId} onChange={(event) => setPassphraseCredentialId(event.target.value)} placeholder="prod-key-passphrase" />
-                          <small>Encrypted-key passphrases are retrieved natively from the vault.</small>
+                          Vault name of the passphrase <span className="optional">optional</span>
+                          <input value={passphraseCredentialId} onChange={(event) => setPassphraseCredentialId(event.target.value)} placeholder="Leave empty to be asked" />
+                          <small>If the key has a passphrase, MobaRust asks for it when you connect.</small>
                         </label>
                       </>
                     ) : method === "password" || method === "keyboardInteractive" ? (
@@ -6790,9 +6845,10 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                     ) : (
                       <div className="quick-connect-wide quick-connect-hint">
                         <ShieldCheck size={14} />
-                        <span>{method === "keyboardInteractivePrompt" ? "After host-key verification, enter each password or OTP separately. Responses are not saved. Login expires after two minutes; Cancel stops authentication." : "The native SSH agent signs authentication; private key material stays with the agent."}</span>
+                        <span>{method === "keyboardInteractivePrompt" ? "You type it when the server asks. MobaRust does not save it." : "Uses the keys already loaded in your SSH agent."}</span>
                       </div>
                     )}
+                    <details className="quick-connect-wide quick-connect-advanced"><summary>Advanced options</summary><div className="quick-connect-grid">
                     <label className="quick-connect-wide">
                       Jump host <span className="optional">optional · SSH agent</span>
                       <input value={jumpHost} onChange={(event) => setJumpHost(event.target.value)} placeholder="bastion.internal.example" />
@@ -6810,9 +6866,9 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                       </>
                     )}
                     <label className="quick-connect-wide">
-                      Known hosts path <span className="optional">optional · explicit only</span>
+                      Known hosts file <span className="optional">optional</span>
                       <input value={knownHostsPath} onChange={(event) => setKnownHostsPath(event.target.value)} placeholder="/path/to/known_hosts" />
-                      <small>Empty means unknown host keys are rejected without reading ~/.ssh/known_hosts.</small>
+                      <small>Leave empty to review the server's key yourself the first time.</small>
                     </label>
                     <label className="quick-connect-wide">
                       Pinned SHA-256 fingerprint <span className="optional">optional</span>
@@ -6845,6 +6901,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                         </label>
                       </>
                     )}
+                    </div></details>
                   </>
                 ) : protocol === "rdp" || protocol === "vnc" ? (
                   <>
@@ -6945,7 +7002,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
           <span>
             <ShieldCheck size={14} />
             {protocol === "ssh"
-              ? "Unknown host keys are rejected."
+              ? "New servers ask for your approval first."
               : protocol === "telnet"
                 ? "Telnet traffic is plaintext and unauthenticated."
                 : protocol === "rdp"
