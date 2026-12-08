@@ -16,6 +16,16 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::sync::oneshot;
 
+fn lock_macos_pty_scenario() -> Option<std::sync::MutexGuard<'static, ()>> {
+    // macOS sshd can lose the ttyname lookup after openpty when another scenario closes a PTY.
+    static SCENARIOS: Mutex<()> = Mutex::new(());
+    cfg!(target_os = "macos").then(|| {
+        SCENARIOS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    })
+}
+
 async fn shell_output(connection: &SshConnection, command: &[u8]) -> String {
     let shell = connection
         .open_shell(80, 24)
@@ -99,6 +109,7 @@ async fn connect_through_interruptible_bridge(
 
 #[test]
 fn fixture_shell_uses_only_the_disposable_home() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
@@ -154,6 +165,7 @@ fn fixture_shell_uses_only_the_disposable_home() {
 
 #[test]
 fn shells_sharing_one_transport_survive_each_other() {
+    let _pty = lock_macos_pty_scenario();
     // The desktop "New shell on this connection" relies on this: extra shells
     // on one authenticated transport, independent of each other's lifetime.
     let runtime = tokio::runtime::Runtime::new().expect("create shared-shell runtime");
@@ -390,6 +402,7 @@ fn ipv6_loopback_verifies_known_hosts_and_runs_a_shell() {
         eprintln!("skipping IPv6 OpenSSH fixture: IPv6 loopback is unavailable");
         return;
     }
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create IPv6 test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start_internal(false, true).expect("start IPv6 SSH fixture");
@@ -459,6 +472,7 @@ fn stalled_handshakes_timeout_or_cancel_and_release_the_socket() {
 
 #[test]
 fn interrupted_transport_recovers_after_the_fixture_server_restarts() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH restart runtime");
     runtime.block_on(async {
         let mut fixture = LocalSshd::start().expect("start restart fixture");
@@ -776,6 +790,7 @@ fn sftp_local_stream_failures_remain_local_and_redacted() {
 
 #[test]
 fn dedicated_agent_rejects_empty_and_wrong_keys_then_authenticates() {
+    let _pty = lock_macos_pty_scenario();
     const CHILD_SOCKET: &str = "MOBARUST_TEST_AGENT_SOCKET";
     if let Some(socket) = std::env::var_os(CHILD_SOCKET) {
         // Only the subprocess receives this socket. Never mutate the shared
@@ -878,6 +893,7 @@ fn dedicated_agent_rejects_empty_and_wrong_keys_then_authenticates() {
 
 #[test]
 fn encrypted_keys_authenticate_and_wrong_credentials_fail_closed() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
@@ -952,6 +968,7 @@ fn encrypted_keys_authenticate_and_wrong_credentials_fail_closed() {
 
 #[test]
 fn distinct_jump_hosts_verify_every_key_and_reach_the_target() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let first = LocalSshd::start().expect("start first jump fixture");
@@ -1077,6 +1094,7 @@ fn ipv6_jump_chain_streams_large_shell_output_and_sftp_during_frequent_rekey() {
 }
 
 fn run_ipv6_stream_lab(frequent_rekey: bool) {
+    let _pty = lock_macos_pty_scenario();
     if std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0)).is_err() {
         eprintln!("skipping routed IPv6 OpenSSH fixture: IPv6 loopback is unavailable");
         return;
@@ -1234,6 +1252,7 @@ fn run_ipv6_stream_lab(frequent_rekey: bool) {
 
 #[test]
 fn automatic_reconnect_retains_the_startup_directory_without_replaying_commands() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create reconnect runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
@@ -1271,6 +1290,7 @@ fn automatic_reconnect_retains_the_startup_directory_without_replaying_commands(
 
 #[test]
 fn idle_shell_survives_the_connection_timeout_without_keepalives() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
@@ -2059,6 +2079,7 @@ fn cancelled_upload_promotion_preserves_original_and_removes_complete_part() {
 /// excess unauthenticated connections), then all 14 shells used at once.
 #[test]
 fn fourteen_session_group_opens_with_bounded_handshakes_and_cleans_up() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
@@ -2148,6 +2169,7 @@ fn fourteen_session_group_opens_with_bounded_handshakes_and_cleans_up() {
 /// transport, and a remote forward that is used and then released.
 #[test]
 fn tunnels_carry_traffic_through_real_sshd_and_release_ports() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
@@ -2270,6 +2292,7 @@ fn tunnels_carry_traffic_through_real_sshd_and_release_ports() {
 
 #[test]
 fn connects_to_a_reproducible_local_sshd_fixture_with_a_real_pty_shell() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start().expect("start local sshd fixture");
@@ -2935,6 +2958,7 @@ fn connects_to_a_reproducible_local_sshd_fixture_with_a_real_pty_shell() {
 
 #[test]
 fn forwards_an_explicit_x11_channel_to_a_loopback_display_fixture() {
+    let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH X11 test runtime");
     runtime.block_on(async {
         let fixture = LocalSshd::start_with_x11().expect("start local sshd X11 fixture");
@@ -3025,6 +3049,7 @@ exit
 
 #[test]
 fn forwards_x11_setup_to_a_disposable_xvfb_server_when_available() {
+    let _pty = lock_macos_pty_scenario();
     let Some(xvfb) = LocalXvfb::start().expect("start disposable Xvfb fixture") else {
         eprintln!(
             "skipping real X11 server fixture: Xvfb or a safe system Unix-socket directory is unavailable"
@@ -3264,6 +3289,7 @@ async fn native_file_editor_lab() {
 
 #[test]
 fn windows_mobaxterm_export_connects_through_its_gateway_to_local_sshd() {
+    let _pty = lock_macos_pty_scenario();
     use mobarust_core::AuthMethod;
     use mobarust_store::{
         decode_mobaxterm_bytes, parse_mobaxterm_sessions, use_agent_for_missing_keys,

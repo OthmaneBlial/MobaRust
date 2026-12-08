@@ -2,7 +2,7 @@
 
 ## Now
 
-- The `3a9bfc4` endurance run has finished its output phase. The native pass resumed after the console unlocked and covered simultaneous SSH prompts, bracketed paste and menu Quit during SFTP. A repeated test run exposed another macOS fixture PTY allocation race.
+- The `3a9bfc4` endurance run has finished its output phase. The native pass resumed after the console unlocked and covered simultaneous SSH prompts, bracketed paste and menu Quit during SFTP. Repeat both full suites and inspect the rebuilt package after isolating macOS PTY scenarios.
 
 ## Queue
 
@@ -86,6 +86,7 @@
 - At `8486dd2`, WebKit passed the same broadcast checks, and both full suites passed. A native Tauri fixture requested exit while a real OpenSSH download was running. The app code cancelled the download, preserved the existing file, removed its temporary copy and released the forwarded port. [Exit during transfer](TEST_MATRIX.md#native-exit-during-an-open-ssh-transfer-2026-12-08)
 - Recursive SFTP downloads check names against Windows filename rules before building local paths. The locked Windows x64 GNU workspace and test targets type-checked with the cross-built VNC helper. [Windows filename checks](TEST_MATRIX.md#windows-destination-names-during-sftp-downloads-2026-12-08)
 - After the Mac unlocked, the `3a9bfc4` package displayed 2,000 remote entries, kept two pending SSH logins independent, refused a wrong key passphrase and copied a wrapped line byte for byte. Native menu Quit during a download released all three forwards, and a fresh launch reconnected a saved profile. [Native follow-up](TEST_MATRIX.md#native-authentication-files-and-terminal-follow-up-at-3a9bfc4-2026-12-08)
+- A second full run at `b05c073` exposed the stock macOS OpenSSH `ttyname` race in the IPv6 standalone shell. The PTY scenarios now run one at a time on macOS, with all 14 sessions exercised concurrently inside the group scenario. The SSH suite and three additional real OpenSSH runs passed. [PTY fixture checks](TEST_MATRIX.md#macos-openssh-pty-scenario-isolation-2026-12-08)
 
 ## Blocked
 

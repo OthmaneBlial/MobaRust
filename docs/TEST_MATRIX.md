@@ -544,6 +544,18 @@ unlocked. All SSH peers and files below were disposable loopback fixtures.
 | G. SSH authentication | The native secure prompt reported a wrong generated password and handled Escape as cancellation. Two simultaneous loopback sockets were observed for a saved group while its first prompt was open. Escape retired that prompt and revealed the second endpoint's prompt, which independently refused its wrong response. An encrypted fixture key also refused a wrong passphrase retrieved from the isolated encrypted portable vault. The known synthetic password was absent from the two inspected portable JSON or log files. |
 | H. Native menu Quit and restart | While replacing a disposable local file with a 500,000,000-byte download, the watcher saw 28,377,088 temporary bytes. Choosing Quit from the native app menu closed the process and all three existing tunnel ports. The original marker file stayed byte-for-byte intact and the temporary file disappeared. The same profile reopened with 203 saved sessions and the app established a new loopback socket from an existing saved SSH profile. |
 
+## macOS OpenSSH PTY scenario isolation (2026-12-08)
+
+The second full check at `b05c073` failed in the standalone IPv6 shell
+case. Stock macOS OpenSSH reported a `ttyname` failure just after
+`openpty`, the same device lookup failure previously reproduced with
+overlapping PTY allocation and release. The real-PTY scenarios in this test
+binary now hold a shared guard for their lifetimes on macOS.
+
+`cargo xtask test-ssh` and three more real OpenSSH test runs passed. The
+14-session group allocated all PTYs and ran the shells in parallel on each
+run. The two-bastion transfer used repeated rekeys on all three hops.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.
