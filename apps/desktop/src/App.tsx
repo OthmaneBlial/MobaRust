@@ -6,7 +6,7 @@ import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/a
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import {
   experimentalDesktopTargetError,
 } from "./connection-safety";
@@ -33,7 +33,7 @@ import { parseTunnelPort } from "./tunnel-port";
 import { retainOperationHistory } from "./operation-history";
 import { chooseOverwrite, confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
 import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
-import { cachedTheme, terminalThemes, type ColorTheme } from "./theme";
+import { cachedTheme, terminalAppearanceFromPrefs, terminalFonts, terminalPaletteLabels, terminalThemes, type ColorTheme, type TerminalAppearance } from "./theme";
 import { boundedRemoteDesktopSize, enqueueRemoteDesktopPointer, mapRemoteDesktopPoint, remoteDesktopKeyCode, remoteDesktopKeyState, remoteDesktopPointerPoint, remoteDesktopSizeChanged, type RemoteDesktopPointerQueueItem, type RemoteDesktopPoint, type RemoteDesktopSize } from "./remote-desktop-input";
 import { isRemoteMonitorRefreshInterval, REMOTE_MONITOR_REFRESH_INTERVALS } from "./remote-monitor";
 import { remoteChildPath, remoteParentPath } from "./remote-path";
@@ -279,7 +279,7 @@ type SerialSessionEvent = {
 
 type TerminalViewportProps = {
   label: string;
-  colorTheme: ColorTheme;
+  theme: ITheme;
   workspaceId: string;
   instanceKey: number;
   remoteSessionId: string | null;
@@ -287,6 +287,7 @@ type TerminalViewportProps = {
   localTarget: LocalTerminalTarget;
   remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   fontSize: number;
+  fontFamily: string;
   scrollbackLines: number;
   cursorBlink: boolean;
   copyOnSelect: boolean;
@@ -821,23 +822,28 @@ function auditProtocol(protocol: string | null | undefined): AuditProtocol | nul
     : null;
 }
 
-function TerminalViewport({ label, colorTheme, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, scrollbackLines, cursorBlink, copyOnSelect, confirmMultilinePaste, onStatusChange, onNativeTerminalId, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
+function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, copyOnSelect, confirmMultilinePaste, onStatusChange, onNativeTerminalId, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalIdRef = useRef<string | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
-  const terminalOptionsRef = useRef({ fontSize, scrollbackLines, cursorBlink, colorTheme });
+  const terminalOptionsRef = useRef({ fontSize, fontFamily, scrollbackLines, cursorBlink, theme });
+  const fitTerminalRef = useRef<(() => void) | null>(null);
   const confirmMultilinePasteRef = useRef(confirmMultilinePaste);
   const copyOnSelectRef = useRef(copyOnSelect);
   useEffect(() => { copyOnSelectRef.current = copyOnSelect; }, [copyOnSelect]);
 
   useEffect(() => {
-    terminalOptionsRef.current = { fontSize, scrollbackLines, cursorBlink, colorTheme };
-    if (terminalRef.current) {
-      terminalRef.current.options.fontSize = fontSize;
-      terminalRef.current.options.cursorBlink = cursorBlink;
-      terminalRef.current.options.theme = terminalThemes[colorTheme];
+    const previous = terminalOptionsRef.current;
+    terminalOptionsRef.current = { fontSize, fontFamily, scrollbackLines, cursorBlink, theme };
+    const terminal = terminalRef.current;
+    if (terminal) {
+      terminal.options = { fontSize, fontFamily, cursorBlink, theme, scrollback: scrollbackLines };
+      if (fontSize !== previous.fontSize || fontFamily !== previous.fontFamily) {
+        const frame = window.requestAnimationFrame(() => fitTerminalRef.current?.());
+        return () => window.cancelAnimationFrame(frame);
+      }
     }
-  }, [colorTheme, cursorBlink, fontSize, scrollbackLines]);
+  }, [cursorBlink, fontFamily, fontSize, scrollbackLines, theme]);
 
   useEffect(() => {
     confirmMultilinePasteRef.current = confirmMultilinePaste;
@@ -869,11 +875,11 @@ function TerminalViewport({ label, colorTheme, workspaceId, instanceKey, remoteS
       convertEol: false,
       cursorBlink: terminalOptionsRef.current.cursorBlink,
       cursorStyle: "bar",
-      fontFamily: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace',
+      fontFamily: terminalOptionsRef.current.fontFamily,
       fontSize: terminalOptionsRef.current.fontSize,
       lineHeight: 1.35,
       scrollback: terminalOptionsRef.current.scrollbackLines,
-      theme: terminalThemes[terminalOptionsRef.current.colorTheme],
+      theme: terminalOptionsRef.current.theme,
     });
     terminalRef.current = terminal;
     const fitAddon = new FitAddon();
@@ -910,6 +916,7 @@ function TerminalViewport({ label, colorTheme, workspaceId, instanceKey, remoteS
     };
 
     const resizeObserver = new ResizeObserver(fit);
+    fitTerminalRef.current = fit;
     resizeObserver.observe(host);
     const initialFitFrame = window.requestAnimationFrame(fit);
 
@@ -1067,6 +1074,7 @@ function TerminalViewport({ label, colorTheme, workspaceId, instanceKey, remoteS
       terminalLinks.dispose();
       host.removeEventListener("paste", onPaste, true);
       resizeObserver.disconnect();
+      fitTerminalRef.current = null;
       window.cancelAnimationFrame(initialFitFrame);
       releaseListeners();
       const terminalId = terminalIdRef.current;
@@ -1425,6 +1433,7 @@ function RemoteDesktopViewport({ workspaceId, instanceKey, request, onStatusChan
 function TerminalLayoutView({
   node,
   terminals,
+  background,
   broadcastTargets,
   configuringBroadcast,
   renderPane,
@@ -1435,6 +1444,7 @@ function TerminalLayoutView({
 }: {
   node: TerminalLayoutNode;
   terminals: WorkspaceTerminal[];
+  background?: string;
   broadcastTargets: readonly string[] | null;
   configuringBroadcast: boolean;
   renderPane: (terminal: WorkspaceTerminal) => ReactNode;
@@ -1498,7 +1508,8 @@ function TerminalLayoutView({
         width: `${bounds.width}%`,
         height: `${bounds.height}%`,
       } : undefined;
-      return <div key={`pane-${terminal.id}`} className={`terminal-pane terminal-layout-pane ${visible ? "active" : "terminal-pane-hidden"}${receiving ? " broadcast-pane" : ""}`} style={style} aria-hidden={!visible} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)}>
+      const backgroundColor = terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc" ? undefined : background;
+      return <div key={`pane-${terminal.id}`} className={`terminal-pane terminal-layout-pane ${visible ? "active" : "terminal-pane-hidden"}${receiving ? " broadcast-pane" : ""}`} style={visible ? { ...style, backgroundColor } : undefined} aria-hidden={!visible} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)}>
         {renderPane(terminal)}
         {receiving && <div className="broadcast-pane-heading">
           <div className="broadcast-pane-identity"><strong title={targetLabels?.get(terminal.id)}>{targetLabels?.get(terminal.id)}</strong><span title={terminal.remoteHost ?? "Local shell"}>{terminal.remoteHost ?? "Local shell"}</span></div>
@@ -1542,6 +1553,14 @@ function App() {
   const [settings, setSettings] = useState<AppSettings>(() => ({ ...defaultSettings, general: { ...defaultSettings.general, theme: cachedTheme() } }));
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const colorTheme: ColorTheme = settings.general.theme === "system" ? (systemDark ? "dark" : "light") : settings.general.theme;
+  const [terminalAppearance, setTerminalAppearance] = useState(() => terminalAppearanceFromPrefs(readUiPref("terminalFont"), readUiPref("terminalPalette")));
+  const terminalTheme = terminalThemes[terminalAppearance.palette === "follow" ? colorTheme : terminalAppearance.palette];
+  const terminalFont = terminalFonts[terminalAppearance.font].family;
+  const updateTerminalAppearance = useCallback((appearance: TerminalAppearance) => {
+    writeUiPref("terminalFont", appearance.font);
+    writeUiPref("terminalPalette", appearance.palette);
+    setTerminalAppearance(appearance);
+  }, []);
   const [themeSaving, setThemeSaving] = useState(false);
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -2409,18 +2428,19 @@ function App() {
     }
   }, []);
 
-  const saveSettings = useCallback(async (next: AppSettings) => {
+  const saveSettings = useCallback(async (next: AppSettings, appearance: TerminalAppearance) => {
     setSettingsError(null);
     try {
       const saved = IS_TAURI ? await invoke<AppSettings>("settings_save", { settings: next }) : next;
       setSettings(saved);
       setSettingsOpen(false);
-      setSessionNotice("Settings saved. New terminal instances use the updated terminal profile.");
+      updateTerminalAppearance(appearance);
+      setSessionNotice("Settings saved.");
       setConnectionError(null);
     } catch (error) {
       setSettingsError(`Settings could not be saved: ${String(error)}`);
     }
-  }, []);
+  }, [updateTerminalAppearance]);
 
   const toggleTheme = async () => {
     if (themeSaving) return;
@@ -2471,13 +2491,14 @@ function App() {
     try {
       const reset = IS_TAURI ? await invoke<AppSettings>("settings_reset") : defaultSettings;
       setSettings(reset);
+      updateTerminalAppearance(terminalAppearanceFromPrefs(null, null));
       setSettingsOpen(false);
       setSessionNotice("Settings reset to defaults.");
       setConnectionError(null);
     } catch (error) {
       setSettingsError(`Settings could not be reset: ${String(error)}`);
     }
-  }, []);
+  }, [updateTerminalAppearance]);
 
   const exportSettings = useCallback(async () => {
     if (!IS_TAURI) return;
@@ -4488,8 +4509,8 @@ function App() {
 
   const renderTerminalPane = useCallback((terminal: WorkspaceTerminal) => {
     const isDesktop = (terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc") && terminal.remoteDesktopRequest;
-    return isDesktop ? <RemoteDesktopViewport workspaceId={terminal.id} instanceKey={terminal.instanceKey} request={terminal.remoteDesktopRequest!} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} /> : <TerminalViewport label={terminal.label} colorTheme={colorTheme} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} copyOnSelect={settings.terminal.copyOnSelect} confirmMultilinePaste={settings.general.confirmMultilinePaste} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onSearchResults={handleSearchResults} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} />;
-  }, [colorTheme, handleTerminalPaste, handleNativeTerminalId, handleSearchResults, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.general.confirmMultilinePaste, settings.terminal.copyOnSelect, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
+    return isDesktop ? <RemoteDesktopViewport workspaceId={terminal.id} instanceKey={terminal.instanceKey} request={terminal.remoteDesktopRequest!} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} /> : <TerminalViewport label={terminal.label} theme={terminalTheme} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} copyOnSelect={settings.terminal.copyOnSelect} confirmMultilinePaste={settings.general.confirmMultilinePaste} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onSearchResults={handleSearchResults} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} />;
+  }, [terminalTheme, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleSearchResults, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.general.confirmMultilinePaste, settings.terminal.copyOnSelect, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
 
   if (closing) return <main className={`app-shell shutdown-state theme-${colorTheme}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>Closing MobaRust</h1><p>Closing local terminals and finishing SSH file cleanup before exiting.</p></section></main>;
 
@@ -4665,7 +4686,7 @@ function App() {
                     <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}<small>{item.status}</small></li>)}</ul>
                   </div>}
                   <div className="terminal-workspace-content">
-                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} broadcastTargets={activeBroadcastTargets} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
+                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} background={terminalTheme.background} broadcastTargets={activeBroadcastTargets} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <div className="terminal-statusbar"><span><span className="status-square" /> {terminalStatus === "connected" ? "connected" : terminalStatus}</span><span>{remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>scrollback {settings.terminal.scrollbackLines.toLocaleString()}</span><span>{settings.appearance.fontSize}px · Mod +/- zoom</span><span className="terminal-status-spacer" />{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>
@@ -4711,7 +4732,7 @@ function App() {
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
       {editingSession && <SessionEditor session={editingSession} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
-      {settingsOpen && <SettingsModal settings={settings} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
+      {settingsOpen && <SettingsModal settings={settings} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
       {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
       {snippetsOpen && <SnippetsModal snippets={snippets} onClose={() => setSnippetsOpen(false)} onSave={saveSnippet} onDelete={deleteSnippet} onCopy={copySnippet} />}
@@ -6156,10 +6177,11 @@ function SessionEditor({ session, onClose, onSave, onDuplicate }: { session: Sav
   );
 }
 
-function SettingsModal({ settings, error, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: { settings: AppSettings; error: string | null; portableVaultStatus: PortableVaultStatus | null; onClose: () => void; onSave: (settings: AppSettings) => void; onReset: () => void; onExport: () => Promise<void>; onImport: () => Promise<void>; onExportDiagnostics: () => Promise<void>; onPortableCreate: (passphrase: string) => Promise<void>; onPortableUnlock: (passphrase: string) => Promise<void>; onPortableLock: () => Promise<void> }) {
+function SettingsModal({ settings, terminalAppearance, error, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: { settings: AppSettings; terminalAppearance: TerminalAppearance; error: string | null; portableVaultStatus: PortableVaultStatus | null; onClose: () => void; onSave: (settings: AppSettings, appearance: TerminalAppearance) => void; onReset: () => void; onExport: () => Promise<void>; onImport: () => Promise<void>; onExportDiagnostics: () => Promise<void>; onPortableCreate: (passphrase: string) => Promise<void>; onPortableUnlock: (passphrase: string) => Promise<void>; onPortableLock: () => Promise<void> }) {
   const [theme, setTheme] = useState(settings.general.theme);
   const [confirmMultilinePaste, setConfirmMultilinePaste] = useState(settings.general.confirmMultilinePaste);
   const [fontSize, setFontSize] = useState(String(settings.appearance.fontSize));
+  const [appearance, setAppearance] = useState(terminalAppearance);
   const [scrollbackLines, setScrollbackLines] = useState(String(settings.terminal.scrollbackLines));
   const [cursorBlink, setCursorBlink] = useState(settings.terminal.cursorBlink);
   const [copyOnSelect, setCopyOnSelect] = useState(settings.terminal.copyOnSelect);
@@ -6200,7 +6222,7 @@ function SettingsModal({ settings, error, portableVaultStatus, onClose, onSave, 
       keyboard,
       ssh: { reconnectEnabled, reconnectAttempts: Number(reconnectAttempts), connectTimeoutMs: Number(connectTimeoutMs) },
       network: { diagnosticTimeoutMs: Number(diagnosticTimeoutMs), scanConcurrency: Number(scanConcurrency) },
-    });
+    }, appearance);
   };
 
   return (
@@ -6239,7 +6261,9 @@ function SettingsModal({ settings, error, portableVaultStatus, onClose, onSave, 
           <span className="settings-section-label">General & appearance</span>
           <div className="settings-grid">
             <label>Theme<select value={theme} onChange={(event) => setTheme(event.target.value as AppSettings["general"]["theme"])}><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label>
-            <label>Font size<input type="number" min="8" max="32" value={fontSize} onChange={(event) => setFontSize(event.target.value)} /><small>8–32 px; new terminal instances.</small></label>
+            <label>Font size<input type="number" min="8" max="32" value={fontSize} onChange={(event) => setFontSize(event.target.value)} /><small>8–32 px.</small></label>
+            <label>Terminal font<select value={appearance.font} onChange={(event) => setAppearance((current) => ({ ...current, font: event.target.value as TerminalAppearance["font"] }))}>{Object.entries(terminalFonts).map(([id, font]) => <option key={id} value={id}>{font.label}</option>)}</select></label>
+            <label>Terminal palette<select value={appearance.palette} onChange={(event) => setAppearance((current) => ({ ...current, palette: event.target.value as TerminalAppearance["palette"] }))}>{Object.entries(terminalPaletteLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
             <label>Scrollback lines<input type="number" min="100" max="100000" value={scrollbackLines} onChange={(event) => setScrollbackLines(event.target.value)} /><small>100–100,000 lines.</small></label>
             <label className="settings-check"><input type="checkbox" checked={cursorBlink} onChange={(event) => setCursorBlink(event.target.checked)} /> Cursor blink</label>
             <label className="settings-check"><input type="checkbox" checked={copyOnSelect} onChange={(event) => setCopyOnSelect(event.target.checked)} /> Copy on select</label>

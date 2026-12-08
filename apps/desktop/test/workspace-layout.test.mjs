@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import { setTimeout } from "node:timers";
+import { terminalAppearanceFromPrefs } from "../src/theme.ts";
 import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
 
 assert.equal(clampSidebarWidth(50), 200);
@@ -9,6 +10,8 @@ assert.equal(clampSidebarWidth(Number.NaN), 260);
 assert.equal(clampSftpDockWidth(1), 24);
 assert.equal(clampSftpDockWidth(100), 48);
 assert.equal(clampSftpDockWidth(Number.NaN), 34);
+assert.deepEqual(terminalAppearanceFromPrefs("menlo", "highContrast"), { font: "menlo", palette: "highContrast" });
+assert.deepEqual(terminalAppearanceFromPrefs("constructor", "obsolete"), { font: "default", palette: "follow" });
 
 assert.deepEqual([...broadcastTargetLabels([
   { id: "local-1", label: "local shell" },

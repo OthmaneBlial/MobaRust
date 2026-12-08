@@ -3,6 +3,32 @@ import type { ITheme } from "@xterm/xterm";
 export type ColorTheme = "dark" | "light";
 export type ThemePreference = ColorTheme | "system";
 
+export const terminalFonts = {
+  default: { label: "Default monospace", family: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace' },
+  menlo: { label: "Menlo", family: 'Menlo, Monaco, "DejaVu Sans Mono", monospace' },
+  consolas: { label: "Consolas", family: 'Consolas, "Cascadia Mono", "Liberation Mono", monospace' },
+  monospace: { label: "System monospace", family: "monospace" },
+};
+
+export const terminalPaletteLabels = {
+  follow: "Follow workspace theme",
+  dark: "Dark",
+  light: "Light",
+  highContrast: "High contrast",
+};
+
+export type TerminalAppearance = {
+  font: keyof typeof terminalFonts;
+  palette: keyof typeof terminalPaletteLabels;
+};
+
+export function terminalAppearanceFromPrefs(font: string | null, palette: string | null): TerminalAppearance {
+  return {
+    font: font && Object.hasOwn(terminalFonts, font) ? font as TerminalAppearance["font"] : "default",
+    palette: palette && Object.hasOwn(terminalPaletteLabels, palette) ? palette as TerminalAppearance["palette"] : "follow",
+  };
+}
+
 export function cachedTheme(): ThemePreference {
   try {
     const value = localStorage.getItem("mobarust-theme");
@@ -10,7 +36,7 @@ export function cachedTheme(): ThemePreference {
   } catch { return "dark"; }
 }
 
-export const terminalThemes: Record<ColorTheme, ITheme> = {
+export const terminalThemes: Record<ColorTheme | "highContrast", ITheme> = {
   dark: {
     background: "#1d1e20", foreground: "#dddbd4", cursor: "#ee6a2c",
     cursorAccent: "#1d1e20", selectionBackground: "#4a3a30",
@@ -28,5 +54,14 @@ export const terminalThemes: Record<ColorTheme, ITheme> = {
     brightBlack: "#686b70", brightRed: "#c9463d", brightGreen: "#378a4a",
     brightYellow: "#9a700c", brightBlue: "#3b72c4", brightMagenta: "#9c50b0",
     brightCyan: "#25867a", brightWhite: "#ffffff",
+  },
+  highContrast: {
+    background: "#08090b", foreground: "#ffffff", cursor: "#ffea50",
+    cursorAccent: "#08090b", selectionBackground: "#394878",
+    black: "#151619", red: "#ff847b", green: "#8cefa6", yellow: "#f7e55c",
+    blue: "#89baff", magenta: "#ef9eff", cyan: "#6fece8", white: "#f6f7fa",
+    brightBlack: "#a4abba", brightRed: "#ffb2a9", brightGreen: "#b1ffc4",
+    brightYellow: "#fff299", brightBlue: "#b3d1ff", brightMagenta: "#ffc4fe",
+    brightCyan: "#b7fffb", brightWhite: "#ffffff",
   },
 };

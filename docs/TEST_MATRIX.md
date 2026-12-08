@@ -157,6 +157,11 @@ the command palette exported the active pane. The Rust writer saved exact
 UTF-8 bytes with private Unix permissions and preserved an existing file
 when the same name was used again. The native file picker still needs testing.
 
+Chromium changed terminal font and palette independently of the workspace
+theme at 1100×680 and 1440×900. The mounted xterm kept its content through the
+change. Reload restored both selections, and Follow workspace theme restored
+the default palette. The options live in this device's UI preferences.
+
 Additional evidence for B: a mouse drag starting four pixels beside the
 one-pixel split divider left the ratio at 50% in Chromium. With the wider
 hit area, both directions reached 65% from the same offset and both arrow
