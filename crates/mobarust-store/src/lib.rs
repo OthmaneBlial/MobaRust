@@ -63,6 +63,14 @@ pub enum StoreError {
         "the session file changed since it was opened. Reopen MobaRust before editing saved sessions"
     )]
     SessionCatalogChanged,
+    #[error(
+        "This profile changed while it was open. Copy any edits you want to keep, then reopen the profile."
+    )]
+    SavedSessionChanged,
+    #[error(
+        "This profile was deleted while it was open. Copy any edits you want to keep before closing."
+    )]
+    SavedSessionDeleted,
     #[error("the export has duplicate session IDs")]
     SessionRecoveryDuplicateId,
     #[error("the session catalog exceeds the 64 MiB limit")]
@@ -860,6 +868,28 @@ impl SessionStore {
             return Err(error);
         }
         Ok(session)
+    }
+
+    pub fn save_edit(
+        &mut self,
+        mut original: SessionRecord,
+        mut edited: SessionRecord,
+    ) -> Result<SessionRecord, StoreError> {
+        self.check_available()?;
+        if original.id != edited.id {
+            return Err(StoreError::SavedSessionChanged);
+        }
+        let current = self
+            .sessions
+            .iter()
+            .find(|session| session.id == original.id)
+            .ok_or(StoreError::SavedSessionDeleted)?;
+        original.last_used_at = current.last_used_at;
+        if &original != current {
+            return Err(StoreError::SavedSessionChanged);
+        }
+        edited.last_used_at = current.last_used_at;
+        self.save(edited)
     }
 
     pub fn delete(&mut self, id: SessionId) -> Result<bool, StoreError> {
@@ -2442,6 +2472,39 @@ mod tests {
         let reopened = SessionStore::open(&path).unwrap();
         assert_eq!(reopened.list()[0].last_used_at, Some(10));
         assert_eq!(reopened.list()[1].last_used_at, Some(20));
+    }
+
+    #[test]
+    fn profile_edits_keep_recency_and_refuse_changed_or_deleted_records() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let mut store = SessionStore::open(&path).unwrap();
+        let original = store.save(remote_session()).unwrap();
+        let mut draft = original.clone();
+        draft.name = "New profile name".into();
+
+        store.touch_at(original.id, 100).unwrap();
+        let saved = store.save_edit(original, draft).unwrap();
+        assert_eq!(saved.name, "New profile name");
+        assert_eq!(saved.last_used_at, Some(100));
+
+        let mut current = saved.clone();
+        current.pinned_fingerprint = Some("SHA256:fixture".into());
+        store.save(current.clone()).unwrap();
+        let mut draft = saved.clone();
+        draft.notes = Some("Unsaved text".into());
+        assert!(matches!(
+            store.save_edit(saved, draft.clone()),
+            Err(StoreError::SavedSessionChanged)
+        ));
+        assert_eq!(SessionStore::open(&path).unwrap().list(), &[current]);
+
+        store.delete(draft.id).unwrap();
+        assert!(matches!(
+            store.save_edit(draft.clone(), draft),
+            Err(StoreError::SavedSessionDeleted)
+        ));
+        assert!(SessionStore::open(&path).unwrap().list().is_empty());
     }
 
     #[test]

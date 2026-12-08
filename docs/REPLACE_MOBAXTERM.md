@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Check whether a profile editor can overwrite a newer saved change. Follow with the platform and keyboard pass.
+- Keep keyboard focus in modal windows. Check local shell labels and shortcut modifiers on each platform.
 
 ## Queue
 
@@ -52,7 +52,8 @@
 - Terminal font and palette can change in place in `ca9d658`. Chromium kept the same xterm instance, verified a dark high-contrast terminal in a light workspace, and recovered the selection after reload.
 - A saved profile can mark its sidebar row and open tabs with a color in `63f7fd8`. Chromium checked live SSH and Telnet accents, reload and reset. The accent is stored on the current device.
 - Right-click paste is available as an opt-in in `63c8554`. Chromium checked the disabled default, the existing multiline confirmation, cancelled delivery across a retired broadcast and the denied-clipboard message.
-- X11 failures explain how to start and configure a local display (`fix(ssh): explain unavailable X11 displays`). Rust exercised both kinds of missing display. Chromium checked the text and Quick Connect's experimental RDP and VNC labels.
+- X11 failures explain how to start and configure a local display in `653dbd1`. Rust exercised both kinds of missing display. Chromium checked the text and Quick Connect's experimental RDP and VNC labels. The full check and protocol lab passed.
+- Saving a profile keeps its recent-use timestamp and refuses to replace a newer saved change or restore a deleted profile (`fix(store): refuse stale profile edits`). Rust reproduced all three issues in the old path. The editor keeps the draft after refusal.
 
 ## Blocked
 

@@ -480,13 +480,15 @@ fn validate_session_credential_references(session: &SessionRecord) -> Result<(),
 fn session_save(
     store: State<'_, Mutex<SessionStore>>,
     session: SessionRecord,
+    original: Option<SessionRecord>,
 ) -> Result<SessionRecord, String> {
     validate_session_credential_references(&session)?;
-    store
-        .lock()
-        .map_err(|_| "session store lock poisoned".to_owned())?
-        .save(session)
-        .map_err(|error| error.to_string())
+    let mut store = store.lock().map_err(|_| "session store lock poisoned")?;
+    match original {
+        Some(original) => store.save_edit(original, session),
+        None => store.save(session),
+    }
+    .map_err(|error| error.to_string())
 }
 
 #[derive(serde::Deserialize)]

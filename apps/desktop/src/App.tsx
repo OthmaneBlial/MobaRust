@@ -2979,17 +2979,12 @@ function App() {
     setSessionNotice(`Opened local profile ${session.name}.`);
   }, [recordAudit, startNewTerminal, touchSavedSession]);
 
-  const saveEditedSession = useCallback(async (session: SavedSession, accent: SessionAccent) => {
-    if (!IS_TAURI) return;
-    try {
-      await invoke<SavedSession>("session_save", { session });
-      updateSessionAccent(session.id, accent);
-      setEditingSession(null);
-      refreshSavedSessions();
-      setSessionNotice(`Saved ${session.name}.`);
-    } catch (error) {
-      setConnectionError(`Session update failed: ${String(error)}`);
-    }
+  const saveEditedSession = useCallback(async (original: SavedSession, session: SavedSession, accent: SessionAccent) => {
+    await invoke<SavedSession>("session_save", { session, original });
+    updateSessionAccent(session.id, accent);
+    setEditingSession(null);
+    refreshSavedSessions();
+    setSessionNotice(`Saved ${session.name}.`);
   }, [refreshSavedSessions, updateSessionAccent]);
 
   const duplicateSavedSession = useCallback(async (session: SavedSession): Promise<string | null> => {
@@ -5927,7 +5922,7 @@ function SnippetForm({ snippet, isNew, onSave, onDelete, onCopy }: { snippet: Sn
   </form>;
 }
 
-function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: { session: SavedSession; savedAccent: SessionAccent; onClose: () => void; onSave: (session: SavedSession, accent: SessionAccent) => void; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
+function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: { session: SavedSession; savedAccent: SessionAccent; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
   const [name, setName] = useState(session.name);
   const [accent, setAccent] = useState(savedAccent);
   const [folder, setFolder] = useState(session.folder ?? "");
@@ -5966,6 +5961,8 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
   const [keyRef, setKeyRef] = useState(session.auth.kind === "privateKey" ? session.auth.keyRef : "");
   const [serverAliveInterval, setServerAliveInterval] = useState(session.server_alive_interval?.toString() ?? "");
   const [authError, setAuthError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   const [copyResult, setCopyResult] = useState<{ message: string; error: boolean } | null>(null);
 
@@ -5982,8 +5979,10 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
     }
   };
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving || copying) return;
+    setSaveError(null);
     const normalizedTags = [...new Set(tags.split(",").map((tag) => tag.trim()).filter(Boolean))];
     let auth = session.auth;
     const parsedServerAliveInterval = serverAliveInterval.trim() ? Number(serverAliveInterval) : null;
@@ -6040,7 +6039,7 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
       }
       remoteDesktopProfile = parsedProfile.profile;
     }
-    onSave({
+    const updated = {
       ...session,
       name: name.trim(),
       folder: folder.trim() || null,
@@ -6053,7 +6052,15 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
       auth,
       remote_desktop_profile: remoteDesktopProfile,
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
-    }, accent);
+    };
+    setSaving(true);
+    try {
+      await onSave(session, updated, accent);
+    } catch (error) {
+      setSaveError(String(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const endpoint = session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
@@ -6062,8 +6069,8 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
     : session.auth.kind === "keyboardInteractivePrompt" ? "Ask each SSH challenge" : session.auth.kind === "none" ? "No authentication" : session.auth.kind === "agent" ? "SSH agent" : session.auth.kind === "password" ? "Vault credential reference" : session.auth.kind === "keyboardInteractive" ? "Keyboard-interactive vault response" : "Private key reference";
 
   return (
-    <div className="palette-backdrop" role="presentation" onMouseDown={onClose}>
-      <form className="session-editor" role="dialog" aria-modal="true" aria-label={`Edit ${session.name}`} onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
+    <div className="palette-backdrop" role="presentation" onMouseDown={() => { if (!saving) onClose(); }}>
+      <form className="session-editor" role="dialog" aria-modal="true" aria-label={`Edit ${session.name}`} onMouseDown={(event) => event.stopPropagation()} onSubmit={(event) => void submit(event)}>
         <div className="session-editor-heading">
           <div>
             <span className="eyebrow">SESSION / METADATA</span>
@@ -6071,8 +6078,8 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
             <p>Organize this profile and change only opaque credential references. Secret material stays native.</p>
           </div>
           <div className="session-editor-heading-actions">
-            <button type="button" className="outline-button" disabled={copying || !IS_TAURI} onClick={() => void duplicate()}><Copy size={14} /> Duplicate saved profile</button>
-            <button type="button" className="icon-button" aria-label="Close session editor" onClick={onClose}><X size={17} /></button>
+            <button type="button" className="outline-button" disabled={saving || copying || !IS_TAURI} onClick={() => void duplicate()}><Copy size={14} /> Duplicate saved profile</button>
+            <button type="button" className="icon-button" aria-label="Close session editor" onClick={onClose} disabled={saving}><X size={17} /></button>
           </div>
         </div>
 
@@ -6222,9 +6229,10 @@ function SessionEditor({ session, savedAccent, onClose, onSave, onDuplicate }: {
           <div className="credential-modal-note"><ShieldCheck size={14} /><span>No password, passphrase, private-key bytes, or agent material is displayed or persisted here.</span></div>
         </div>}
 
+        {saveError && <div className="connect-error-inline" role="alert">{saveError}</div>}
         <div className="session-editor-footer">
           <button type="button" className={`favorite-toggle ${favorite ? "selected" : ""}`} onClick={() => setFavorite((value) => !value)}><Star size={14} fill={favorite ? "currentColor" : "none"} /> {favorite ? "Favorite" : "Add to favorites"}</button>
-          <div><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button type="submit" className="primary-button"><CheckCircle2 size={14} /> Save changes</button></div>
+          <div><button type="button" className="outline-button" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-button" disabled={saving || copying || !IS_TAURI}><CheckCircle2 size={14} /> {saving ? "Saving…" : "Save changes"}</button></div>
         </div>
       </form>
     </div>

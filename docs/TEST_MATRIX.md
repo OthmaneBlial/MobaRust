@@ -102,6 +102,14 @@ Two native app processes started local shells while an independent process
 held the catalog lock. The initial file stayed byte-for-byte identical. The
 next launch after releasing the lock saved the default local profile.
 
+Separate profile editor evidence for H: the old save path overwrote a newer
+host key and last-used timestamp and restored a profile after deletion. The
+store regression checked that saving with a newer last-used timestamp retains
+that value. It also checked that a newer key and a deletion survive refused
+saves in the reopened catalog. Chromium with a test backend displayed the
+refusal in the editor and retained the draft name, notes and color. The saved
+profile kept its original color.
+
 Additional evidence for E and H: the Rust shutdown gate refused normal exit
 with an open editor and refused opening an editor once exit had begun.
 Chromium with a test backend kept the unsaved draft and displayed the quit
