@@ -119,6 +119,14 @@ notice. A failed save and cancelling the discard confirmation kept the exact
 draft. Confirming discard closed the editor and allowed the next quit request.
 The macOS Quit interaction still needs a native click-through.
 
+A disconnected remote draft can be saved as a new UTF-8 file. Chromium
+simulated the disconnect, then tested cancellation, a refused destination and
+a successful local save with a delayed test backend. The bytes sent for the
+copy kept the edited Unicode and mixed line endings. The draft stayed in the
+editor and keyboard focus returned after the operation. Rust verified exact
+bytes and refusal to replace an existing file. The native file picker still
+needs a click-through.
+
 Additional native process evidence for C: the command-line group opener
 authenticated to two OpenSSH daemons before both were frozen. With the old
 policy the unset profile's socket was still open at 68 seconds. With the

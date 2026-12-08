@@ -5179,6 +5179,7 @@ function RemoteFilesView({ docked, entries, path, status, error, localDropActive
 
 function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, onSaveAs }: { document: RemoteTextDocument; quitBlocked: boolean; onClose: () => Promise<void>; onReload: (dirty: boolean) => Promise<RemoteTextDocument | null>; onSave: (content: string, encoding: RemoteTextDocument["encoding"]) => Promise<void>; onSaveAs: (path: string, content: string, encoding: RemoteTextDocument["encoding"], overwrite: boolean) => Promise<void> }) {
   const highlightRef = useRef<HTMLPreElement>(null);
+  const editorInputRef = useRef<HTMLTextAreaElement>(null);
   const [content, setContent] = useState(document.content);
   const [encoding, setEncoding] = useState<RemoteTextDocument["encoding"]>(document.encoding);
   const [searchQuery, setSearchQuery] = useState("");
@@ -5186,11 +5187,19 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
   const [matchCase, setMatchCase] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [localDraftSaved, setLocalDraftSaved] = useState(false);
   const dirty = content !== document.content || encoding !== document.encoding;
   const editorText = content.replace(/\r\n?/g, "\n");
   const lineCount = editorText.split("\n").length;
   const matchCount = countTextMatches(content, searchQuery, matchCase);
   const language = remoteEditorLanguage(document.path);
+
+  useLayoutEffect(() => {
+    const input = editorInputRef.current;
+    if (!busy && input?.closest("dialog[open]") && globalThis.document.activeElement === globalThis.document.body) {
+      input.focus({ preventScroll: true });
+    }
+  }, [busy]);
 
   const close = async () => {
     if (busy) return;
@@ -5214,6 +5223,7 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
       setContent(reloaded.content);
       setEncoding(reloaded.encoding);
       setError(null);
+      setLocalDraftSaved(false);
     } catch (reloadError) {
       setError(String(reloadError));
     } finally {
@@ -5237,6 +5247,7 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
   const replaceAll = () => {
     if (!searchQuery) return;
     setContent((current) => replaceTextMatches(current, searchQuery, replacement, matchCase));
+    setLocalDraftSaved(false);
   };
 
   const saveAs = async () => {
@@ -5255,6 +5266,22 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
     }
   };
 
+  const saveDraftLocally = async () => {
+    setBusy(true);
+    setError(null);
+    setLocalDraftSaved(false);
+    try {
+      setLocalDraftSaved(await invoke<boolean>("local_export_text", {
+        suggestedName: `${document.path}.draft.txt`,
+        text: content,
+      }));
+    } catch (saveError) {
+      setError(String(saveError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const syncHighlightScroll = (event: ReactUIEvent<HTMLTextAreaElement>) => {
     if (!highlightRef.current) return;
     highlightRef.current.scrollTop = event.currentTarget.scrollTop;
@@ -5263,15 +5290,16 @@ function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, o
 
   return <Modal label={`Edit ${document.path}`} onClose={close}><section className="remote-editor-modal">
     <div className="session-editor-heading"><div><span className="eyebrow">REMOTE FILE / {encoding.toUpperCase()}</span><h2>{document.path}</h2><p>Bounded editor buffer · {formatBytes(document.size)} · revision {document.revision.slice(0, 18)}…</p></div><button type="button" className="icon-button" aria-label="Close remote editor" onClick={close} disabled={busy}><X size={17} /></button></div>
-    <div className="remote-editor-toolbar"><div className="remote-editor-search"><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Find" aria-label="Find in remote file" /><input value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder="Replace with" aria-label="Replacement text" /><label className="remote-editor-case"><input type="checkbox" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} /> Aa</label><button type="button" className="outline-button" onClick={replaceAll} disabled={!searchQuery || matchCount === 0 || busy}>Replace all</button><span>{searchQuery ? `${matchCount.toLocaleString()} match${matchCount === 1 ? "" : "es"}` : "Search"}</span></div><div className="remote-editor-meta"><label>Save encoding<select value={encoding} onChange={(event) => setEncoding(event.target.value as RemoteTextDocument["encoding"])} aria-label="Remote file save encoding" disabled={busy}><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252</option></select></label><span>{lineCount.toLocaleString()} lines</span><span className={dirty ? "remote-editor-dirty" : ""}>{dirty ? "Unsaved changes" : "No local changes"}</span></div></div>
+    <div className="remote-editor-toolbar"><div className="remote-editor-search"><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Find" aria-label="Find in remote file" /><input value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder="Replace with" aria-label="Replacement text" /><label className="remote-editor-case"><input type="checkbox" aria-label="Match case" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} /> Aa</label><button type="button" className="outline-button" onClick={replaceAll} disabled={!searchQuery || matchCount === 0 || busy}>Replace all</button>{searchQuery && <span>{matchCount.toLocaleString()} match{matchCount === 1 ? "" : "es"}</span>}</div><div className="remote-editor-meta"><label>Save encoding<select value={encoding} onChange={(event) => setEncoding(event.target.value as RemoteTextDocument["encoding"])} aria-label="Remote file save encoding" disabled={busy}><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252</option></select></label><span>{lineCount.toLocaleString()} lines</span><span className={dirty ? "remote-editor-dirty" : ""}>{dirty ? "Unsaved changes" : "No local changes"}</span></div></div>
     {error && <div className="connect-error remote-editor-error" role="alert"><CircleX size={14} /><span>{error.includes("changed since") ? "The remote file changed after it was opened. Reload it before saving to avoid overwriting someone else’s work." : error.includes("target already exists") ? "That remote target already exists. Choose Replace when using Save as if overwriting is intentional." : error}</span></div>}
     {quitBlocked && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>Close this file before quitting. Save any edits you want to keep.</span></div>}
     {document.backupCleanupFailed && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>{remoteEditorSaveNotice(document.path, true)}</span></div>}
+    {localDraftSaved && <div className="workspace-notice remote-editor-draft-saved" role="status"><CheckCircle2 size={14} /><span>UTF-8 draft saved on this computer.</span></div>}
     <div className="remote-editor-code-shell">
       <pre ref={highlightRef} className="remote-editor-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightRemoteCode(editorText, language) }} />
-      <textarea className="remote-editor-textarea" value={editorText} onChange={({ currentTarget: { value } }) => setContent((current) => applyRemoteEditorInput(current, value, document.content))} onScroll={syncHighlightScroll} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Remote file contents" disabled={busy} />
+      <textarea ref={editorInputRef} className="remote-editor-textarea" value={editorText} onChange={({ currentTarget: { value } }) => { setContent((current) => applyRemoteEditorInput(current, value, document.content)); setLocalDraftSaved(false); }} onScroll={syncHighlightScroll} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Remote file contents" disabled={busy} />
     </div>
-    <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> Conflict check + recovery copy</span><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Close</button><button type="button" className="outline-button" onClick={() => void reload()} disabled={busy}>Reload from server</button><button type="button" className="outline-button" onClick={() => void saveAs()} disabled={busy}>{busy ? "Working…" : "Save as"}</button><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Saving…" : "Save remote file"}</button></div></div>
+    <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> Conflict check + recovery copy</span><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Close</button><button type="button" className="outline-button" onClick={() => void reload()} disabled={busy}>Reload from server</button><button type="button" className="outline-button" onClick={() => void saveDraftLocally()} disabled={busy || !dirty}>Save local draft…</button><button type="button" className="outline-button" onClick={() => void saveAs()} disabled={busy}>{busy ? "Working…" : "Save as"}</button><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Saving…" : "Save remote file"}</button></div></div>
   </section></Modal>;
 }
 

@@ -1999,7 +1999,7 @@ async fn local_export_text(
 fn text_export_writes_unicode_and_refuses_to_replace_existing_files() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("terminal.txt");
-    let text = "café 水 🦀\nnext\n";
+    let text = "café 水 🦀\r\nnext\n";
     write_new_text_file(&path, text).unwrap();
     assert!(write_new_text_file(&path, "other text").is_err());
     assert_eq!(std::fs::read(&path).unwrap(), text.as_bytes());

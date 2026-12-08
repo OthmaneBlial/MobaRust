@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs under full-suite load.
-- Finish the remote editor toolbar and add a local save for a draft that cannot reach the server. Update the migration instructions.
+- Finish the migration guide and evidence review. Build the final Mac bundle and run the complete checks three times on its source.
 
 ## Queue
 
@@ -58,7 +58,8 @@
 - Workspace dialogs keep keyboard focus inside the current dialog and give it back on close in `1e21cef`. Chromium checked forward and reverse Tab, Escape, returning to the opener and retaining a remote draft after the discard prompt was cancelled.
 - The sidebar ignores older session-list replies in `5926393`. Chromium delayed the first of two favorite updates and verified that both stayed visible when the older reply arrived last.
 - The local tab and session brief use the chosen shell name where available in `e6ed8f9`. Chromium checked the default and explicit zsh, PowerShell and bash views with platform settings for macOS, Windows and Linux.
-- Quick Connect keeps its main action visible while the fields scroll (`fix(ui): keep the connect action in view`). Chromium checked the action at 1100×680 and 1440×900, applied SSH shorthand, filled an advanced option and reached the saved-profile prompt.
+- Quick Connect keeps its main action visible while the fields scroll in `5addd94`. Chromium checked the action at 1100×680 and 1440×900, applied SSH shorthand, filled an advanced option and reached the saved-profile prompt. Both full checks passed.
+- The remote editor can save a local UTF-8 draft even after disconnect (`feat(editor): save a local copy of remote drafts`). Chromium checked cancellation, refusal, mixed newline bytes and keyboard focus after the picker action. The native writer test confirmed that an existing file stays intact.
 
 ## Blocked
 
