@@ -528,7 +528,21 @@ or cannot keep as written, and asks the user to rename the remote entry.
 The filename rule test on macOS checked the Windows and Unix decisions for
 ordinary Unicode names and examples that only the Windows policy refuses.
 The locked Windows x64 GNU workspace and all its test targets type-checked
-with a cross-built VNC helper. Windows runtime verification remains open.
+with a cross-built VNC helper. The desktop executable linked as PE32+ for
+x86-64 at `b05c073`. Its imports include `GetFileInformationByHandleEx` and
+`WebView2Loader.dll`. Windows runtime verification remains open.
+
+## Native authentication, files and terminal follow-up at 3a9bfc4 (2026-12-08)
+
+The prepared Apple Silicon app resumed native testing when the console
+unlocked. All SSH peers and files below were disposable loopback fixtures.
+
+| Scenario | Observed |
+| --- | --- |
+| B. Paste and scrollback copy | The native multiline confirmation appeared. The fixture received exactly 38 bytes, including UTF-8 accents, a wide character, emoji, box drawing, CR separators and bracketed-paste framing. Native terminal search found one result for a 240-byte logical line spanning wraps. Copying that selection and pasting it back over SSH reproduced all 240 bytes with zero hard newlines. |
+| D. Directory browsing and drag | The Files view displayed 2,000 entries in the generated directory. Finder drag attempts into the dock and the full Files view queued no upload. The same drag control also failed to move the disposable file into another Finder folder, leaving native drag delivery unverified. |
+| G. SSH authentication | The native secure prompt reported a wrong generated password and handled Escape as cancellation. Two simultaneous loopback sockets were observed for a saved group while its first prompt was open. Escape retired that prompt and revealed the second endpoint's prompt, which independently refused its wrong response. An encrypted fixture key also refused a wrong passphrase retrieved from the isolated encrypted portable vault. The known synthetic password was absent from the two inspected portable JSON or log files. |
+| H. Native menu Quit and restart | While replacing a disposable local file with a 500,000,000-byte download, the watcher saw 28,377,088 temporary bytes. Choosing Quit from the native app menu closed the process and all three existing tunnel ports. The original marker file stayed byte-for-byte intact and the temporary file disappeared. The same profile reopened with 203 saved sessions and the app established a new loopback socket from an existing saved SSH profile. |
 
 ## Native macOS click-through (2026-11-19)
 
