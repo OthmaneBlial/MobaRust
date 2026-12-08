@@ -250,6 +250,11 @@ that with a descriptor inherited between fork and exec. The test still
 requires the joined workers to close active connections and report their
 final byte totals.
 
+OpenSSH still exercises a server-allocated remote port end to end and
+refuses an explicit port held by the test. The encrypted forwarding
+fixture passes its reserved listener to the peer for the explicit-port
+success case, then observes the peer release that original listener.
+
 Additional evidence for D: the packaged app opened SFTP and listed the initial
 directory over the same authenticated loopback SSH transport as the shell.
 Chromium with a test backend verified the layout in both themes at 1100×680

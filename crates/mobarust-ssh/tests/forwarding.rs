@@ -5,8 +5,8 @@ use mobarust_ssh::{
 use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
 use russh::keys::{HashAlg, PrivateKey};
 use russh::server::{self, Auth};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -15,8 +15,9 @@ use zeroize::Zeroizing;
 
 struct Peer {
     password: Zeroizing<String>,
-    requested: u32,
-    listener: Option<TcpListener>,
+    reserved: Option<TcpListener>,
+    listener: Option<Arc<TcpListener>>,
+    listener_owner: Arc<Mutex<Option<Weak<TcpListener>>>>,
     requests: Arc<AtomicUsize>,
     cancellations: Arc<AtomicUsize>,
     pause_forward: Gate,
@@ -42,14 +43,24 @@ impl server::Handler for Peer {
         _session: &mut server::Session,
     ) -> Result<bool, Self::Error> {
         self.requests.fetch_add(1, Ordering::SeqCst);
-        // No DNS or caller-selected endpoints: only this test's reserved port.
-        if address != "127.0.0.1" || *port != self.requested || self.listener.is_some() {
+        if address != "127.0.0.1" || self.listener.is_some() {
             return Ok(false);
         }
-        let listener = TcpListener::bind(("127.0.0.1", u16::try_from(*port).unwrap())).await?;
+        // Keep the explicit fixture port reserved until the peer takes it.
+        let listener = if *port == 0 {
+            TcpListener::bind(("127.0.0.1", 0)).await?
+        } else if let Some(reserved) = self.reserved.as_ref()
+            && u32::from(reserved.local_addr()?.port()) == *port
+        {
+            self.reserved.take().unwrap()
+        } else {
+            return Ok(false);
+        };
         if *port == 0 {
             *port = u32::from(listener.local_addr()?.port());
         }
+        let listener = Arc::new(listener);
+        *self.listener_owner.lock().unwrap() = Some(Arc::downgrade(&listener));
         self.listener = Some(listener);
         if let Some((entered, release)) = self.pause_forward.take() {
             entered
@@ -90,20 +101,41 @@ impl server::Handler for Peer {
 
 type Gate = Option<(oneshot::Sender<u16>, oneshot::Receiver<()>)>;
 
+struct ListenerOwners {
+    ssh: Weak<TcpListener>,
+    forwarded: Arc<Mutex<Option<Weak<TcpListener>>>>,
+}
+
+impl ListenerOwners {
+    fn forward_is_open(&self) -> bool {
+        self.forwarded
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("observe the listener the peer accepted")
+            .upgrade()
+            .is_some()
+    }
+}
+
 async fn fixture(
-    requested: u32,
+    reserved: Option<TcpListener>,
     pause_forward: Gate,
     pause_cancel: Gate,
     reject_cancel: bool,
 ) -> (
     SshConnection,
     tokio::task::JoinHandle<Result<(), russh::Error>>,
-    std::net::SocketAddr,
+    ListenerOwners,
     Arc<AtomicUsize>,
     Arc<AtomicUsize>,
 ) {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let listener = Arc::new(TcpListener::bind(("127.0.0.1", 0)).await.unwrap());
     let address = listener.local_addr().unwrap();
+    let listeners = ListenerOwners {
+        ssh: Arc::downgrade(&listener),
+        forwarded: Arc::new(Mutex::new(None)),
+    };
     let mut seed = Zeroizing::new([0; 32]);
     seed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
     seed[16..].copy_from_slice(Uuid::new_v4().as_bytes());
@@ -114,8 +146,9 @@ async fn fixture(
     let cancellations = Arc::new(AtomicUsize::new(0));
     let peer = Peer {
         password: password.clone(),
-        requested,
+        reserved,
         listener: None,
+        listener_owner: listeners.forwarded.clone(),
         requests: requests.clone(),
         cancellations: cancellations.clone(),
         pause_forward,
@@ -153,13 +186,12 @@ async fn fixture(
     })
     .await
     .unwrap();
-    (connection, server, address, requests, cancellations)
+    (connection, server, listeners, requests, cancellations)
 }
 
 async fn closed(
     server: &mut tokio::task::JoinHandle<Result<(), russh::Error>>,
-    address: std::net::SocketAddr,
-    bound: u16,
+    listeners: &ListenerOwners,
 ) {
     let result = tokio::time::timeout(Duration::from_secs(2), server)
         .await
@@ -174,15 +206,13 @@ async fn closed(
             "unexpected fixture error: {error}"
         );
     }
-    drop(
-        TcpListener::bind(address)
-            .await
-            .expect("owned SSH listener released"),
+    assert!(
+        listeners.ssh.upgrade().is_none(),
+        "owned SSH listener released"
     );
-    drop(
-        TcpListener::bind(("127.0.0.1", bound))
-            .await
-            .expect("uncertain remote listener released"),
+    assert!(
+        !listeners.forward_is_open(),
+        "uncertain remote listener released"
     );
 }
 
@@ -196,12 +226,14 @@ async fn dropped_forward_requests_and_rejected_revocation_retire_the_transport()
             "cancel-refused",
         ] {
             let pending = kind.ends_with("drop") && kind != "cancel-drop";
-            let reservation = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-            let requested = if kind == "allocated-drop" {
-                0
+            let reservation = if kind == "allocated-drop" {
+                None
             } else {
-                reservation.local_addr().unwrap().port()
+                Some(TcpListener::bind(("127.0.0.1", 0)).await.unwrap())
             };
+            let requested = reservation
+                .as_ref()
+                .map_or(0, |listener| listener.local_addr().unwrap().port());
             let (entered, ready) = oneshot::channel();
             let (release, resumed) = oneshot::channel();
             let (pause_forward, pause_cancel) = if pending {
@@ -211,15 +243,14 @@ async fn dropped_forward_requests_and_rejected_revocation_retire_the_transport()
             } else {
                 (None, None)
             };
-            let (connection, mut server, address, _, _) = fixture(
-                u32::from(requested),
+            let (connection, mut server, listeners, _, _) = fixture(
+                reservation,
                 pause_forward,
                 pause_cancel,
                 kind == "cancel-refused",
             )
             .await;
-            drop(reservation);
-            let bound = if pending {
+            if pending {
                 let request = connection.request_remote_forward("127.0.0.1", u32::from(requested));
                 tokio::pin!(request);
                 let bound = tokio::select! {
@@ -227,10 +258,9 @@ async fn dropped_forward_requests_and_rejected_revocation_retire_the_transport()
                     port = ready => port.unwrap(),
                 };
                 assert_ne!(bound, 0);
-                assert!(TcpListener::bind(("127.0.0.1", bound)).await.is_err());
+                assert!(listeners.forward_is_open());
                 // Scope exit drops the request after the server allocated its
                 // listener, but before the client can learn the result.
-                bound
             } else {
                 let bound = connection
                     .request_remote_forward("127.0.0.1", u32::from(requested))
@@ -253,12 +283,11 @@ async fn dropped_forward_requests_and_rejected_revocation_retire_the_transport()
                         Err(SshError::RemoteForwardUncertain)
                     ));
                 }
-                bound
-            };
+            }
             if pending || kind == "cancel-drop" {
                 release.send(()).unwrap();
             }
-            closed(&mut server, address, bound).await;
+            closed(&mut server, &listeners).await;
             assert_eq!(
                 connection.state(),
                 mobarust_core::ConnectionState::Disconnected
@@ -283,9 +312,8 @@ async fn forward_approval_and_revocation_deadlines_retire_the_transport() {
             } else {
                 (None, Some((entered, resumed)))
             };
-            let (connection, mut server, address, _, _) =
-                fixture(u32::from(requested), pause_forward, pause_cancel, false).await;
-            drop(reservation);
+            let (connection, mut server, listeners, _, _) =
+                fixture(Some(reservation), pause_forward, pause_cancel, false).await;
             if approval {
                 let request = connection.request_remote_forward("127.0.0.1", u32::from(requested));
                 tokio::pin!(request);
@@ -314,7 +342,7 @@ async fn forward_approval_and_revocation_deadlines_retire_the_transport() {
                 ));
             }
             release.send(()).unwrap();
-            closed(&mut server, address, requested).await;
+            closed(&mut server, &listeners).await;
             assert_eq!(
                 connection.state(),
                 mobarust_core::ConnectionState::Disconnected
@@ -327,7 +355,7 @@ async fn forward_approval_and_revocation_deadlines_retire_the_transport() {
 
 #[tokio::test]
 async fn explicit_forward_refusal_preserves_a_healthy_transport() {
-    let (connection, mut server, address, _, _) = fixture(0, None, None, false).await;
+    let (connection, mut server, listeners, _, _) = fixture(None, None, None, false).await;
     // This memory-only peer refuses any bind host other than literal IPv4 loopback.
     assert!(matches!(
         connection.request_remote_forward("::1", 0).await,
@@ -354,22 +382,23 @@ async fn explicit_forward_refusal_preserves_a_healthy_transport() {
         .await
         .unwrap();
     connection.disconnect().await.unwrap();
-    closed(&mut server, address, bound).await;
+    closed(&mut server, &listeners).await;
 }
 
 #[tokio::test]
 async fn remote_forward_returns_the_bound_port_and_cancels_without_disconnect() {
     tokio::time::timeout(Duration::from_secs(10), async {
         for allocated in [false, true] {
-            let reservation = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-            let requested = if allocated {
-                0
+            let reservation = if allocated {
+                None
             } else {
-                u32::from(reservation.local_addr().unwrap().port())
+                Some(TcpListener::bind(("127.0.0.1", 0)).await.unwrap())
             };
-            let (connection, server, address, requests, cancellations) =
-                fixture(requested, None, None, false).await;
-            drop(reservation);
+            let requested = reservation.as_ref().map_or(0, |listener| {
+                u32::from(listener.local_addr().unwrap().port())
+            });
+            let (connection, mut server, listeners, requests, cancellations) =
+                fixture(reservation, None, None, false).await;
             let bound = connection
                 .request_remote_forward("127.0.0.1", requested)
                 .await
@@ -381,19 +410,15 @@ async fn remote_forward_returns_the_bound_port_and_cancels_without_disconnect() 
             if !allocated {
                 assert_eq!(u32::from(bound), requested);
             }
-            assert!(
-                TcpListener::bind(("127.0.0.1", bound)).await.is_err(),
-                "server owns the listener"
-            );
+            assert!(listeners.forward_is_open(), "server owns the listener");
             connection
                 .cancel_remote_forward("127.0.0.1", u32::from(bound))
                 .await
                 .unwrap();
             assert_eq!(cancellations.load(Ordering::SeqCst), 1);
-            drop(
-                TcpListener::bind(("127.0.0.1", bound))
-                    .await
-                    .expect("Cancel releases the listener before disconnect"),
+            assert!(
+                !listeners.forward_is_open(),
+                "Cancel releases the original listener before disconnect"
             );
             assert!(!server.is_finished(), "Cancel preserves the SSH transport");
             assert!(matches!(
@@ -406,36 +431,21 @@ async fn remote_forward_returns_the_bound_port_and_cancels_without_disconnect() 
                 "invalid ports never reach the server"
             );
             let second = connection
-                .request_remote_forward("127.0.0.1", requested)
+                .request_remote_forward("127.0.0.1", 0)
                 .await
                 .expect("the same SSH transport can start another forward after Cancel");
             assert_ne!(second, 0);
-            if !allocated {
-                assert_eq!(u32::from(second), requested);
-            }
+            assert!(listeners.forward_is_open());
             connection
                 .cancel_remote_forward("127.0.0.1", u32::from(second))
                 .await
                 .unwrap();
             assert_eq!(requests.load(Ordering::SeqCst), 2);
             assert_eq!(cancellations.load(Ordering::SeqCst), 2);
-            drop(TcpListener::bind(("127.0.0.1", second)).await.unwrap());
+            assert!(!listeners.forward_is_open());
             connection.disconnect().await.unwrap();
             drop(connection);
-            if let Err(error) = server.await.unwrap() {
-                assert!(
-                    matches!(error, russh::Error::Disconnect)
-                        || matches!(&error, russh::Error::IO(error) if matches!(error.kind(),
-                        std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
-                        | std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::BrokenPipe)),
-                    "unexpected fixture error: {error}"
-                );
-            }
-            drop(
-                TcpListener::bind(address)
-                    .await
-                    .expect("owned SSH listener released"),
-            );
+            closed(&mut server, &listeners).await;
         }
     })
     .await

@@ -68,6 +68,7 @@
 - The session store explicitly unlocks at the end of a write in `42fc8d6`. A duplicated descriptor reproduced a false busy response after the old guard closed. The regression still checks that a second writer is refused while the transaction is active.
 - Tunnel shutdown tests check the original listeners and their connection workers directly in `519f517`. A forked child could temporarily keep an ephemeral address busy as the old check tried to claim it.
 - The Unix shell test waits for output before it lets the child exit. A controlling PTY reproduced the missing Fish marker after an early exit. Bash, Zsh and Fish passed in 40 consecutive desktop test runs.
+- The forwarding fixtures retain their reserved sockets through the assertion. Real OpenSSH refused an occupied explicit port and kept its transport. The encrypted peer tests still verify explicit-port success and cancellation.
 
 ## Blocked
 
