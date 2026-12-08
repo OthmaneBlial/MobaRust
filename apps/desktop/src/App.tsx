@@ -39,7 +39,7 @@ import { boundedRemoteDesktopSize, enqueueRemoteDesktopPointer, mapRemoteDesktop
 import { isRemoteMonitorRefreshInterval, REMOTE_MONITOR_REFRESH_INTERVALS } from "./remote-monitor";
 import { remoteChildPath, remoteParentPath } from "./remote-path";
 import { quoteRemotePromptPath } from "./remote-prompt";
-import { dropHitsPanel, normalizeDroppedUploadPaths } from "./transfer-input";
+import { dropHitsPanel, MAX_DROPPED_UPLOADS, normalizeDroppedUploadPaths } from "./transfer-input";
 import desktopPackage from "../package.json";
 import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN, parseSessionAccents, sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
@@ -3624,6 +3624,10 @@ function App() {
       return;
     }
     let paths = normalizeDroppedUploadPaths(droppedPaths);
+    if (!paths) {
+      setConnectionError(`Drop up to ${MAX_DROPPED_UPLOADS} files or folders at a time. Split this selection into smaller groups and try again.`);
+      return;
+    }
     if (paths.length === 0 && IS_TAURI) {
       try {
         paths = await invoke<string[]>("local_pick_upload_paths", { kind: pickerKind });
@@ -3680,9 +3684,8 @@ function App() {
       if (event.payload.type === "drop") {
         setLocalDropActive(false);
         if (!inside) return;
-        const paths = normalizeDroppedUploadPaths(event.payload.paths);
-        if (paths.length === 0) return;
-        void startUpload("sftp", "files", paths);
+        if (!event.payload.paths.some((path) => path.trim())) return;
+        void startUpload("sftp", "files", event.payload.paths);
       } else {
         setLocalDropActive(inside);
       }

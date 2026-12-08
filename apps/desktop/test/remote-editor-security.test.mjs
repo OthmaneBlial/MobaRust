@@ -401,10 +401,9 @@ assert.deepEqual(
   normalizeDroppedUploadPaths(["/tmp/a ", "", "   ", "/tmp/a", "/tmp/a ", "/tmp/b"]),
   ["/tmp/a ", "/tmp/a", "/tmp/b"],
 );
-assert.equal(
-  normalizeDroppedUploadPaths(Array.from({ length: MAX_DROPPED_UPLOADS + 4 }, (_, index) => `/tmp/${index}`)).length,
-  MAX_DROPPED_UPLOADS,
-);
+const maximumDrop = Array.from({ length: MAX_DROPPED_UPLOADS }, (_, index) => `/tmp/${index}`);
+assert.deepEqual(normalizeDroppedUploadPaths([...maximumDrop, maximumDrop[0]]), maximumDrop);
+assert.equal(normalizeDroppedUploadPaths([...maximumDrop, "/tmp/extra"]), null);
 
 assert.deepEqual(findTerminalHttpUrls("See https://example.com/docs, then http://127.0.0.1:8080/ready."), [
   { text: "https://example.com/docs", start: 4, end: 28 },

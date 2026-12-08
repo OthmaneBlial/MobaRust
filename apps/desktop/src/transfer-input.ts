@@ -17,11 +17,11 @@ export function dropHitsPanel(
  * UI/native transfer boundary. The native transfer layer still validates the
  * path and owns all file I/O.
  */
-export function normalizeDroppedUploadPaths(paths: string[]): string[] {
+export function normalizeDroppedUploadPaths(paths: string[]): string[] | null {
   const unique = new Set<string>();
   for (const path of paths) {
     if (path.trim()) unique.add(path);
-    if (unique.size >= MAX_DROPPED_UPLOADS) break;
+    if (unique.size > MAX_DROPPED_UPLOADS) return null;
   }
   return [...unique];
 }
