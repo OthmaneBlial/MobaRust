@@ -1914,8 +1914,8 @@ function App() {
     }
     // SSH reconnects can keep the same native ID. Invalidate old approvals.
     if (previous !== status) terminalGenerationsRef.current.set(workspaceId, (terminalGenerationsRef.current.get(workspaceId) ?? 0) + 1);
+    if (previous !== status && status === "connected") requestTerminalFocus(workspaceId);
     if (!protocol || previous === status) return;
-    if (protocol === "SSH" && status === "connected") requestTerminalFocus(workspaceId);
     if (status === "connected") recordAudit("connectionSucceeded", protocol);
     if (status === "error") recordAudit("connectionFailed", protocol);
     if (status === "closed") recordAudit("disconnected", protocol);

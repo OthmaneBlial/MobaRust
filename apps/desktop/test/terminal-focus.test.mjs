@@ -17,7 +17,7 @@ const attempt = () => focusConnectedTerminal(terminal, () => selected);
 attempt();
 assert.equal(focused, 0, "wait for the render before changing focus");
 frames.shift()();
-assert.equal(focused, 1, "the ready selected SSH terminal receives focus");
+assert.equal(focused, 1, "the ready selected terminal receives focus");
 
 for (const blocked of ["modal", "editable", "hidden", "removed", "selection changed"]) {
   attempt();

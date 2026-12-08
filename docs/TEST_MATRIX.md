@@ -645,6 +645,18 @@ connected the remaining profile. The app held ten established loopback SSH
 sockets at the end. The app exited, the lab stopped and its five ports were
 clear.
 
+## Native keyboard focus for a new local shell (2026-12-08)
+
+In the `974ee5c` unsigned Mac package, opening Quick Connect with Cmd+K,
+closing it with Escape, then opening a new local terminal with Cmd+N left
+focus on the web content. A command typed next did not reach the shell.
+In the corrected unsigned package, executable SHA-256
+`e1450106110690a150851919108285297b2f985962f5e67786744e50be1431ae`,
+the same keyboard sequence focused the new local terminal. A command typed
+without a mouse created a marker with the expected bytes in the isolated
+home. The app exited. The focus helper's unit checks still cover a later
+selection change, another editable field, hidden panes and open dialogs.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format
