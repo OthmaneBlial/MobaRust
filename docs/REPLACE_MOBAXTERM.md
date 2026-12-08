@@ -69,8 +69,9 @@
 - Tunnel shutdown tests check the original listeners and their connection workers directly in `519f517`. A forked child could temporarily keep an ephemeral address busy as the old check tried to claim it.
 - The Unix shell test waits for output before it lets the child exit in `b383659`. A controlling PTY reproduced the missing Fish marker after an early exit. Bash, Zsh and Fish passed in 40 consecutive desktop test runs.
 - The forwarding fixtures retain their reserved sockets through the assertion in `8e67018`. Real OpenSSH refused an occupied explicit port and kept its transport. The encrypted peer tests still verify explicit-port success and cancellation.
-- At `8e67018`, the Apple Silicon package passed inspection and both full suites passed three times in a row. The packaged app opened eight loopback shells with two expected failures, then ten shells against the strict OpenSSH fixture. See [the latest checks](TEST_MATRIX.md#latest-package-and-protocol-checks-on-macos-2026-12-08).
+- At `8e67018`, the Apple Silicon package passed inspection and both full suites passed three times in a row. The packaged app opened eight loopback shells with two expected failures. A fresh launch held ten original strict OpenSSH sockets for 30 minutes idle, as did the `b383659` package. Both labs stopped. See [the latest checks](TEST_MATRIX.md#latest-package-and-protocol-checks-on-macos-2026-12-08).
 - On the same source, a cancelled SFTP upload and a daemon killed halfway through a second upload preserved the existing file. Reconnecting allowed explicit part cleanup and a full 500,000,000-byte retry with a matching SHA-256 round trip.
+- At `8e67018`, cross-target checking passed for the Windows x64 GNU workspace and the six Linux x64 musl crates listed in the matrix.
 
 ## Blocked
 

@@ -44,7 +44,7 @@ shell checks in 870 ms under suite load. No fixture `sshd` remained.
 | Workspace dialog focus and layout | Chromium with a test backend inspected seven workspace views and 12 dialogs in dark and light at 1100×680 and 1440×900, with no horizontal overflow in those captures. Forward and reverse Tab stayed in the open dialog. Escape returned focus, including returning to the remote draft after cancelling discard. | Native WebView focus and window chrome still need a click-through. |
 | Desktop managers (PTY, SSH manager, backpressure, shutdown) | 124 tests passed in each protocol run at `8e67018`. | — |
 | Native macOS app (release build) | Native: DMG `hdiutil verify` VALID, arm64 ad hoc bundle; window in 370 ms warm / 1.49 s first launch; idle CPU 0.1–0.2 %; 105 MB RSS main plus WebKit helpers; SIGTERM exit about 100 ms with no helpers left (`benchmarks/2026-11-19-native-macos.md`) | Screenshots and clicks in the native window are blocked: no Screen Recording or input-automation access in this session |
-| Linux / Windows | At `d953bdb`, macOS type-checked the Windows x64 GNU workspace and all test targets after cross-building and staging the Windows VNC helper. Linux x64 musl type-checked the core, store, SSH, Telnet, serial and network crates and their test targets. Chromium checked the shell labels for each platform. | Linux Tauri, both native GUIs, shell runtimes and installers still need checks. Quality and Release remain disabled. |
+| Linux / Windows | At `8e67018`, macOS type-checked the Windows x64 GNU workspace and all test targets with the previously cross-built Windows VNC helper. Linux x64 musl type-checked the core, store, SSH, Telnet, serial and network crates and their test targets. Chromium checked the shell labels for each platform. | Linux Tauri, both native GUIs, shell runtimes and installers still need checks. Quality and Release remain disabled. |
 
 ## Persistent macOS lab (2026-12-07)
 
@@ -331,7 +331,12 @@ checksum manifest.
 The same package opened eight native SSH shells in 3.95 seconds alongside
 the expected wrong-host-pin and dropped-handshake failures. A fresh launch
 opened ten sessions against the strict loopback OpenSSH fixture in 2.50
-seconds. The full native window interactions and physical sleep, Wi-Fi
+seconds and kept the ten original sockets for 30 minutes at idle. macOS
+reported the process as unsuppressed at every sample. The audit recorded
+exactly ten successful connections, and the main process ended at 95.0 MiB
+RSS. The preceding `b383659` package also kept ten original strict OpenSSH
+sockets for 30 minutes and ended at 87.7 MiB RSS. Each isolated app and its
+lab stopped. The full native window interactions and physical sleep, Wi-Fi
 change and reboot checks remain open.
 
 Real local SFTP at `8e67018` exercised two overwrites of an existing file.
