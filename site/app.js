@@ -13,8 +13,12 @@ if (menuButton && siteNav) {
     if (event.target instanceof Element && event.target.closest("a")) setMenu(false);
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") setMenu(false);
+    if (event.key === "Escape" && menuButton.getAttribute("aria-expanded") === "true" && menuButton.getClientRects().length) {
+      setMenu(false);
+      menuButton.focus();
+    }
   });
+  menuButton.hidden = false;
 }
 
 document.querySelectorAll("[data-year]").forEach((node) => {
@@ -86,7 +90,7 @@ document.querySelectorAll("[data-copy-target]").forEach((button) => {
     try {
       await navigator.clipboard.writeText(target.textContent.trim());
       button.textContent = "Copied";
-      say("Commands copied. Nothing was run.");
+      say("Commands copied.");
       window.setTimeout(() => { button.textContent = "Copy"; }, 1600);
     } catch {
       say("Clipboard access was denied. Select the commands to copy them.");

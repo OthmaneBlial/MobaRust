@@ -89,6 +89,7 @@
 - A second full run at `b05c073` exposed the stock macOS OpenSSH `ttyname` race in the IPv6 standalone shell. The PTY scenarios now run one at a time on macOS, with all 14 sessions exercised concurrently inside the group scenario. The SSH suite and three additional real OpenSSH runs passed. [PTY fixture checks](TEST_MATRIX.md#macos-openssh-pty-scenario-isolation-2026-12-08)
 - At `22721d3`, three exact full check and protocol pairs passed with fresh homes. Package inspection verified the Apple Silicon bundle and VNC helper. [Package checks](TEST_MATRIX.md#package-and-protocol-checks-at-22721d3-2026-12-08)
 - The `3a9bfc4` native endurance run kept ten original SSH sockets through an hour of output and 20 minutes idle. The app averaged 0.124% of one core while idle, and teardown cleared all 13 lab ports. [Endurance measurements](TEST_MATRIX.md#native-authentication-files-and-terminal-follow-up-at-3a9bfc4-2026-12-08)
+- The README begins with installers and first connection. The improved website source puts the workspace and demo next to downloads. Chromium and WebKit passed the layout and navigation checks. [Website review](WEBSITE_DESIGN.md#finish-review-2026-12-08)
 
 ## Blocked
 

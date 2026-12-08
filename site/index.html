@@ -45,7 +45,7 @@
         "mainEntity": [
           { "@type": "Question", "name": "Is MobaRust free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. MobaRust is free and open source under the Apache 2.0 license. There is no account and no sign-in." } },
           { "@type": "Question", "name": "Can I import my MobaXterm sessions on a Mac?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. MobaRust reads .mxtsessions, .moba and MobaXterm.ini files, including files exported on Windows. SSH and SFTP bookmarks come with their folders, gateways, login commands and key file names. Passwords are never read." } },
-          { "@type": "Question", "name": "Which platforms does MobaRust run on?", "acceptedAnswer": { "@type": "Answer", "text": "macOS comes first, on Apple Silicon and Intel. Preview builds also exist for Windows and Linux." } },
+          { "@type": "Question", "name": "Which platforms does MobaRust run on?", "acceptedAnswer": { "@type": "Answer", "text": "The v0.2.0 preview is available for macOS (Apple Silicon and Intel), Windows x64 and Linux x64." } },
           { "@type": "Question", "name": "Is MobaRust affiliated with MobaXterm?", "acceptedAnswer": { "@type": "Answer", "text": "No. MobaRust is an independent open-source project and is not affiliated with Mobatek or MobaXterm." } }
         ]
       }
@@ -57,7 +57,7 @@
     <header class="rail">
       <div class="wrap rail-inner">
         <a class="brand" href="./" aria-label="MobaRust home"><img src="favicon.svg" alt="" width="30" height="30">MobaRust</a>
-        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
         <nav class="nav" id="site-nav" aria-label="Main">
           <a href="#demo">Demo</a>
           <a href="#fleet">Groups</a>
@@ -72,41 +72,40 @@
 
     <main id="main">
       <section class="wall steel" aria-labelledby="hero-title">
-        <div class="wrap wall-inner">
-          <p class="wall-code" aria-hidden="true"><span>MBRU 001402 · 22G1</span><span>Free · open source · Apache-2.0</span></p>
-          <p class="wall-title" aria-hidden="true">Ship your<br>whole <span>fleet.</span></p>
-
-          <div class="wall-grid">
+        <div class="wrap wall-grid">
+          <div class="wall-copy">
+            <p class="wall-title" aria-hidden="true">Ship your<br>whole <span>fleet.</span></p>
             <article class="manifest" id="download" aria-labelledby="hero-title">
-              <div class="manifest-head"><strong>Cargo manifest · MobaRust</strong><span>No. 0.2.0</span></div>
-              <div class="stamp" aria-hidden="true"><span>Free<b>€0</b>forever</span></div>
-              <h1 id="hero-title">A free MobaXterm alternative for your Mac.</h1>
-              <p class="lede">Tabs and splits, SSH with verified host keys, SFTP and tunnels. Open a whole group of servers in one click, and bring your MobaXterm sessions with you.</p>
+              <div class="manifest-head"><strong>Download manifest</strong><a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0" aria-label="v0.2.0 preview release notes and checksums">v0.2.0 Preview</a></div>
+              <div class="stamp" aria-hidden="true"><span>Free<b>€0</b></span></div>
+              <h1 id="hero-title">A free MobaXterm alternative for Mac.</h1>
+              <p class="lede">SSH, SFTP and tunnels in one workspace. Bring your MobaXterm sessions and open an entire server group in one click.</p>
               <div class="manifest-actions">
                 <a class="btn btn-yellow" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
-                  Download for Mac
+                  Download for Apple Silicon
                 </a>
-                <a class="alt" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg">Intel Mac</a>
+                <a class="alt" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg" aria-label="Download for Intel Mac">Intel Mac</a>
               </div>
-              <table class="lines">
-                <caption class="visually-hidden">Downloads by platform</caption>
-                <thead><tr><th scope="col">Platform</th><th scope="col">Build</th><th scope="col">File</th></tr></thead>
-                <tbody>
-                  <tr><td>macOS · Apple Silicon</td><td class="mono">0.2.0 preview</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg">DMG</a></td></tr>
-                  <tr><td>macOS · Intel</td><td class="mono">0.2.0 preview</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg">DMG</a></td></tr>
-                  <tr><td>Windows · x64</td><td class="mono">0.2.0 preview</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe">EXE</a></td></tr>
-                  <tr><td>Linux · x64</td><td class="mono">0.2.0 preview</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb">DEB</a><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage">AppImage</a></td></tr>
-                </tbody>
-              </table>
-              <p class="manifest-note">These are preview builds, ad hoc signed and not notarized. Version 0.2.0 includes the group opener, MobaXterm import and the interface shown on this page. <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0">Release notes and checksums</a>.</p>
+              <details class="other-downloads">
+                <summary>Windows and Linux downloads</summary>
+                <table class="lines">
+                  <caption class="visually-hidden">Windows and Linux downloads</caption>
+                  <thead><tr><th scope="col">Platform</th><th scope="col">File</th></tr></thead>
+                  <tbody>
+                    <tr><td>Windows · x64</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe" aria-label="Windows x64 installer (EXE)">EXE</a></td></tr>
+                    <tr><td>Linux · x64</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb" aria-label="Ubuntu and Debian x64 package (DEB)">DEB</a><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage" aria-label="Linux x64 AppImage">AppImage</a></td></tr>
+                  </tbody>
+                </table>
+              </details>
+              <p class="manifest-note">macOS preview builds are ad hoc signed and lack notarization. <a href="docs.html#install">Installation guide</a></p>
             </article>
-
-            <figure class="door">
-              <img src="media/workspace-dark.webp" width="2400" height="1500" alt="The MobaRust workspace: a session tree with Production and Web server groups beside a full-height terminal tab" fetchpriority="high">
-              <figcaption>MobaRust 0.2.0 · browser preview</figcaption>
-            </figure>
           </div>
+
+          <figure class="door">
+            <img src="media/workspace-dark.webp" width="2400" height="1500" alt="The MobaRust workspace: a session tree with Production and Web server groups beside a full-height terminal tab" fetchpriority="high">
+            <figcaption><span>Workspace · Browser preview</span><a href="#demo">Watch the 34-second demo</a></figcaption>
+          </figure>
         </div>
 
         <div class="totals">
@@ -181,7 +180,7 @@
           </div>
           <figure class="picker">
             <img src="media/group-picker.webp" width="1280" height="800" alt="Choosing four of six web servers to open from the Production/Web group" loading="lazy">
-            <figcaption>Pick four of six hosts and open them. Browser preview of 0.2.0.</figcaption>
+            <figcaption>Pick four of six hosts and open them. Browser preview.</figcaption>
           </figure>
         </div>
       </section>
@@ -230,7 +229,7 @@
           <div class="bench">
             <figure>
               <img src="media/workspace-light.webp" width="2400" height="1500" alt="The MobaRust workspace in its light theme" loading="lazy">
-              <figcaption>Light theme. Browser preview of 0.2.0.</figcaption>
+              <figcaption>Light theme. Browser preview.</figcaption>
             </figure>
             <table class="cargo">
               <caption class="visually-hidden">What MobaRust can do today</caption>
@@ -279,7 +278,7 @@
         <div class="wrap">
           <div class="section-head">
             <h2 id="pricing-title">Free. The whole cargo.</h2>
-            <p>No trial, no account, no feature held back.</p>
+            <p>Free to use, with no account or trial period.</p>
           </div>
           <div class="rates">
             <article class="rate" aria-labelledby="rate-free">
@@ -289,7 +288,7 @@
                 <p>Apache 2.0 license</p>
               </div>
               <div class="rate-body">
-                <h3>Everything on this page, on every platform.</h3>
+                <h3>One workspace for your servers.</h3>
                 <ul class="rate-list">
                   <li>SSH, SFTP, SCP and tunnels</li>
                   <li>One-click server groups</li>
@@ -314,7 +313,7 @@
           <div class="faq">
             <details><summary>Is MobaRust free?</summary><p>Yes. MobaRust is free and open source under the Apache 2.0 license. There is no account and no sign-in.</p></details>
             <details><summary>Can I import my MobaXterm sessions on a Mac?</summary><p>Yes. MobaRust reads .mxtsessions, .moba and MobaXterm.ini files, including files exported on Windows. SSH and SFTP bookmarks come with their folders, gateways, login commands and key file names. Passwords are never read. RDP, VNC, Telnet and serial bookmarks are listed but not imported.</p></details>
-            <details><summary>Which platforms does it run on?</summary><p>macOS comes first, on Apple Silicon and Intel. Preview builds also exist for Windows and Linux; they are older than the Mac build.</p></details>
+            <details><summary>Which platforms does MobaRust run on?</summary><p>The v0.2.0 preview is available for macOS (Apple Silicon and Intel), Windows x64 and Linux x64.</p></details>
             <details><summary>Why does macOS warn me when I open it?</summary><p>The preview builds are ad hoc signed and not notarized by Apple, so macOS asks before the first launch. The <a href="docs.html#install">install guide</a> shows how to open it safely without turning off system security.</p></details>
             <details><summary>Is it ready for daily work?</summary><p>It is a preview. SSH, SFTP, tunnels and group opening are tested against real OpenSSH servers on this machine's loopback. RDP and VNC are experimental. The <a href="docs.html#limits">known limits</a> are listed in the docs.</p></details>
             <details><summary>Is MobaRust affiliated with MobaXterm?</summary><p>No. MobaRust is an independent open-source project and is not affiliated with Mobatek or MobaXterm.</p></details>
@@ -325,11 +324,11 @@
       <section class="close steel" aria-labelledby="close-title">
         <div class="wrap">
           <h2 class="h2" id="close-title">Sign for it.</h2>
-          <p>Download MobaRust for your Mac, import your sessions, and open your first group in a minute.</p>
+          <p>Choose your installer, import your sessions, and open your first server group.</p>
           <div class="close-actions">
-            <a class="btn btn-yellow" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg">
+            <a class="btn btn-yellow" href="#download">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
-              Download for Mac
+              Choose a download
             </a>
             <a class="btn btn-line" href="https://github.com/OthmaneBlial/MobaRust">View the source on GitHub</a>
           </div>

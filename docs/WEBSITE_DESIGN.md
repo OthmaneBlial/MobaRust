@@ -30,7 +30,10 @@ Surface brief and direction contract: `.impeccable/surfaces/site-index-html.md`.
 - `.wall.steel`: corrugated corten section. The repeating gradient is the
   material, not decoration, and is kept on purpose.
 - `.manifest`: ruled paper form with the download buttons, the platform table
-  and the honest preview note. `.stamp` is the €0 seal.
+  and the preview note. The Mac links are visible by default. Windows and
+  Linux are in a native disclosure. `.stamp` is the €0 seal.
+- `.door`: the workspace capture sits beside the manifest on wider screens.
+  Its caption links to the native demo below.
 - `.totals`: four measured figures, each linked to its receipt.
 - `.yard`: 14 sample containers that light four at a time
   (`site/app.js`). Under reduced motion they show connected at once.
@@ -53,6 +56,14 @@ overflow; mobile menu, copy button and yard verified in headless Chrome.
   text (passes the 3:1 large-text rule).
 
 Verdict: ships.
+
+## Finish review (2026-12-08)
+
+Reviewed the homepage and field guide in Chromium and WebKit at eight
+widths from 320 to 1440 px. Both passed layout checks without horizontal
+page overflow. Checked installer links, keyboard disclosure, menu focus
+after Escape, native demo playback, the animated and reduced-motion yard,
+internal anchors and the copy button's success and failure states.
 
 ## Raster provenance
 
