@@ -3,6 +3,7 @@
 ## Now
 
 - Finish the running native endurance checks and add their measurements to [the test matrix](TEST_MATRIX.md).
+- Compare idle sessions in the packaged app, the SSH transport and the stock OpenSSH client. The strict fixture timed out three native sessions during the 30-minute group check. The app opened replacement sockets before the next sample.
 - Continue the native A–H pass when the window is observable. The earlier pass imported 200 profiles, opened ten SSH sessions, browsed the large directory, checked editing and carried real tunnel traffic.
 - The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs.
 
