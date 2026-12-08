@@ -570,6 +570,23 @@ bundle and the packaged VNC helper. The app executable SHA-256 was
 The package check measured process launch. The native A–I flows still need
 two complete passes on a single build.
 
+### Native import and Finder drag at 22721d3
+
+The matching Apple Silicon package imported 200 generated MobaXterm-format
+bookmarks. The sidebar found an imported SSH profile in its nested folder.
+Direct connection presented the first-use SSH key review. The displayed
+SHA-256 fingerprint matched the fixture's generated public key. After
+approval, a command submitted in the native terminal wrote the expected
+marker through the established loopback SSH socket.
+
+A Finder-to-Finder control moved the disposable file into a folder.
+Dropping from the tiled Finder window toward the SFTP dock and toward the
+full Files view opened no upload prompt. The first attempt moved the
+disposable file to Downloads and the file was restored to its fixture
+directory. Inter-app delivery to SFTP remains unverified. After the
+console locked, the owned app was stopped and all five fixture ports were
+verified clear.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

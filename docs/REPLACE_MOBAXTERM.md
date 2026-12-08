@@ -2,11 +2,11 @@
 
 ## Now
 
-- Three full check and protocol passes and the unsigned Apple Silicon package passed at `22721d3`. The `3a9bfc4` native run covered simultaneous SSH prompts, bracketed paste, menu Quit during SFTP and one hour of output across ten sessions. The labs are stopped. Finish the remaining native cases on the rebuilt package when the console is available.
+- Three full check and protocol passes and the unsigned Apple Silicon package passed at `22721d3`. The rebuilt app imported 200 fixtures and opened a direct SSH shell after explicit host-key review. The labs are stopped. Finish the remaining native cases when the console is available.
 
 ## Queue
 
-1. Recheck native Finder drag delivery, direct host trust, group failure and retry, and keyboard-only use on the rebuilt package.
+1. Recheck native Finder-to-SFTP drag delivery, group failure and retry, and keyboard-only use on the rebuilt package.
 2. Fix any data loss, crash or resource leak found in those checks before continuing.
 3. Use a file written by MobaXterm for the migration check. Repeat broadcast, bulk editing and keyboard-only use in the native window.
 4. Run native A–I twice on one commit, including a timed first import, physical sleep and wake, network changes and reboot.
@@ -90,12 +90,13 @@
 - At `22721d3`, three exact full check and protocol pairs passed with fresh homes. Package inspection verified the Apple Silicon bundle and VNC helper. [Package checks](TEST_MATRIX.md#package-and-protocol-checks-at-22721d3-2026-12-08)
 - The `3a9bfc4` native endurance run kept ten original SSH sockets through an hour of output and 20 minutes idle. The app averaged 0.124% of one core while idle, and teardown cleared all 13 lab ports. [Endurance measurements](TEST_MATRIX.md#native-authentication-files-and-terminal-follow-up-at-3a9bfc4-2026-12-08)
 - The README begins with installers and first connection. The improved website source puts the workspace and demo next to downloads. Chromium and WebKit passed the layout and navigation checks. [Website review](WEBSITE_DESIGN.md#finish-review-2026-12-08)
+- A fresh `22721d3` package reached a live SSH shell from a generated import. The direct host-key prompt matched the fixture key, and the shell wrote a marker over the SSH connection. [Native import and Finder control](TEST_MATRIX.md#native-import-and-finder-drag-at-22721d3)
 
 ## Blocked
 
 - Code signing awaits the maintainer's credentials. Windows and Linux hand-testing requires those machines.
 - OpenSSH password checks require system account authentication. Use the existing in-process test server for native password and keyboard-interactive checks.
 - MobaRust's window is available to macOS computer control. The system Dock returned a timeout, so Dock Quit still lacks a native click-through.
-- The first Finder drag baseline could not move a disposable file between Finder folders. Retest dragging in a usable native Finder session before evaluating inter-app drops.
+- Finder-to-Finder drag now works in the control. Finder-to-SFTP drops did not open a transfer prompt in the dock or the full Files view. Establish inter-app delivery before treating this as an app regression.
 - Physical sleep, Wi-Fi changes and reboot need a Mac that can undergo those tests. Loopback daemon faults exercise SSH recovery independently.
 - Migration verification still needs a file written by MobaXterm. The lab exports were generated from the documented format study.
