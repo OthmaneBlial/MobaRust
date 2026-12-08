@@ -1,0 +1,71 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.500
+If you manage servers on Windows, you probably use MobaXterm.
+
+00:00:04.780 --> 00:00:08.510
+Then you move to a Mac, or to Linux, and it isn't there.
+
+00:00:09.200 --> 00:00:10.880
+This is MobaRust.
+
+00:00:10.970 --> 00:00:15.130
+It's free, it's open source, and it runs on all three.
+
+00:00:15.820 --> 00:00:17.660
+Start by bringing your sessions.
+
+00:00:17.980 --> 00:00:21.710
+Export them from MobaXterm, and open the file here.
+
+00:00:21.890 --> 00:00:24.710
+You see every server before anything is saved.
+
+00:00:24.980 --> 00:00:28.220
+Your folders come along, and so do your key names.
+
+00:00:28.500 --> 00:00:30.270
+Passwords are never read.
+
+00:00:30.960 --> 00:00:34.060
+Now, open a whole folder with one click.
+
+00:00:34.390 --> 00:00:35.360
+Eight servers.
+
+00:00:35.970 --> 00:00:41.190
+The first time, MobaRust shows you their fingerprints and asks once.
+
+00:00:41.850 --> 00:00:46.130
+After that, if a key ever changes, it refuses to connect.
+
+00:00:46.790 --> 00:00:49.410
+Your files sit right next to the terminal.
+
+00:00:49.770 --> 00:00:55.050
+Double-click a config file, change it, and save it straight back to the server.
+
+00:00:55.970 --> 00:00:57.690
+Need the same command everywhere?
+
+00:00:58.020 --> 00:01:00.130
+Turn on broadcast, and type it once.
+
+00:01:00.510 --> 00:01:01.850
+Four servers answer.
+
+00:01:02.090 --> 00:01:04.190
+Work in the dark, or in the light.
+
+00:01:04.520 --> 00:01:06.910
+There's no account, and no cloud.
+
+00:01:07.350 --> 00:01:09.880
+Your servers stay on your computer.
+
+00:01:10.580 --> 00:01:11.530
+MobaRust.
+
+00:01:12.040 --> 00:01:15.370
+Import your sessions, and see if you miss anything.
+

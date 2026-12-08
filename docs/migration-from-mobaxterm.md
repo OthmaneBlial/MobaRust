@@ -43,9 +43,10 @@ A file produced by MobaXterm itself still needs to be checked.
 1. Type part of a name in the sidebar and open the saved profile. To open a
    subset of a folder, use its group picker and select the hosts you need.
 2. On the first connection, compare the displayed SHA-256 host fingerprint
-   with the one supplied through a trusted channel by your server administrator.
-   The preview offers **Trust host keys…** on the group results. Current source
-   also offers review when a saved direct SSH connection meets an unknown key.
+   with the one supplied through a trusted channel by your server administrator,
+   then choose **Trust and connect**. When you open a folder, MobaRust asks once
+   for all of its new servers. In v0.2.0, use **Trust host keys…** on the group
+   results instead.
 3. Once connected, open **Files** to browse the SSH server via SFTP. Current
    source also shows a resizable Files panel beside the terminal. The panel
    remembers its width and whether it is open.

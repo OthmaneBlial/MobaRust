@@ -6,7 +6,7 @@
     <title>MobaRust docs — Install, import MobaXterm sessions, known limits</title>
     <meta name="description" content="Install the free MobaRust preview on macOS, Windows or Linux, import MobaXterm sessions, and read the security boundaries, known limits and test evidence.">
     <link rel="canonical" href="https://othmaneblial.github.io/MobaRust/docs.html">
-    <meta name="theme-color" content="#160c07">
+    <meta name="theme-color" content="#f4f3ee">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="MobaRust">
     <meta property="og:title" content="MobaRust docs: install, import, limits">
@@ -15,37 +15,36 @@
     <meta property="og:image" content="https://othmaneblial.github.io/MobaRust/media/og.png">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="preload" href="fonts/big-shoulders-stencil.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
 
-    <header class="rail">
-      <div class="wrap rail-inner">
-        <a class="brand" href="./" aria-label="MobaRust home"><img src="favicon.svg" alt="" width="30" height="30">MobaRust</a>
+    <header class="top">
+      <div class="wrap top-inner">
+        <a class="brand" href="./" aria-label="MobaRust home"><img src="favicon.svg" alt="" width="32" height="32">MobaRust</a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
         <nav class="nav" id="site-nav" aria-label="Main">
-          <a href="./#fleet">Groups</a>
-          <a href="./#import">MobaXterm import</a>
-          <a href="./#safety">Safety</a>
+          <a href="./#import">Import</a>
+          <a href="./#work">Features</a>
+          <a href="./#ready">Is it ready?</a>
           <a href="docs.html" aria-current="page">Docs</a>
           <a href="https://github.com/OthmaneBlial/MobaRust">GitHub</a>
-          <a class="btn btn-yellow btn-small" href="#install">Download free</a>
+          <a class="btn btn-main btn-small" href="./#download">Download</a>
         </nav>
       </div>
     </header>
 
     <main id="main">
-      <section class="wall steel docs-hero" aria-labelledby="docs-title">
-        <div class="wrap wall-inner">
-          <h1 class="wall-title" id="docs-title">Field <span>guide.</span></h1>
-          <p>Install the v0.2.0 preview, bring your MobaXterm sessions, and make your first SSH connection.</p>
+      <section class="docs-hero">
+        <div class="wrap">
+          <h1>Docs</h1>
+          <p class="lede">Install MobaRust, bring your sessions and make your first connection.</p>
         </div>
       </section>
 
-      <div class="paper-section">
+      <div>
         <div class="wrap docs-layout">
           <nav class="toc" aria-label="On this page">
             <p>On this page</p>
@@ -63,27 +62,26 @@
           <article class="doc">
             <section id="install" aria-labelledby="install-title">
               <h2 id="install-title">Install the preview</h2>
-              <p>Choose an installer for your operating system and processor. The v0.2.0 preview builds lack publisher signatures.</p>
-              <div class="downloads">
-                <a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg"><span>macOS · Apple Silicon</span><strong>DMG</strong><small>Drag MobaRust to Applications</small></a>
-                <a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg"><span>macOS · Intel</span><strong>DMG</strong><small>Drag MobaRust to Applications</small></a>
-                <a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe"><span>Windows · x64</span><strong>EXE installer</strong><small>Installs WebView2 if needed</small></a>
-                <a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb"><span>Ubuntu / Debian · x64</span><strong>DEB</strong><small>For apt-based desktops</small></a>
-                <a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage"><span>Other Linux · x64</span><strong>AppImage</strong><small>WebKitGTK 4.1 and FUSE may be needed</small></a>
-                <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0"><span>Release notes</span><strong>SHA-256 files</strong><small>Checksums and install notes</small></a>
-              </div>
+              <p>Choose the installer for your computer. This is version 0.2.0, a preview. The <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0">release page</a> has checksums.</p>
+              <div class="get">
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
+          </div>
               <p class="callout">macOS may block the first launch because the app is ad hoc signed and not notarized, and Windows may show SmartScreen. Use your system's per-app review flow only if you trust the download, and never turn off system security globally. Checksums detect a corrupted download; they do not prove who published it.</p>
             </section>
 
             <section id="import" aria-labelledby="import-title">
               <h2 id="import-title">Import from MobaXterm</h2>
-              <p>In MobaXterm on Windows, export your sessions to a file. Open MobaRust, choose <strong>Import MobaXterm sessions</strong> in the session list, and pick the file. The v0.2.0 preview handles the bookmarks below.</p>
+              <p>In MobaXterm on Windows, export your sessions to a file. Open MobaRust, choose <strong>Import MobaXterm sessions</strong>, and pick the file. Version 0.2.0 handles the items below.</p>
               <table>
                 <thead><tr><th scope="col">Item</th><th scope="col">What happens</th></tr></thead>
                 <tbody>
                   <tr><td>Files</td><td><code>.mxtsessions</code>, single-session <code>.moba</code> files and <code>MobaXterm.ini</code>, in Windows-1252, UTF-8 or UTF-16, with Windows or Unix line endings.</td></tr>
                   <tr><td>Imported</td><td>SSH and SFTP bookmarks with name, nested folder, host, port, username, login command, comment and SSH gateways (as jump hosts).</td></tr>
-                  <tr><td>Keys</td><td>A path such as <code>C:\Users\you\.ssh\id_ed25519</code> becomes <code>~/.ssh/id_ed25519</code> when that file exists. Otherwise the SSH agent is used and the session notes say which file to copy. PuTTY <code>.ppk</code> keys get a <code>puttygen</code> conversion hint.</td></tr>
+                  <tr><td>Keys</td><td>A path such as <code>C:\Users\you\.ssh\id_ed25519</code> becomes <code>~/.ssh/id_ed25519</code> when that file exists. Otherwise the SSH agent is used and the session notes say which file to copy. In version 0.2.0, convert PuTTY <code>.ppk</code> keys with <code>puttygen</code>. The current source reads them directly.</td></tr>
                   <tr><td>Never read</td><td>Passwords and every credential section of the file.</td></tr>
                   <tr><td>Not imported</td><td>X11, proxy, terminal, font and colour settings. RDP, VNC, Telnet and serial bookmarks are listed as skipped.</td></tr>
                   <tr><td>Duplicates</td><td>Review the preview and choose <strong>Keep both</strong>, <strong>Replace</strong> or <strong>Skip</strong> for each duplicate. The import is written in one step, so a failure leaves your sessions unchanged.</td></tr>
@@ -91,7 +89,8 @@
               </table>
               <p class="callout">The field layout follows a public community study of the MobaXterm format, not vendor documentation. It is tested with Windows-style exports, including a real connection to a local OpenSSH server through an imported gateway, but not with a file written by MobaXterm itself. Please report any file that does not import.</p>
               <h3>Make your first connection</h3>
-              <p>Use the group picker to open one imported SSH profile. If the results offer <strong>Trust host keys…</strong>, compare the displayed fingerprint with the one from your administrator before accepting it. Check that the shell opens before connecting to the rest of the group.</p>
+              <p>Click a server to open it. The first time, MobaRust shows its fingerprint. Compare it with the one from your administrator, then choose <strong>Trust and connect</strong>.</p>
+              <p>In version 0.2.0, open the server from its folder’s group picker and choose <strong>Trust host keys…</strong> in the results.</p>
             </section>
 
             <section id="workflows" aria-labelledby="workflows-title">
@@ -129,8 +128,9 @@
               <h2 id="limits-title">Known limits</h2>
               <ul>
                 <li>Installers are built on GitHub's native runners. They have no publisher signature, and the Mac packages are ad hoc signed and not notarized.</li>
-                <li>A tunnel forwarding attempt with an uncertain outcome closes its SSH connection and ends other work on it. <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/testing/native-tunnels-v0.1.31.md">Tunnel receipt</a>.</li>
+                <li>A tunnel forwarding attempt with an uncertain outcome closes its SSH connection and ends other work on it. <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/testing/native-tunnels-v0.1.31.md">Details</a>.</li>
                 <li>A successful build does not prove clean-install behavior or compatibility with every SSH server.</li>
+                <li>Servers that only offer an RSA host key are not supported. RSA keys for signing in work in the current source.</li>
                 <li>RDP and VNC are experiments. RDP is not packaged, and VNC over TCP has no transport encryption.</li>
                 <li>Windows and Linux hardware, WSL, clipboard and serial devices need testing on those systems.</li>
               </ul>
@@ -154,7 +154,7 @@ pnpm --dir apps/desktop tauri dev</pre>
 
             <section id="evidence" aria-labelledby="evidence-title">
               <h2 id="evidence-title">Evidence</h2>
-              <p>Every claim on this site points to a receipt in the repository.</p>
+              <p>These records show what was tested and how.</p>
               <ul>
                 <li><a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/TEST_MATRIX.md">Test matrix</a>: what is tested against real local OpenSSH, what uses fixtures, and what is still open.</li>
                 <li><a href="https://github.com/OthmaneBlial/MobaRust/blob/main/benchmarks/2026-11-19-native-macos.md">Native macOS benchmark</a>: launch time, idle CPU and memory, and clean shutdown of the release build on an Apple M2.</li>
@@ -169,14 +169,14 @@ pnpm --dir apps/desktop tauri dev</pre>
 
     <footer class="foot">
       <div class="wrap foot-inner">
-        <a class="brand" href="./"><img src="favicon.svg" alt="" width="26" height="26">MobaRust</a>
+        <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">MobaRust</a>
         <nav aria-label="Footer">
-          <a href="./">Home</a>
-          <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">Roadmap</a>
-          <a href="https://github.com/OthmaneBlial/MobaRust/issues">Issues</a>
+          <a href="docs.html">Docs</a>
+          <a href="https://github.com/OthmaneBlial/MobaRust">Source</a>
+          <a href="https://github.com/OthmaneBlial/MobaRust/issues">Report a problem</a>
           <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/LICENSE">Apache 2.0</a>
         </nav>
-        <p class="legal">© <span data-year>2026</span> MobaRust. Independent project, not affiliated with Mobatek or MobaXterm.</p>
+        <p>MobaRust is independent and not affiliated with Mobatek or MobaXterm.</p>
       </div>
     </footer>
     <script src="app.js" defer></script>

@@ -3,30 +3,28 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>MobaRust — Free MobaXterm alternative for Mac, Linux and Windows</title>
-    <meta name="description" content="MobaRust is a free, open-source MobaXterm alternative for macOS, Linux and Windows. SSH with verified host keys, SFTP, tunnels, tabs and splits, one-click server groups and MobaXterm session import.">
+    <title>MobaRust: a free MobaXterm alternative for Mac, Windows and Linux</title>
+    <meta name="description" content="Move your MobaXterm sessions to a free, open-source SSH app for macOS, Windows and Linux. Terminals, remote files, tunnels and server folders in one window.">
     <link rel="canonical" href="https://othmaneblial.github.io/MobaRust/">
-    <meta name="theme-color" content="#160c07">
+    <meta name="theme-color" content="#f4f3ee">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="MobaRust">
-    <meta property="og:title" content="MobaRust — Ship your whole fleet. Free.">
-    <meta property="og:description" content="A free, open-source MobaXterm alternative for Mac. Open whole server groups in one click and bring your MobaXterm sessions with you.">
+    <meta property="og:title" content="MobaRust: a free MobaXterm alternative for Mac, Windows and Linux">
+    <meta property="og:description" content="Import your MobaXterm sessions and work with your servers on any computer.">
     <meta property="og:url" content="https://othmaneblial.github.io/MobaRust/">
     <meta property="og:image" content="https://othmaneblial.github.io/MobaRust/media/og.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="MobaRust: ship your whole fleet. A free MobaXterm alternative for Mac.">
+    <meta property="og:image:alt" content="MobaRust, with a server list, a terminal and remote files in one window">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="preload" href="fonts/big-shoulders-stencil.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
-    <script type="application/ld+json">
-      {
+    <script type="application/ld+json">{
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "MobaRust",
-        "description": "Free, open-source MobaXterm alternative: SSH with verified host keys, SFTP, tunnels, tabs and splits, one-click server groups and MobaXterm session import.",
+        "description": "Free, open-source MobaXterm alternative for macOS, Windows and Linux: SSH terminals, SFTP files, tunnels, server folders and MobaXterm session import.",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Windows, Linux",
         "url": "https://othmaneblial.github.io/MobaRust/",
@@ -36,316 +34,241 @@
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
         "codeRepository": "https://github.com/OthmaneBlial/MobaRust"
-      }
-    </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          { "@type": "Question", "name": "Is MobaRust free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. MobaRust is free and open source under the Apache 2.0 license. There is no account and no sign-in." } },
-          { "@type": "Question", "name": "Can I import my MobaXterm sessions on a Mac?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. MobaRust reads .mxtsessions, .moba and MobaXterm.ini files, including files exported on Windows. SSH and SFTP bookmarks come with their folders, gateways, login commands and key file names. Passwords are never read." } },
-          { "@type": "Question", "name": "Which platforms does MobaRust run on?", "acceptedAnswer": { "@type": "Answer", "text": "The v0.2.0 preview is available for macOS (Apple Silicon and Intel), Windows x64 and Linux x64." } },
-          { "@type": "Question", "name": "Is MobaRust affiliated with MobaXterm?", "acceptedAnswer": { "@type": "Answer", "text": "No. MobaRust is an independent open-source project and is not affiliated with Mobatek or MobaXterm." } }
-        ]
-      }
-    </script>
+      }</script>
+    <script type="application/ld+json">{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "Is MobaRust free?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. It is open source under the Apache 2.0 license. There is no account and no paid edition."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Can I import my MobaXterm sessions on a Mac?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. MobaRust reads .mxtsessions, .moba and MobaXterm.ini files, including files exported on Windows. SSH and SFTP bookmarks come with their folders, gateways, login commands and key file names. Passwords are never read."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Why does my computer warn me when I open it?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "The preview installers have no publisher signature, and the Mac version is not notarized by Apple. The install guide shows how to open it without turning off system security."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Can I use it at work today?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Try it next to MobaXterm first. It is a preview, tested mostly on a Mac against local OpenSSH servers. Windows and Linux have had less hands-on testing."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is it made by the MobaXterm team?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. MobaRust is an independent project and is not affiliated with Mobatek or MobaXterm."
+   }
+  }
+ ]
+}</script>
+    <script type="application/ld+json">{
+ "@context": "https://schema.org",
+ "@type": "VideoObject",
+ "name": "MobaRust in 77 seconds",
+ "description": "Import MobaXterm sessions, open a folder of servers, edit a remote file and broadcast a command in MobaRust.",
+ "thumbnailUrl": "https://othmaneblial.github.io/MobaRust/media/film-poster.jpg",
+ "contentUrl": "https://othmaneblial.github.io/MobaRust/media/mobarust-film.mp4",
+ "uploadDate": "2026-12-08",
+ "duration": "PT77S"
+}</script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-
-    <header class="rail">
-      <div class="wrap rail-inner">
-        <a class="brand" href="./" aria-label="MobaRust home"><img src="favicon.svg" alt="" width="30" height="30">MobaRust</a>
+    <header class="top">
+      <div class="wrap top-inner">
+        <a class="brand" href="./" aria-label="MobaRust home"><img src="favicon.svg" alt="" width="32" height="32">MobaRust</a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
         <nav class="nav" id="site-nav" aria-label="Main">
-          <a href="#demo">Demo</a>
-          <a href="#fleet">Groups</a>
-          <a href="#import">MobaXterm import</a>
-          <a href="#safety">Safety</a>
+          <a href="#import">Import</a>
+          <a href="#work">Features</a>
+          <a href="#ready">Is it ready?</a>
           <a href="docs.html">Docs</a>
           <a href="https://github.com/OthmaneBlial/MobaRust">GitHub</a>
-          <a class="btn btn-yellow btn-small" href="#download">Download free</a>
+          <a class="btn btn-main btn-small" href="#download">Download</a>
         </nav>
       </div>
     </header>
 
     <main id="main">
-      <section class="wall steel" aria-labelledby="hero-title">
-        <div class="wrap wall-grid">
-          <div class="wall-copy">
-            <p class="wall-title" aria-hidden="true">Ship your<br>whole <span>fleet.</span></p>
-            <article class="manifest" id="download" aria-labelledby="hero-title">
-              <div class="manifest-head"><strong>Download manifest</strong><a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0" aria-label="v0.2.0 preview release notes and checksums">v0.2.0 Preview</a></div>
-              <div class="stamp" aria-hidden="true"><span>Free<b>€0</b></span></div>
-              <h1 id="hero-title">A free MobaXterm alternative for Mac.</h1>
-              <p class="lede">SSH, SFTP and tunnels in one workspace. Bring your MobaXterm sessions and open an entire server group in one click.</p>
-              <div class="manifest-actions">
-                <a class="btn btn-yellow" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
-                  Download for Apple Silicon
-                </a>
-                <a class="alt" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg" aria-label="Download for Intel Mac">Intel Mac</a>
-              </div>
-              <details class="other-downloads">
-                <summary>Windows and Linux downloads</summary>
-                <table class="lines">
-                  <caption class="visually-hidden">Windows and Linux downloads</caption>
-                  <thead><tr><th scope="col">Platform</th><th scope="col">File</th></tr></thead>
-                  <tbody>
-                    <tr><td>Windows · x64</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe" aria-label="Windows x64 installer (EXE)">EXE</a></td></tr>
-                    <tr><td>Linux · x64</td><td><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb" aria-label="Ubuntu and Debian x64 package (DEB)">DEB</a><a href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage" aria-label="Linux x64 AppImage">AppImage</a></td></tr>
-                  </tbody>
-                </table>
-              </details>
-              <p class="manifest-note">macOS preview builds are ad hoc signed and lack notarization. <a href="docs.html#install">Installation guide</a></p>
-            </article>
-          </div>
-
-          <figure class="door">
-            <img src="media/workspace-dark.webp" width="2400" height="1500" alt="The MobaRust workspace: a session tree with Production and Web server groups beside a full-height terminal tab" fetchpriority="high">
-            <figcaption><span>Workspace · Browser preview</span><a href="#demo">Watch the 34-second demo</a></figcaption>
-          </figure>
-        </div>
-
-        <div class="totals">
-          <div class="wrap">
-            <dl>
-              <div><dt>Real SSH sessions opened together, 14 hosts</dt><dd>558<small>ms</small></dd></div>
-              <div><dt>From launch to window, warm start</dt><dd>370<small>ms</small></dd></div>
-              <div><dt>Connections at a time, cancel or retry the rest</dt><dd>4</dd></div>
-              <div><dt>Passwords stored in session files</dt><dd>0</dd></div>
-            </dl>
-            <p class="src">Measured on an Apple M2 Mac with a release build and local OpenSSH servers. Receipts: <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/TEST_MATRIX.md">test matrix</a> and <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/benchmarks/2026-11-19-native-macos.md">native benchmark</a>.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="section steel" id="demo" aria-labelledby="demo-title">
+      <section class="hero">
         <div class="wrap">
-          <div class="section-head">
-            <h2 id="demo-title">See it run.</h2>
-            <p>Thirty-four seconds in the Mac app, with sound: import a MobaXterm export, open a server group, trust its host key once, and open a second shell on the same connection.</p>
-          </div>
-          <figure class="demo">
-            <video controls playsinline preload="metadata" poster="media/mobarust-demo-poster.jpg" width="1280" height="800" aria-describedby="demo-note">
-              <source src="media/mobarust-demo-narrated.mp4" type="video/mp4">
-              <a href="media/mobarust-demo-narrated.mp4">Download the demo video (MP4, 0.8 MB)</a>
-            </video>
-            <figcaption id="demo-note">Recorded live on an Apple M2 Mac with a release build from <code>main</code> (0.2.0 plus connection reuse), against a local OpenSSH server. Sped up, with a Kokoro text-to-speech voiceover; the local user name is pixelated.</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section class="section steel steel-deep" id="fleet" aria-labelledby="fleet-title">
-        <div class="wrap">
-          <div class="section-head">
-            <h2 id="fleet-title">One click opens the whole group.</h2>
-            <p>Keep your servers in nested folders. Open a folder and every host in it connects, four at a time, each with its own status light. Tick only the hosts you need when you don't want all of them.</p>
-          </div>
-          <div class="yard-grid">
-            <div class="yard" data-yard>
-              <div class="yard-bar"><strong>Opening Production</strong><span>4 at a time</span><span class="count" data-yard-count aria-live="polite">0 of 14 connected</span></div>
-              <ol class="yard-row" aria-label="Sample hosts in the Production group">
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">web-01</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">web-02</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">web-03</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">web-04</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">web-05</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">web-06</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">api-01</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">api-02</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">api-03</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">db-01</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">db-02</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">cache-01</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">queue-01</span></li>
-                <li class="box steel" data-state="off"><span class="lamp"></span><span class="host">bastion</span></li>
-              </ol>
-              <div class="yard-foot">
-                <button class="btn btn-line btn-small" type="button" data-yard-run>Open the group again</button>
-                <p>An illustration with sample hosts, at the opener's real pace of four at a time. In our loopback test, 14 real sessions connected in 558 ms.</p>
-              </div>
-            </div>
-
+          <div class="hero-copy">
+            <h1>Take your MobaXterm sessions to any computer</h1>
             <div>
-              <ul class="points">
-                <li><b>Open all or some</b><span>Open the whole folder, or tick the hosts you need in a short list.</span></li>
-                <li><b>Bounded and visible</b><span>Four connections at a time. Each host shows queued, connecting, connected or failed.</span></li>
-                <li><b>Cancel and retry</b><span>Cancel what is still queued, and retry only the hosts that failed.</span></li>
-                <li><b>Pin and restore</b><span>Pin the groups you open every day. Reopen yesterday's tabs on launch if you want.</span></li>
-              </ul>
-              <p class="cli"><span>$ </span>mobarust --open-group "Production/Web"</p>
-            </div>
-          </div>
-          <figure class="picker">
-            <img src="media/group-picker.webp" width="1280" height="800" alt="Choosing four of six web servers to open from the Production/Web group" loading="lazy">
-            <figcaption>Pick four of six hosts and open them. Browser preview.</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section class="section paper-section" id="import" aria-labelledby="import-title">
-        <div class="wrap">
-          <div class="section-head">
-            <h2 id="import-title">Unload your MobaXterm sessions on a Mac.</h2>
-            <p>Export your sessions from MobaXterm on Windows, then open the file in MobaRust on any operating system. You see a preview first, and you decide what happens to each duplicate.</p>
-          </div>
-          <div class="transfer">
-            <div class="raw">
-              <span class="lbl">Exported on Windows · .mxtsessions</span>
-              <pre><span class="k">[Bookmarks_1]</span>
-<span class="k">SubRep</span>=Clients\Acme\Prod
-<span class="k">billing</span>=#109#0%<span class="s">billing.acme.example</span>%<span class="s">2222</span>%<span class="s">deploy</span>%%-1%-1%%<span class="s">bastion.acme.example</span>%<span class="s">22</span>%<span class="s">jump</span>%0%0%0%<span class="s">_CurrentDrive_:\Users\you\.ssh\id_ed25519</span>%%-1%0%0%0%%1080%%0%0%1#MobaFont%10%0%0%…</pre>
-            </div>
-            <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h26M23 11l9 9-9 9"/></svg></div>
-            <div class="card-out">
-              <span class="lbl">Imported into MobaRust</span>
-              <dl>
-                <dt>Name</dt><dd>billing</dd>
-                <dt>Folder</dt><dd>Clients/Acme/Prod</dd>
-                <dt>Target</dt><dd>deploy@billing.acme.example:2222</dd>
-                <dt>Gateway</dt><dd>jump@bastion.acme.example:22</dd>
-                <dt>Key</dt><dd>~/.ssh/id_ed25519, or the SSH agent if that file is not on this Mac</dd>
-                <dt>Password</dt><dd class="never">Never read</dd>
-              </dl>
-            </div>
-          </div>
-          <p class="demo-note">Example bookmark with sample hosts. The mapping is what the importer does, and it is covered by a test that connects an imported Windows export through a gateway to a real OpenSSH server.</p>
-          <div class="import-facts">
-            <div><h3>Windows files, any OS</h3><p>Reads .mxtsessions, .moba and MobaXterm.ini in Windows-1252, UTF-8 or UTF-16, with Windows line endings.</p></div>
-            <div><h3>More than host and port</h3><p>SSH and SFTP bookmarks keep their folders, users, ports, gateways, login commands and comments.</p></div>
-            <div><h3>Honest about the rest</h3><p>RDP, VNC, Telnet and serial bookmarks are listed, not guessed. Credential sections are never opened.</p></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="section steel" aria-labelledby="bench-title">
-        <div class="wrap">
-          <div class="section-head">
-            <h2 id="bench-title">Built for long days in the terminal.</h2>
-            <p>The terminal gets the window. Collapse the sidebar with ⇧⌘B, or hide everything but the shell with focus mode. Dark and light themes are both tuned for hours of reading.</p>
-          </div>
-          <div class="bench">
-            <figure>
-              <img src="media/workspace-light.webp" width="2400" height="1500" alt="The MobaRust workspace in its light theme" loading="lazy">
-              <figcaption>Light theme. Browser preview.</figcaption>
-            </figure>
-            <table class="cargo">
-              <caption class="visually-hidden">What MobaRust can do today</caption>
-              <thead><tr><th scope="col">On board</th><th scope="col">Detail</th><th scope="col">Status</th></tr></thead>
-              <tbody>
-                <tr><td>Terminals</td><td>Local shells, tabs, splits, search and zoom</td><td><span class="tag">Working</span></td></tr>
-                <tr><td>SSH</td><td>Keys, agent, password, jump hosts, reconnect</td><td><span class="tag">Working</span></td></tr>
-                <tr><td>Files</td><td>SFTP and SCP transfers, remote text editing</td><td><span class="tag">Working</span></td></tr>
-                <tr><td>Tunnels</td><td>Local, remote and SOCKS5 forwarding</td><td><span class="tag">Working</span></td></tr>
-                <tr><td>Telnet, serial</td><td>Unencrypted transports are labelled</td><td><span class="tag">Working</span></td></tr>
-                <tr><td>VNC, RDP</td><td>RDP is not in normal installers</td><td><span class="tag tag-exp">Experimental</span></td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <section class="section steel steel-deep" id="safety" aria-labelledby="safety-title">
-        <div class="wrap">
-          <div class="section-head">
-            <h2 id="safety-title">Sealed at the source.</h2>
-            <p>MobaRust has no cloud account. Your hosts and credentials stay on your machine, and the risky actions always ask.</p>
-          </div>
-          <div class="seals">
-            <div class="seal">
-              <h3>Host keys are always checked.</h3>
-              <p>An unknown host key is refused until you choose to trust it. Security is never loosened to make a connection work.</p>
-              <span class="seal-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-3 7.6-7 9-4-1.4-7-4.8-7-9V6z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6"/></svg>Verified</span>
-            </div>
-            <div class="seal">
-              <h3>Secrets stay in your vault.</h3>
-              <p>Saved sessions hold references, never passwords or keys. Credentials stay in your operating system's secure store.</p>
-              <span class="seal-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3M14 9l2 2"/></svg>Vaulted</span>
-            </div>
-            <div class="seal">
-              <h3>Broadcast needs targets.</h3>
-              <p>Typing into many servers at once only reaches the targets you select, and multiline pastes ask before they run.</p>
-              <span class="seal-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 000 8.4M16.2 7.8a6 6 0 010 8.4M5 5a10 10 0 000 14M19 5a10 10 0 010 14"/></svg>Explicit</span>
-            </div>
-          </div>
-          <p class="seal-link">Read the <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/security/threat-model.md">threat model</a> and the <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/SECURITY.md">security policy</a>.</p>
-        </div>
-      </section>
-
-      <section class="section steel" id="pricing" aria-labelledby="pricing-title">
-        <div class="wrap">
-          <div class="section-head">
-            <h2 id="pricing-title">Free. The whole cargo.</h2>
-            <p>Free to use, with no account or trial period.</p>
-          </div>
-          <div class="rates">
-            <article class="rate" aria-labelledby="rate-free">
-              <div class="rate-price">
-                <span class="tier" id="rate-free">Open source edition</span>
-                <span class="amount">€0</span>
-                <p>Apache 2.0 license</p>
+              <p class="lede">MobaRust is a free, open-source app for SSH, remote files and tunnels. It runs on macOS, Windows and Linux.</p>
+              <div class="actions">
+                <a class="btn btn-main" href="#download" data-download>Download free</a>
+                <a class="btn btn-line" href="#film" data-play>Watch the film</a>
               </div>
-              <div class="rate-body">
-                <h3>One workspace for your servers.</h3>
-                <ul class="rate-list">
-                  <li>SSH, SFTP, SCP and tunnels</li>
-                  <li>One-click server groups</li>
-                  <li>MobaXterm session import</li>
-                  <li>Tabs, splits and focus mode</li>
-                  <li>macOS, Windows and Linux</li>
-                  <li>No account, no sign-in</li>
-                </ul>
-                <a class="btn btn-yellow" href="#download">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
-                  Download free
-                </a>
-              </div>
-            </article>
+            </div>
+          </div>
+          <div class="shot film" id="film">
+            <video controls playsinline preload="none" poster="media/film-poster.jpg" width="1920" height="1080" aria-label="MobaRust film, 77 seconds with narration">
+              <source src="media/mobarust-film.mp4" type="video/mp4">
+              <track kind="captions" src="media/mobarust-film.vtt" srclang="en" label="English">
+            </video>
           </div>
         </div>
       </section>
 
-      <section class="section paper-section" id="faq" aria-labelledby="faq-title">
+      <section class="section panel" id="import">
+        <div class="wrap split">
+          <div>
+            <h2>Start with the servers you already have</h2>
+            <p class="lede">Export your sessions from MobaXterm and open the file. You see every server before anything is saved.</p>
+            <dl class="sort">
+              <div><dt>Comes along</dt><dd>SSH and SFTP sessions, folders, gateways, login commands and key file names</dd></div>
+              <div><dt>Stays behind</dt><dd>Passwords, proxies, fonts and colors</dd></div>
+              <div><dt>File types</dt><dd><code>.mxtsessions</code>, <code>.moba</code> and <code>MobaXterm.ini</code></dd></div>
+            </dl>
+          </div>
+          <div class="shot"><img src="media/import.webp" width="1712" height="1234" loading="lazy" alt="Import preview listing 27 sessions with their folders, addresses and keys"></div>
+        </div>
+      </section>
+
+      <section class="section dark" id="work">
         <div class="wrap">
-          <div class="section-head"><h2 id="faq-title">Questions at the gate.</h2></div>
+          <div class="head">
+            <h2>Open a whole folder with one click</h2>
+            <p class="lede">MobaRust connects to four servers at a time and shows which ones are ready. If one fails, retry that one.</p>
+          </div>
+          <div class="shot scroll-shot"><img src="media/open-folder.webp" width="2040" height="556" loading="lazy" alt="A folder of eight web servers connecting, four connected and four in progress"></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap">
+          <div class="head">
+            <h2>Remote files, right next to the terminal</h2>
+            <p class="lede">Double-click a file to edit it. When you save, MobaRust first checks that nobody else changed it.</p>
+          </div>
+          <div class="files-grid">
+            <div class="shot"><img src="media/files.webp" width="1460" height="616" loading="lazy" alt="The files panel beside a terminal, with nginx.conf selected"></div>
+            <div class="shot"><img src="media/editor.webp" width="1600" height="991" loading="lazy" alt="nginx.conf open in the editor with a Save remote file button"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section dark">
+        <div class="wrap">
+          <div class="head">
+            <h2>Type once, run it on every server</h2>
+            <p class="lede">Choose the terminals that should listen. Each one is clearly marked, and Escape stops the broadcast.</p>
+          </div>
+          <div class="shot"><img src="media/broadcast.webp" width="2000" height="1267" loading="lazy" alt="Four terminals in a grid, each showing the result of the same grep command"></div>
+        </div>
+      </section>
+
+      <section class="section panel">
+        <div class="wrap split">
+          <div class="shot" style="order:2"><img src="media/trust.webp" width="1212" height="836" loading="lazy" alt="A dialog asking whether to trust four servers, with the fingerprint of each"></div>
+          <div>
+            <h2>It tells you when a server looks wrong</h2>
+            <p class="lede">New servers show their fingerprint and ask once. If a known server’s key changes later, MobaRust refuses to connect.</p>
+            <dl class="sort">
+              <div><dt>Passwords</dt><dd>Kept apart from your session list</dd></div>
+              <div><dt>Account</dt><dd>None, and no cloud sync</dd></div>
+              <div><dt>Source</dt><dd>Open, so you can <a href="https://github.com/OthmaneBlial/MobaRust">read it</a></dd></div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap">
+          <div class="head"><h2>Comfortable in daylight too</h2></div>
+          <div class="shot"><img src="media/workspace-light.webp" width="2000" height="1045" loading="lazy" alt="The MobaRust workspace in its light theme"></div>
+        </div>
+      </section>
+
+      <section class="section panel" id="ready">
+        <div class="wrap">
+          <div class="head">
+            <h2>Can you delete MobaXterm?</h2>
+            <p class="lede">If you mostly use SSH and file transfers, try MobaRust for a week. Keep MobaXterm if you need something from the second list.</p>
+          </div>
+          <div class="ready">
+            <div><h3>Works</h3><ul>
+              <li>SSH with passwords, keys, agents and jump hosts</li>
+              <li>RSA, Ed25519, ECDSA and PuTTY keys</li>
+              <li>SFTP and SCP file transfers</li>
+              <li>Local, remote and SOCKS tunnels</li>
+              <li>Tabs, split views, snippets and macros</li>
+              <li>Telnet and serial connections</li>
+            </ul></div>
+            <div class="no"><h3>Not there yet</h3><ul>
+              <li>Remote Desktop in the installers</li>
+              <li>VNC beyond experimental use</li>
+              <li>A built-in X server for graphical Linux apps</li>
+              <li>The Unix commands MobaXterm adds to Windows</li>
+              <li>Servers that only offer an RSA host key</li>
+              <li>Signed installers</li>
+            </ul></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="download">
+        <div class="wrap">
+          <div class="head">
+            <h2>Download the preview</h2>
+            <p class="lede">Version 0.2.0. Your system may show a warning because the installers are not signed. <a href="docs.html#install">See how to open it</a></p>
+          </div>
+          <div class="get" data-downloads>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
+          </div>
+          <p class="note">The film and pictures show the newer source code. Version 0.2.0 does not have the side files panel, RSA and PuTTY keys, broadcast grid or one-step trust question yet. <a href="docs.html#source">Build the newer version</a></p>
+        </div>
+      </section>
+
+      <section class="section panel" id="faq">
+        <div class="wrap">
+          <div class="head"><h2>Questions</h2></div>
           <div class="faq">
-            <details><summary>Is MobaRust free?</summary><p>Yes. MobaRust is free and open source under the Apache 2.0 license. There is no account and no sign-in.</p></details>
-            <details><summary>Can I import my MobaXterm sessions on a Mac?</summary><p>Yes. MobaRust reads .mxtsessions, .moba and MobaXterm.ini files, including files exported on Windows. SSH and SFTP bookmarks come with their folders, gateways, login commands and key file names. Passwords are never read. RDP, VNC, Telnet and serial bookmarks are listed but not imported.</p></details>
-            <details><summary>Which platforms does MobaRust run on?</summary><p>The v0.2.0 preview is available for macOS (Apple Silicon and Intel), Windows x64 and Linux x64.</p></details>
-            <details><summary>Why does macOS warn me when I open it?</summary><p>The preview builds are ad hoc signed and not notarized by Apple, so macOS asks before the first launch. The <a href="docs.html#install">install guide</a> shows how to open it safely without turning off system security.</p></details>
-            <details><summary>Is it ready for daily work?</summary><p>It is a preview. SSH, SFTP, tunnels and group opening are tested against real OpenSSH servers on this machine's loopback. RDP and VNC are experimental. The <a href="docs.html#limits">known limits</a> are listed in the docs.</p></details>
-            <details><summary>Is MobaRust affiliated with MobaXterm?</summary><p>No. MobaRust is an independent open-source project and is not affiliated with Mobatek or MobaXterm.</p></details>
-          </div>
-        </div>
-      </section>
-
-      <section class="close steel" aria-labelledby="close-title">
-        <div class="wrap">
-          <h2 class="h2" id="close-title">Sign for it.</h2>
-          <p>Choose your installer, import your sessions, and open your first server group.</p>
-          <div class="close-actions">
-            <a class="btn btn-yellow" href="#download">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
-              Choose a download
-            </a>
-            <a class="btn btn-line" href="https://github.com/OthmaneBlial/MobaRust">View the source on GitHub</a>
-          </div>
+            <details><summary>Is MobaRust free?</summary><p>Yes. It is open source under the Apache 2.0 license. There is no account and no paid edition.</p></details>
+            <details><summary>Can I import my MobaXterm sessions on a Mac?</summary><p>Yes. MobaRust reads .mxtsessions, .moba and MobaXterm.ini files, including files exported on Windows. SSH and SFTP bookmarks come with their folders, gateways, login commands and key file names. Passwords are never read.</p></details>
+            <details><summary>Why does my computer warn me when I open it?</summary><p>The preview installers have no publisher signature, and the Mac version is not notarized by Apple. The <a href="docs.html#install">install guide</a> shows how to open it without turning off system security.</p></details>
+            <details><summary>Can I use it at work today?</summary><p>Try it next to MobaXterm first. It is a preview, tested mostly on a Mac against local OpenSSH servers. Windows and Linux have had less hands-on testing.</p></details>
+            <details><summary>Is it made by the MobaXterm team?</summary><p>No. MobaRust is an independent project and is not affiliated with Mobatek or MobaXterm.</p></details>
+            </div>
         </div>
       </section>
     </main>
 
     <footer class="foot">
       <div class="wrap foot-inner">
-        <a class="brand" href="./"><img src="favicon.svg" alt="" width="26" height="26">MobaRust</a>
+        <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">MobaRust</a>
         <nav aria-label="Footer">
           <a href="docs.html">Docs</a>
-          <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">Roadmap</a>
-          <a href="https://github.com/OthmaneBlial/MobaRust/issues">Issues</a>
+          <a href="https://github.com/OthmaneBlial/MobaRust">Source</a>
+          <a href="https://github.com/OthmaneBlial/MobaRust/issues">Report a problem</a>
           <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/LICENSE">Apache 2.0</a>
         </nav>
-        <p class="legal">© <span data-year>2026</span> MobaRust. Independent project, not affiliated with Mobatek or MobaXterm.</p>
+        <p>MobaRust is independent and not affiliated with Mobatek or MobaXterm.</p>
       </div>
     </footer>
     <script src="app.js" defer></script>
