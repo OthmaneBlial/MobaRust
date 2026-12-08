@@ -62,6 +62,7 @@
 - The remote editor can save a local UTF-8 draft even after disconnect in `064cbad`. Chromium checked cancellation, refusal, mixed newline bytes and keyboard focus after the picker action. The native writer test confirmed that an existing file stays intact.
 - The migration guide distinguishes v0.2.0 downloads from current source features in `3c6f54f`. It covers install, import, first trust, workspace use and recovery.
 - On the exact `3c6f54f` source, the package check passed and both full suites passed three times in a row. The packaged app reopened a frozen and a restarted loopback session, and it connected with four PPK formats. The real SFTP round trip matched all 500,000,000 bytes. See [the current-source evidence](TEST_MATRIX.md#current-source-checks-on-macos-2026-12-08).
+- In the same package, two native terminal panes each returned their own xterm cursor reports over SSH. Nine replies reached the control shell while the other fixture shell sent 200,000 lines.
 
 ## Blocked
 

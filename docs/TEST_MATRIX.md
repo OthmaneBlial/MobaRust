@@ -250,12 +250,13 @@ Apple Silicon app, its VNC helper and its checksum manifest.
 | Scenario and evidence | Observed |
 | --- | --- |
 | B. Real local SSH PTY | Vim displayed UTF-8 and saw the SSH terminal resize. Less returned to the shell after Q, top returned after Ctrl+C, and tmux opened a nested PTY and exited. The fixture tmux server and socket stopped. |
+| B. Packaged Mac terminal and real local OpenSSH | Two xterm panes answered their own cursor-position queries. One fixture shell sent 200,000 lines before receiving its final reply. The other received all nine replies during that output, with a maximum emulator round trip of 7.48 ms over loopback. Native keyboard latency still needs checking. |
 | C. Native process and real local OpenSSH | The packaged app opened eight shells in 2.49 seconds and reported the two expected failures. One profile had a wrong host pin, and one loopback endpoint closed before the handshake. A fresh launch opened ten shells in 2.91 seconds. |
 | C. Native process recovery | A frozen OpenSSH transport retired after 60.21 seconds with default keepalives. Resuming the daemon reopened its shell. A second fault stopped the daemon entirely. The shell reopened 10.88 seconds after restart and the other session kept its original socket throughout. The isolated process and lab stopped. |
 | D. Real local SFTP | A 500,000,000-byte upload left the original file in place until the completed upload was promoted. After download, the source, committed remote file and local copy all matched SHA-256. The disposable files were removed. |
 | G. Native process authentication | The packaged app opened four shells using clear Ed25519 and ECDSA keys from PuTTYgen in PPK v2 and v3. The four generated fixtures were removed after the process stopped. |
 
-These process runs used the packaged app's isolated command-line group entry
+The native runs used the packaged app's isolated command-line group entry
 point. Native window interaction for the final A–I repeat remains open because
 the computer-control tool returned `cgWindowNotFound`. Finder drag, clipboard
 and authentication dialogs still need native interaction. Physical sleep,
