@@ -2,7 +2,7 @@
 
 ## Now
 
-- Finish the longer comparison and the fixed package's ten-session strict OpenSSH endurance check. Record the measurements in [the test matrix](TEST_MATRIX.md).
+- Finish the running native idle and endurance checks. Record the measurements in [the test matrix](TEST_MATRIX.md).
 - Continue the native A–H pass when the window is observable. The earlier pass imported 200 profiles, opened ten SSH sessions, browsed the large directory, checked editing and carried real tunnel traffic.
 - The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs.
 
@@ -61,14 +61,15 @@
 - Quick Connect keeps its main action visible while the fields scroll in `5addd94`. Chromium checked the action at 1100×680 and 1440×900, applied SSH shorthand, filled an advanced option and reached the saved-profile prompt. Both full checks passed.
 - The remote editor can save a local UTF-8 draft even after disconnect in `064cbad`. Chromium checked cancellation, refusal, mixed newline bytes and keyboard focus after the picker action. The native writer test confirmed that an existing file stays intact.
 - The migration guide distinguishes v0.2.0 downloads from current source features in `3c6f54f`. It covers install, import, first trust, workspace use and recovery.
-- On the exact `3c6f54f` source, the package check passed and both full suites passed three times in a row. The packaged app reopened a frozen and a restarted loopback session, and it connected with four PPK formats. The real SFTP round trip matched all 500,000,000 bytes. See [the current-source evidence](TEST_MATRIX.md#current-source-checks-on-macos-2026-12-08).
+- On the exact `3c6f54f` source, the package check passed and both full suites passed three times in a row. The packaged app reopened a frozen and a restarted loopback session, and it connected with four PPK formats. The real SFTP round trip matched all 500,000,000 bytes. See [the package and protocol checks](TEST_MATRIX.md#package-and-protocol-checks-at-3c6f54f-2026-12-08).
 - In the same package, two native terminal panes each returned their own xterm cursor reports over SSH. Nine replies reached the control shell while the other fixture shell sent 200,000 lines.
 - The native package at `b370636` kept ten sessions open through two hours of generated output and 20 minutes idle. It recorded ten successful connections in total and released the fixture processes.
-- The strict OpenSSH timeouts recurred when macOS suppressed the original native app. The SSH session now holds a macOS activity that allows system idle sleep. The native regression verified the activity through overlapping sessions and its release after the last shell exited.
+- The strict OpenSSH timeouts recurred when macOS suppressed the original native app. In `d829c3e`, each active SSH session holds a macOS activity that allows system idle sleep. The patched app kept the original sockets for 30 minutes and released the activity after the last shell exited.
 - The session store explicitly unlocks at the end of a write in `42fc8d6`. A duplicated descriptor reproduced a false busy response after the old guard closed. The regression still checks that a second writer is refused while the transaction is active.
 - Tunnel shutdown tests check the original listeners and their connection workers directly in `519f517`. A forked child could temporarily keep an ephemeral address busy as the old check tried to claim it.
-- The Unix shell test waits for output before it lets the child exit. A controlling PTY reproduced the missing Fish marker after an early exit. Bash, Zsh and Fish passed in 40 consecutive desktop test runs.
-- The forwarding fixtures retain their reserved sockets through the assertion. Real OpenSSH refused an occupied explicit port and kept its transport. The encrypted peer tests still verify explicit-port success and cancellation.
+- The Unix shell test waits for output before it lets the child exit in `b383659`. A controlling PTY reproduced the missing Fish marker after an early exit. Bash, Zsh and Fish passed in 40 consecutive desktop test runs.
+- The forwarding fixtures retain their reserved sockets through the assertion in `8e67018`. Real OpenSSH refused an occupied explicit port and kept its transport. The encrypted peer tests still verify explicit-port success and cancellation.
+- At `8e67018`, the Apple Silicon package passed inspection and both full suites passed three times in a row. The packaged app opened eight loopback shells with two expected failures, then ten shells against the strict OpenSSH fixture. See [the latest checks](TEST_MATRIX.md#latest-package-and-protocol-checks-on-macos-2026-12-08).
 
 ## Blocked
 

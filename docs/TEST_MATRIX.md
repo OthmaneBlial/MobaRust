@@ -42,7 +42,7 @@ shell checks in 870 ms under suite load. No fixture `sshd` remained.
 | Terminal-first layout, focus mode, tab menu | Browser preview at 1440×900 and 1100×680 | Native screenshots blocked (no Screen Recording permission for the shell) |
 | Application shortcut modifiers | Unit checks distinguish Command on macOS, Control on Windows/Linux and explicit Control chords. Chromium selected each platform and observed the matching Quick Connect gesture. Mac-mode xterm sent the expected Control-K, W, F and N bytes to the test backend. | Native WebView and Windows/Linux shell shortcuts remain unverified in this pass. |
 | Workspace dialog focus and layout | Chromium with a test backend inspected seven workspace views and 12 dialogs in dark and light at 1100×680 and 1440×900, with no horizontal overflow in those captures. Forward and reverse Tab stayed in the open dialog. Escape returned focus, including returning to the remote draft after cancelling discard. | Native WebView focus and window chrome still need a click-through. |
-| Desktop managers (PTY, SSH manager, backpressure, shutdown) | 123 tests passed in each current-source protocol run. | — |
+| Desktop managers (PTY, SSH manager, backpressure, shutdown) | 124 tests passed in each protocol run at `8e67018`. | — |
 | Native macOS app (release build) | Native: DMG `hdiutil verify` VALID, arm64 ad hoc bundle; window in 370 ms warm / 1.49 s first launch; idle CPU 0.1–0.2 %; 105 MB RSS main plus WebKit helpers; SIGTERM exit about 100 ms with no helpers left (`benchmarks/2026-11-19-native-macos.md`) | Screenshots and clicks in the native window are blocked: no Screen Recording or input-automation access in this session |
 | Linux / Windows | At `d953bdb`, macOS type-checked the Windows x64 GNU workspace and all test targets after cross-building and staging the Windows VNC helper. Linux x64 musl type-checked the core, store, SSH, Telnet, serial and network crates and their test targets. Chromium checked the shell labels for each platform. | Linux Tauri, both native GUIs, shell runtimes and installers still need checks. Quality and Release remain disabled. |
 
@@ -262,7 +262,7 @@ and 1440×900, width and visibility persistence, keyboard resizing, and drop
 routing at 2× scale. A drop in the panel opened upload review. Finder drag
 remains open.
 
-## Current-source checks on macOS (2026-12-08)
+## Package and protocol checks at 3c6f54f (2026-12-08)
 
 The source stayed at `3c6f54f` for three consecutive passes of
 `cargo xtask check` followed by `./tools/local-protocol-lab.sh`.
@@ -304,13 +304,35 @@ strict daemon after 25 minutes idle. macOS reported the native app as
 suppressed while the stock client remained unsuppressed.
 
 The patched app declares a macOS process activity while an SSH session is
-open. The activity allows system idle sleep. In the native regression, the
-original package entered suppression and the patched package kept its
-original strict and ordinary sockets. Closing the two strict shells left
-the ordinary shell and its activity in place. Closing the last shell restored
-the app's eligibility for suppression. The Rust test checks the sleep
-options and ends a real activity on a different worker thread.
+open. The activity allows system idle sleep. In the 30-minute comparison,
+the original app entered system suppression after 28 seconds and reopened
+its two strict connections after a timeout. The patched app kept all three
+original sockets. Closing the two strict shells left the ordinary shell and
+its activity in place. Closing the last shell restored the app's eligibility
+for suppression. The Rust test checks the sleep options and ends a real
+activity on a different worker thread.
 [Apple's App Nap guidance](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/power_efficiency_guidelines_osx/PrioritizeWorkAtTheAppLevel.html)
+
+In the packaged `d829c3e` repeat, a frozen transport retired after 59.85
+seconds. Its shell reopened 1.16 seconds after a daemon restart and the
+control socket stayed open. The same package authenticated with Ed25519
+and ECDSA keys in PPK v2 and v3. While one shell emitted 200,000 lines,
+the other received nine xterm cursor position replies with a 4.29 ms
+maximum loopback round trip.
+
+## Latest package and protocol checks on macOS (2026-12-08)
+
+At `8e67018`, both `cargo xtask check` and `./tools/local-protocol-lab.sh`
+passed three times in a row on the same source. Each run passed 124 desktop
+manager tests and reported no fixture `sshd` left behind. The package check
+verified the unsigned Apple Silicon app, the packaged VNC helper and its
+checksum manifest.
+
+The same package opened eight native SSH shells in 3.95 seconds alongside
+the expected wrong-host-pin and dropped-handshake failures. A fresh launch
+opened ten sessions against the strict loopback OpenSSH fixture in 2.50
+seconds. The full native window interactions and physical sleep, Wi-Fi
+change and reboot checks remain open.
 
 ## Native macOS click-through (2026-11-19)
 
