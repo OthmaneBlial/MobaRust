@@ -2,7 +2,7 @@
 
 ## Now
 
-- The unsigned Apple Silicon package at `fc50c15` passed inspection. The console is locked and the lab is stopped. Recheck Finder drag and the remaining native cases when the console is available.
+- The unsigned Apple Silicon package at `fc50c15` passed inspection and native local-shell shortcut checks. The lab is stopped. Continue Finder drag and the remaining native cases.
 
 ## Queue
 
@@ -13,6 +13,8 @@
 5. Hand-test the Windows and Linux builds on those platforms and verify a signed Mac build when signing is available.
 
 ## Done
+
+- On the packaged Mac app, Ctrl+Tab and Ctrl+Shift+Tab switched between two local shells with focus verified by distinct output markers. Cmd+F opened search and Cmd+Shift+Right split the panes. [Native shortcut check](TEST_MATRIX.md#native-terminal-shortcuts-on-the-packaged-mac-app-2026-12-08)
 
 - Verified the v0.2.0 preview assets and disabled GitHub workflows at baseline source `60c6e0d`.
 - Added the persistent OpenSSH lab, 200 bookmarks, file fixtures and a lifecycle smoke test in `3fe182f`. The smoke test and `cargo xtask test-ssh` passed. See [the lab guide](testing/ssh-lab.md#persistent-macos-lab-for-the-desktop-app).
