@@ -81,7 +81,7 @@ its launcher with the expected disposable environment.
 | B. The terminal | Vim opened the known UTF-8 fixture in a real SSH PTY and rendered accented text. Adding a local split kept Vim visible. The split stayed at 50% after attempted mouse drags. | Native split dragging and the rest of the terminal suite need a recheck. |
 | C. A working day | Opened ten real SSH connections. The group banner reported 10/10 and a selected shell accepted input. A button labelled “Open all 1” originally attempted all ten. The frontend test covers the corrected set of matching SSH sessions. The packaged app's command-line opener established eight sessions in 4.8 s with two recorded failures. All eight reconnected on new sockets after a freeze and after daemon restart with two-second keepalives. | Recheck the filtered action and failure labels in the window. Idle, real network changes and sleep remain open. |
 | D. Files | The native SFTP browser displayed the generated 2,000-entry directory, accented and emoji filenames. Small file upload and download, an upload containing a nested Unicode filename and a 500,000,000-byte download all matched SHA-256. Cancelling a large remote overwrite at 47% preserved the original SHA-256 and removed the partial file. | Folder download, completed large upload and overwrite, interrupted transfer and Finder drag still need this native pass. |
-| E. Remote editing | A native one-character edit originally changed both CRLFs to LF. After the fix, repeating it left the server bytes identical except for the inserted character, including both CRLFs, UTF-8 and mode 0640. A concurrent server write was refused and its bytes stayed intact. Killing the server kept the draft visible and a disconnected save explained why it refused. | Windows-1252/Latin-1 and normal Quit with the new editor guard still need native interaction. Dock Quit and forced termination can bypass normal Quit. |
+| E. Remote editing | A native one-character edit originally changed both CRLFs to LF. After the fix, repeating it left the server bytes identical except for the inserted character, including both CRLFs, UTF-8 and mode 0640. A concurrent server write was refused and its bytes stayed intact. Killing the server kept the draft visible and a disconnected save explained why it refused. | Windows-1252/Latin-1, Dock Quit and normal Quit with the editor open still need native interaction. |
 | F. Tunnels | Native local, remote and SOCKS5 forwards each carried an exact HTTP response and showed a connection and byte count. A duplicate bind reported “Address already in use.” Killing the server released all three ports. After restart, a new local forward opened, and native menu Quit released it and the app PID. | Repeat against the final source and verify the other tunnel modes during normal Quit. |
 | G. Security refusals | The command-line group opener did not establish a connection to a loopback daemon after its key changed from the saved pin. The isolated audit recorded both fixture failures. Wire tests distinguish final-target and bastion rejections and require verification before authentication. | Observe the changed-key message in the window and exercise native password and passphrase prompts, Escape and concurrent requests. |
 | H. Leaving | Native menu Quit released an active app PID and its local SSH forward. A separate command-line run stopped the packaged app with `SIGKILL` while a session-store temporary file existed. The committed file retained all 200 generated profiles. Relaunch opened a saved loopback profile, and the recorded child PIDs exited. | Quit during a transfer and a full repeat against the final source remain open. |
@@ -124,7 +124,18 @@ with an open editor and refused opening an editor once exit had begun.
 Chromium with a test backend kept the unsaved draft and displayed the quit
 notice. A failed save and cancelling the discard confirmation kept the exact
 draft. Confirming discard closed the editor and allowed the next quit request.
-The macOS Quit interaction still needs a native click-through.
+
+A native probe using the locked Tauri and Tao versions called AppKit's
+`terminate:` method in its own process. Before the fix, AppKit exited directly
+while the probe represented an open editor. With MobaRust's delegate hook,
+the first request returned to the running app and a second request exited
+once the editor was released. An immediate quit also exited when the editor
+was already closed. The probe used the desktop's editor gate and observed
+its close-editor notice. It also checked that a second request while cleanup
+was pending could only exit after the guard was released. The macOS Dock and
+menu still need a native click-through with an open draft and during an
+active transfer.
+[Tauri termination issue](https://github.com/tauri-apps/tauri/issues/9198)
 
 A disconnected remote draft can be saved as a new UTF-8 file. Chromium
 simulated the disconnect, then tested cancellation, a refused destination and

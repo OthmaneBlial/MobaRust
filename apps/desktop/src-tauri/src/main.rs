@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod logging;
+#[cfg(target_os = "macos")]
+mod macos_quit;
 mod network;
 mod remote_desktop;
 mod serial;
@@ -2387,12 +2389,33 @@ impl RemoteEditorExitGate {
     }
 
     fn begin_exit(&mut self) -> bool {
-        if matches!(self, Self::Editing) {
+        if !matches!(self, Self::Idle) {
             return false;
         }
         *self = Self::Exiting;
         true
     }
+}
+
+fn begin_native_exit(app: &tauri::AppHandle) -> bool {
+    let editor_open = {
+        let state = app.state::<Mutex<RemoteEditorExitGate>>();
+        let mut gate = state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if gate.begin_exit() {
+            return true;
+        }
+        matches!(*gate, RemoteEditorExitGate::Editing)
+    };
+    if editor_open {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        let _ = app.emit("app://shutdown", "close-remote-editor");
+    }
+    false
 }
 
 #[tauri::command]
@@ -2422,6 +2445,9 @@ fn main() {
         event = "runtime_start",
         platform = std::env::consts::OS,
     );
+    let exit_ready = Arc::new(AtomicBool::new(false));
+    #[cfg(target_os = "macos")]
+    let cocoa_exit_ready = Arc::clone(&exit_ready);
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -2472,7 +2498,16 @@ fn main() {
         .manage(SerialManager::default())
         .manage(NetworkManager::default())
         .manage(TelnetManager::default())
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                if let Err(error) = macos_quit::install(move || {
+                    cocoa_exit_ready.load(Ordering::Acquire) || begin_native_exit(&handle)
+                }) {
+                    tracing::warn!(event = "macos_quit_hook_unavailable", %error);
+                }
+            }
             let portable_dir = detect_portable_data_dir();
             let (data_dir, portable_enabled) = match portable_dir {
                 Some(path) => (path, true),
@@ -2629,8 +2664,6 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building MobaRust");
-    let exit_ready = Arc::new(AtomicBool::new(false));
-    let mut exit_pending = false;
     desktop.run(move |app, event| match event {
         RunEvent::WindowEvent {
             event: WindowEvent::CloseRequested { api, .. },
@@ -2641,21 +2674,7 @@ fn main() {
         }
         RunEvent::ExitRequested { api, code, .. } if !exit_ready.load(Ordering::Acquire) => {
             api.prevent_exit();
-            if !exit_pending {
-                let can_exit = app
-                    .state::<Mutex<RemoteEditorExitGate>>()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .begin_exit();
-                if !can_exit {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
-                    let _ = app.emit("app://shutdown", "close-remote-editor");
-                    return;
-                }
-                exit_pending = true;
+            if begin_native_exit(app) {
                 let _ = app.emit("app://shutdown", "closing");
                 let manager = app.state::<SshManager>().inner().clone();
                 let local_cleanup = app.state::<TerminalManager>().shutdown();
@@ -2669,8 +2688,7 @@ fn main() {
             }
         }
         RunEvent::Exit if !exit_ready.load(Ordering::Acquire) => {
-            // OS termination may bypass ExitRequested (for example, Dock Quit).
-            // The event loop is ending, so finish native cleanup before returning.
+            // Cocoa termination ends the event loop directly, so finish cleanup here.
             let manager = app.state::<SshManager>().inner().clone();
             let local_cleanup = app.state::<TerminalManager>().shutdown();
             tauri::async_runtime::block_on(finish_native_shutdown(manager, local_cleanup));
@@ -2690,7 +2708,7 @@ fn open_remote_editor_blocks_exit_until_released() {
     gate.set_open(false).unwrap();
     assert!(gate.begin_exit());
     assert!(gate.set_open(true).is_err());
-    assert!(gate.begin_exit());
+    assert!(!gate.begin_exit());
 }
 
 #[cfg(test)]
