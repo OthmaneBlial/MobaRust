@@ -69,16 +69,16 @@ matrix below to check which preview installers are available.
 
 | Area | Status |
 | --- | --- |
-| Local shells, tabs, splits, search, font zoom | Working |
-| SSH with keys, agent, password, keyboard-interactive, jump hosts and reconnect | Working against local OpenSSH. Supports Ed25519 and ECDSA PuTTY keys in PPK v2 and v3 |
-| SFTP/SCP transfers, remote text editing | Working against local OpenSSH. Connecting by SSH opens a resizable SFTP panel beside the terminal. The panel remembers its width and visibility |
-| Local, remote and SOCKS5 tunnels | Working; traffic tested through real OpenSSH |
-| One-click groups (open all, open selected, `--open-group`) | Working; 14 concurrent sessions tested on loopback |
-| MobaXterm import | SSH, SFTP, direct Telnet, basic serial, and direct RDP and VNC bookmarks. Folders and supported settings are preserved. The preview explains skipped bookmarks. Synthetic SSH exports were tested with local OpenSSH |
-| Telnet, serial | Working; unencrypted transports are labelled |
-| VNC, RDP | **Experimental**; RDP is not in normal installers |
+| Terminal workspace | Local shells, tabs, splits, scrollback search, zoom, font and palette choices, and saving terminal output. Right-click paste is opt-in. |
+| SSH | Keys, agent, jump hosts and reconnect tested against local OpenSSH. SSH wire fixtures cover password and keyboard-interactive authentication. Ed25519 and ECDSA PuTTY keys support PPK v2 and v3. |
+| SFTP, SCP and remote editing | Loopback OpenSSH tests cover transfers and conflict checks. The Files panel shares the current SSH connection and remembers its size and visibility. The remote editor can save a local draft after disconnection. |
+| Tunnels and groups | Local, remote and SOCKS5 tunnels carried real OpenSSH traffic. Groups can open all or selected profiles, including through `--open-group`. Four connections start at a time. |
+| Saved sessions | Partial-name search, folders, duplicate, bulk editing and profile colors. The MobaXterm import preview accepts SSH, SFTP, direct Telnet, basic serial, and direct RDP and VNC bookmarks and explains skipped settings. Generated SSH exports were tested against local OpenSSH. |
+| Broadcast input | Selected terminals appear in a grid and receive input only after approval. Escape stops delivery of queued input. Browser tests checked the input destinations and stop behavior. |
+| Telnet and serial | Telnet negotiation and reconnect tested with a loopback fixture. The serial tests used local PTY pairs. |
+| X11, VNC and RDP | X11 forwards to an existing local display. VNC and RDP are **experimental**. Normal installers exclude the RDP helper. |
 
-The evidence for every row, and its gaps, is in [`docs/TEST_MATRIX.md`](docs/TEST_MATRIX.md). Run all localhost protocol suites with `./tools/local-protocol-lab.sh`.
+Check the test matrix for native, loopback and browser evidence and the remaining acceptance checks. Run the localhost protocol suites with `./tools/local-protocol-lab.sh`. [Test matrix](docs/TEST_MATRIX.md)
 
 <a id="download"></a>
 

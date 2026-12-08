@@ -12,10 +12,11 @@ Kinds of evidence, from strongest to weakest:
 
 Nothing simulated is listed as real end-to-end.
 
-Run all real-localhost suites with cleanup check: `./tools/local-protocol-lab.sh`
-(2026-11-19 runs: all passed. Latest run after the import work: 14-session group connected in 558 ms, shells done in 870 ms under full-suite load; no fixture `sshd` left).
+Run the localhost suites and cleanup check with `./tools/local-protocol-lab.sh`.
+The 2026-11-19 run opened the 14-session group in 558 ms and finished the
+shell checks in 870 ms under suite load. No fixture `sshd` remained.
 
-| Area | Evidence (2026-11-19, this Mac) | Gaps |
+| Area | Evidence | Gaps |
 |---|---|---|
 | SSH auth (key, agent, password, keyboard-interactive, wrong credentials) | Real local: `authentication.rs`, `local_sshd.rs` | Native UI prompts not re-checked this round |
 | SSH PTY shell, resize, startup command, env | Real local | — |
@@ -43,7 +44,7 @@ Run all real-localhost suites with cleanup check: `./tools/local-protocol-lab.sh
 | Workspace dialog focus and layout | Chromium with a test backend inspected seven workspace views and 12 dialogs in dark and light at 1100×680 and 1440×900, with no horizontal overflow in those captures. Forward and reverse Tab stayed in the open dialog. Escape returned focus, including returning to the remote draft after cancelling discard. | Native WebView focus and window chrome still need a click-through. |
 | Desktop managers (PTY, SSH manager, backpressure, shutdown) | `cargo test -p mobarust`: 117 passed | — |
 | Native macOS app (release build) | Native: DMG `hdiutil verify` VALID, arm64 ad hoc bundle; window in 370 ms warm / 1.49 s first launch; idle CPU 0.1–0.2 %; 105 MB RSS main plus WebKit helpers; SIGTERM exit about 100 ms with no helpers left (`benchmarks/2026-11-19-native-macos.md`) | Screenshots and clicks in the native window are blocked: no Screen Recording or input-automation access in this session |
-| Linux / Windows | Windows x64 GNU type-checked the workspace and all test targets at `d953bdb` on macOS, after cross-building and staging the Windows VNC helper. Chromium with a test backend checked the default shell and explicit zsh, PowerShell and bash labels. | No Windows or Linux GUI, shell runtime or installers tested in this pass. Quality and Release remain disabled. |
+| Linux / Windows | At `d953bdb`, macOS type-checked the Windows x64 GNU workspace and all test targets after cross-building and staging the Windows VNC helper. Linux x64 musl type-checked the core, store, SSH, Telnet, serial and network crates and their test targets. Chromium checked the shell labels for each platform. | Linux Tauri, both native GUIs, shell runtimes and installers still need checks. Quality and Release remain disabled. |
 
 ## Persistent macOS lab (2026-12-07)
 
@@ -167,13 +168,18 @@ With 200 saved profiles, Chromium also found three names by partial search
 and delivered nine Ctrl+C keystrokes to a test backend while another xterm
 pane received 200,000 synthetic lines. From the keydown event to the test
 IPC handler the largest measured interval was 0.5 ms. Native interruption and
-latency still need checking.
+latency still need checking. A repeat at `5addd94` delivered all nine
+keystrokes and measured a maximum of 1.2 ms to the test handler.
 
 The xterm export test kept logical line breaks and Unicode when capturing the
 active buffer. In Chromium, the tab menu exported a background SSH pane and
 the command palette exported the active pane. The Rust writer saved exact
 UTF-8 bytes with private Unix permissions and preserved an existing file
 when the same name was used again. The native file picker still needs testing.
+
+Chromium also clicked a terminal HTTP link from injected SSH output. Escape
+dismissed the prompt before an opener was called. Approving the next click
+passed the URL without its trailing period to the test opener.
 
 Chromium changed terminal font and palette independently of the workspace
 theme at 1100×680 and 1440×900. The mounted xterm kept its content through the

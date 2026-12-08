@@ -1,58 +1,114 @@
-# Migration from MobaXterm
+# Migrate from MobaXterm
 
-MobaRust will prioritize migration paths that are documented, user-controlled, and based on formats users can legally access.
+The published v0.2.0 preview imports SSH and SFTP bookmarks. Features marked
+**current source** are available from the `main` branch. [Build instructions](../README.md#build-from-source)
 
-## Current status
+## Install and keep a copy of your export
 
-OpenSSH import is shipped for the common, secret-free connection fields. The application currently exposes a typed session model with protocol, host, port, username, tags, folder, startup settings, jump-host references, and forwarding references. Imported profiles are idempotent by protocol/name and never copy passwords or private-key material into the session store.
+1. Download the installer for your operating system and processor. The download
+   notes explain installation, SHA-256 checks and the security prompts you may
+   see with a preview build. [Install MobaRust v0.2.0](release/preview-notes.md#downloads)
+2. In MobaXterm, right-click the sessions folder and choose **Export sessions
+   from this folder**. Keep the `.mxtsessions` file and the original private
+   keys you use. [MobaXterm export documentation](https://mobaxterm.mobatek.net/documentation.html)
+3. In MobaRust, choose **Import MobaXterm sessions** in the session sidebar.
+   Pick your `.mxtsessions` export, a single-session `.moba` file or
+   `MobaXterm.ini` up to 1 MiB. Review the folders, targets and skipped entries before
+   clicking **Import**. For a duplicate, choose **Skip**, **Keep both** or
+   **Replace**. The importer accepts Windows-1252, UTF-8 and UTF-16 with a BOM.
 
-The desktop session list exposes an import action. It reads the user-selected config through a typed native command, reports unsupported directives and skipped malformed hosts, and keeps `IdentityFile` as a key reference. `ProxyJump` is preserved as a jump-host reference; imported profiles are not presented as reconnectable until config-alias resolution supplies the complete hop descriptors. Quick Connect can already establish an explicit agent-backed jump hop. A valid `ServerAliveInterval` is stored as a bounded native SSH keepalive setting; `0` disables keepalives and invalid values remain visible in the import note without being applied. The native importer bounds the selected config to 1 MiB and refuses non-regular paths before parsing.
+SSH and SFTP bookmarks keep their folders, connection settings, login command,
+SSH gateways and comments where the bookmark supplies them. A Windows key path
+maps to the same file name under `~/.ssh` on this computer. When the importer
+cannot find the file, the profile uses the SSH agent and its notes identify
+the missing key. Add passwords or passphrases separately through **Credential
+vault**. Host trust and terminal preferences are set separately.
 
-## Planned order
+**Current source.** The import preview also offers direct Telnet, basic serial,
+direct RDP and direct VNC bookmarks. Telnet is unencrypted. Imported serial profiles use
+8 data bits, no parity, 1 stop bit and no flow control. Check the device path
+and settings on the current machine. RDP and VNC are experimental. RDP keeps a
+supported resolution, color depth, username and domain. Select a vault
+credential before connecting. The RDP helper is excluded from normal installers.
+Routed bookmarks with unsupported proxies, gateways or security options are
+reported with a reason. [Telnet export converter](https://gist.github.com/findix/0625591aa6d3452d2d5ea124de34d97c) · [Serial field reference](https://github.com/chardonnay/korTTY/blob/40deebb67306c3efcf6eb7981d6b0588e1a1a4d3/src/main/java/de/kortty/persistence/importer/MobaXTermImporter.java)
 
-1. OpenSSH `~/.ssh/config` — implemented for `Host`, `HostName`, `User`, `Port`, `IdentityFile`, `ProxyJump`, and `ServerAliveInterval` import boundaries. The path must be supplied explicitly; MobaRust never reads it automatically.
-2. Publicly documented or user-exported formats from open-source tools such as PuTTY, Remmina, Tabby, electerm, and mRemoteNG.
-3. **MobaXterm.** In the sidebar choose **Import MobaXterm sessions** and open your `.mxtsessions` export, a single-session `.moba` file or `MobaXterm.ini`. The preview lets you add, replace, keep both or skip duplicates. The importer accepts Windows-1252, UTF-8 with or without a BOM, and UTF-16 with a BOM. It also recognizes CRLF line endings and lowercase section names.
+The import tests use generated files based on the community format study.
+An imported gateway was used to connect to a real local OpenSSH server.
+A file produced by MobaXterm itself still needs to be checked.
+[MobaXterm format study](https://gist.github.com/Ruzgfpegk/ab597838e4abbe8de30d7224afd062ea) · [Test matrix](TEST_MATRIX.md)
 
-   - SSH and SFTP keep names, folders, host, port, username, login command, SSH gateways and comments where the bookmark supplies them. A Windows key path maps to the matching file name under `~/.ssh`, including PuTTY `.ppk` files. If the file is absent, the profile uses the SSH agent and its notes identify the file to copy.
-   - Direct Telnet keeps the endpoint and stays labelled unencrypted. Basic serial bookmarks keep the device name and speed. They use 8 data bits, no parity, 1 stop bit and no flow control. Check the local device path before connecting. The importer skips serial layouts whose settings it cannot verify. [Telnet export converter](https://gist.github.com/findix/0625591aa6d3452d2d5ea124de34d97c) · [Serial field reference](https://github.com/chardonnay/korTTY/blob/40deebb67306c3efcf6eb7981d6b0588e1a1a4d3/src/main/java/de/kortty/persistence/importer/MobaXTermImporter.java)
-   - Review the SSH fingerprint through the first-connection prompt or **Trust host keys…** after opening a group. Check it against a trusted server fingerprint before accepting. Add any needed login secrets through MobaRust's vault. Imported data excludes passwords, trust records, X11 options and terminal preferences.
-   - Direct RDP and VNC bookmarks keep the endpoint. RDP also keeps a supported resolution and color depth, plus the username and domain. Select a vault credential for RDP before connecting. Both protocols are experimental and clipboard sharing starts off. Bookmarks that require unsupported gateways, authentication modes or VNC security options show a reason in the preview.
-   - The SSH, RDP and VNC field layouts follow the community format study. Verification used synthetic exports, including a real connection through a local OpenSSH gateway. [MobaXterm 26.3 file format study](https://gist.github.com/Ruzgfpegk/ab597838e4abbe8de30d7224afd062ea)
+## Open a session
 
-MobaRust lists a bookmark as skipped if it uses an unsupported proxy or its SSH gateway cannot be reconstructed. Review the reason in the import preview. Set up a supported route before recreating that bookmark.
+1. Type part of a name in the sidebar and open the saved profile. To open a
+   subset of a folder, use its group picker and select the hosts you need.
+2. On the first connection, compare the displayed SHA-256 host fingerprint
+   with the one supplied through a trusted channel by your server administrator.
+   The preview offers **Trust host keys…** on the group results. Current source
+   also offers review when a saved direct SSH connection meets an unknown key.
+3. Once connected, open **Files** to browse the SSH server via SFTP. Current
+   source also shows a resizable Files panel beside the terminal. The panel
+   remembers its width and whether it is open.
 
-For an Ed25519 or ECDSA PuTTY key, choose the `.ppk` file as the **Private
-key** in a saved profile or Quick Connect. Both PPK v2 and v3 are supported.
-For an encrypted file, store its passphrase in MobaRust's vault and select
-it in the SSH profile. If the importer reports that a key exceeds its
-resource limit, use PuTTYgen to export it as an OpenSSH key. [PPK decoder
-details](../vendor/ssh-key/MOBARUST_PATCH.md)
+With current source, **Quick connect** accepts `user@host:port` and
+`user@[IPv6 address]:port`. Press Enter to fill in the form, check the
+authentication settings and choose **Connect SSH**. After connecting you can
+name the profile to save it.
 
-SSH profiles with a blank keepalive interval send a probe every 15 seconds
-during silence. Enter `0` to disable probes for a profile. MobaRust preserves
-an explicit `ServerAliveInterval 0` during OpenSSH import.
+For an Ed25519 or ECDSA PuTTY key on current source, choose **Private key
+path** and enter the path to the `.ppk`. PPK v2 and v3 are supported. For an
+encrypted file, store the passphrase in the vault and enter its reference.
+If a key exceeds the app's resource limit, use PuTTYgen to export it in
+OpenSSH format. Use a supported key type if your current key is RSA.
+[PPK decoder details](../vendor/ssh-key/MOBARUST_PATCH.md)
 
-## Forward an X11 application over SSH
+## Organize and use a workspace
+
+- **Current source.** Open a profile editor to duplicate the saved settings or
+  mark its row and tabs with a color on this device. Choose **Edit saved
+  sessions** in the sidebar to move selected profiles or update their SSH
+  username or private-key reference together.
+- **Current source.** Choose **Configure broadcast input** and select the
+  terminals you want to receive input. The grid identifies the recipients.
+  Press Escape to stop.
+- **Current source.** Open the terminal tab menu to **Save terminal output…**.
+  Font, palette and right-click paste are under **Settings**. Right-click
+  paste is enabled explicitly. [Keyboard shortcuts](keyboard-shortcuts.md)
+
+## Troubleshoot a connection
+
+| What you see | What to check |
+| --- | --- |
+| The host name cannot be resolved, or the connection is refused | Check the host, port and required network access. The **Diagnostics** view can run a DNS lookup or check a specific TCP port. |
+| The SSH host key changed | Check the new fingerprint with the server administrator. Once you can verify it, make a fresh connection with the confirmed fingerprint and replace the old profile if appropriate. |
+| A key or passphrase was refused | Check the private-key path, username and vault reference. A Windows path in an exported bookmark needs to point to a key on the current computer. |
+| A silent SSH session stops responding | Current source sends a probe every 15 seconds when the profile leaves the keepalive interval blank. An explicit `0` disables the probes. Automatic reconnect keeps the current tab and its scrollback. |
+| The remote file changed during an edit | Keep a copy of the draft, then use **Reload from server** to review the current file before overwriting it. Current source has a **Save local draft…** action that writes a new UTF-8 file even when the SSH connection is unavailable. |
+| The saved profile changed while its editor was open | Copy the edits you want to keep, then reopen the profile to work from the latest settings. |
+
+### Forward an X11 application over SSH
 
 Start an X server on your computer. On macOS, XQuartz provides one. Enable
-**SSH X11 forwarding** in **Quick Connect**, then enter the address where
-your X server listens. Use a numeric loopback address like
-`tcp://127.0.0.1:6000` on any platform, or an absolute `unix://` socket path
-on macOS and Linux. Use the actual address reported by your X server.
+**SSH X11 forwarding** in **Quick connect** and enter the actual address your
+X server listens on. Use a numeric loopback address like
+`tcp://127.0.0.1:6000`, or an absolute `unix://` socket path on macOS and Linux.
+The terminal explains when the local display is unavailable.
 [XQuartz](https://www.xquartz.org/) · [X.Org transports](https://www.x.org/guide/communication/)
 
-The terminal shows the local connection error when a forwarded application
-cannot reach the display. Start the server or correct the display address
-before reconnecting.
+## Import an OpenSSH configuration
+
+Choose **Import OpenSSH config** in the sidebar and enter an explicit config
+path. The importer supports host aliases, host names, users, ports, identity
+file references and keepalive intervals. A `ProxyJump` alias needs a matching
+saved SSH profile for each hop. Review any skipped hosts and unsupported
+directives after import.
 
 ## Back up or restore saved sessions
 
-Use **Export MobaRust sessions** in the session sidebar and save the JSON from
-the clipboard. Keep the referenced private keys and vault entries separately.
+Choose **Export MobaRust sessions** in the sidebar and save the exported JSON
+from the clipboard. Keep referenced private keys and vault entries separately.
 
 If MobaRust reports a damaged session file, choose **Restore export** in the
 sidebar and paste the saved JSON. MobaRust validates the export first and
-shows the path to the preserved original after restoring your sessions. If the
-sidebar reports a newer catalog version, open the file in a compatible version
-of MobaRust.
+shows the path to the preserved original after restoring your sessions. If
+the catalog is from a newer release, open it with a compatible version.
