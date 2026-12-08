@@ -663,6 +663,18 @@ command and wrote the expected marker in the isolated home. Opening another
 terminal and immediately using Cmd+K left focus in Quick Connect, where a
 test address was typed. Escape closed the dialog and the app exited.
 
+## Native keyboard tab switching (2026-12-08)
+
+In the `dfebf05` Mac package, Ctrl+Tab did not switch while the xterm
+input had focus. The same shortcut switched tabs from a toolbar control.
+An unsigned package with the capture and focus correction, executable
+SHA-256 `b0bfb87ee0a86ffd6a88aff4d7314edc86d5d55d767a4bc4c44bcfe79e5cb919`,
+switched in both directions from the terminal. Distinct shell variables and
+marker files confirmed that subsequent input reached the selected shell.
+Quick Connect retained its typed address during Ctrl+Tab. The app exited.
+An additional emergency-shortcut guard was added after the native run and
+passed the frontend checks.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format

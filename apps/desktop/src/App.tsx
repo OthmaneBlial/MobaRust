@@ -2275,8 +2275,10 @@ function App() {
     if (terminalTabs.length < 2) return;
     const index = Math.max(0, terminalTabs.findIndex((terminal) => terminal.id === selectedTerminalId));
     const nextIndex = (index + direction + terminalTabs.length) % terminalTabs.length;
-    showTerminalTab(terminalTabs[nextIndex].id);
-  }, [selectedTerminalId, showTerminalTab, terminalTabs]);
+    const nextId = terminalTabs[nextIndex].id;
+    showTerminalTab(nextId);
+    window.requestAnimationFrame(() => requestTerminalFocus(nextId));
+  }, [requestTerminalFocus, selectedTerminalId, showTerminalTab, terminalTabs]);
 
   const handleWorkspaceTabKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
     const tabs = Array.from(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
@@ -4343,6 +4345,14 @@ function App() {
     // Capture emergency keys before xterm and modal inputs stop propagation.
     const isEmergency = (event: KeyboardEvent) => event.key === "Escape" || matchesShortcut(event, settings.keyboard.emergencyBroadcastDisable);
     const onEmergencyKeyDown = (event: KeyboardEvent) => {
+      if (!isEmergency(event) && !broadcastOpen && !editingRemoteFile && !document.querySelector("dialog[open]")
+          && event.target instanceof HTMLElement && event.target.closest(".xterm")
+          && (matchesShortcut(event, settings.keyboard.nextTab) || matchesShortcut(event, settings.keyboard.previousTab))) {
+        event.preventDefault();
+        event.stopPropagation();
+        cycleTerminal(matchesShortcut(event, settings.keyboard.nextTab) ? 1 : -1);
+        return;
+      }
       // xterm stops PageUp/PageDown for scrolling, so tab moves are caught here too.
       if ((matchesShortcut(event, "Ctrl+Shift+PageUp") || matchesShortcut(event, "Ctrl+Shift+PageDown")) && !document.querySelector("dialog[open]")) {
         event.preventDefault();
