@@ -578,6 +578,19 @@ each passed three consecutive times on `a2fce63`. Each protocol pass ran
 126 desktop manager tests and reported no fixture SSH processes left.
 These checks do not exercise an actual Finder drop.
 
+## Native multi-file upload after source removal at 39ca0cb (2026-12-08)
+
+The unsigned Apple Silicon package imported a generated session catalog and
+connected to a disposable local OpenSSH server after its host fingerprint was
+checked. Two files were selected in the native upload picker. The first file
+was moved away after selection and before the destination was confirmed.
+The transfer list showed that file as failed and the second as completed.
+The second remote file matched its source and the first remote file was
+absent. The fixture lab stopped and its five ports were clear.
+
+This tests an asynchronous transfer failure. An immediate `ssh_upload`
+command failure during multi-file setup still needs a separate reproduction.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format
