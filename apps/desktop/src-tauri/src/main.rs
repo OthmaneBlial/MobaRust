@@ -62,9 +62,13 @@ enum LocalDownloadPickerKind {
 }
 
 fn native_picker_paths(paths: Vec<PathBuf>) -> Result<Vec<String>, String> {
+    if paths.len() > MAX_NATIVE_PICKER_PATHS {
+        return Err(format!(
+            "Select up to {MAX_NATIVE_PICKER_PATHS} files at a time. Split this selection into smaller groups and try again."
+        ));
+    }
     paths
         .into_iter()
-        .take(MAX_NATIVE_PICKER_PATHS)
         .map(|path| {
             path.to_str()
                 .map(str::to_owned)
@@ -2790,11 +2794,11 @@ mod tests {
 
     #[test]
     fn native_picker_paths_are_bounded_without_opening_the_selected_paths() {
-        let selected = (0..MAX_NATIVE_PICKER_PATHS + 4)
+        let selected: Vec<PathBuf> = (0..MAX_NATIVE_PICKER_PATHS)
             .map(|index| PathBuf::from(format!("/tmp/mobarust-picker-{index}")))
             .collect();
 
-        let paths = native_picker_paths(selected).expect("fixture paths are UTF-8");
+        let paths = native_picker_paths(selected.clone()).expect("fixture paths are UTF-8");
 
         assert_eq!(paths.len(), MAX_NATIVE_PICKER_PATHS);
         assert_eq!(
@@ -2805,6 +2809,11 @@ mod tests {
             paths.last().map(String::as_str),
             Some("/tmp/mobarust-picker-15")
         );
+        let mut oversized = selected;
+        oversized.push(PathBuf::from("/tmp/mobarust-picker-16"));
+        let error = native_picker_paths(oversized).unwrap_err();
+        assert!(error.contains("Select up to 16 files"));
+        assert!(error.contains("Split this selection"));
     }
 
     #[test]
