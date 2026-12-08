@@ -518,6 +518,18 @@ the temporary file was gone. The forward refused a new connection and the
 fixture daemon's child set returned to its original state. A native menu
 click during an active transfer remains pending.
 
+## Windows destination names during SFTP downloads (2026-12-08)
+
+The recursive SFTP downloader checks a remote name before joining it to the
+local Windows destination. It reports names that Windows interprets specially
+or cannot keep as written, and asks the user to rename the remote entry.
+[Microsoft's Windows naming rules](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file)
+
+The filename rule test on macOS checked the Windows and Unix decisions for
+ordinary Unicode names and examples that only the Windows policy refuses.
+The locked Windows x64 GNU workspace and all its test targets type-checked
+with a cross-built VNC helper. Windows runtime verification remains open.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.

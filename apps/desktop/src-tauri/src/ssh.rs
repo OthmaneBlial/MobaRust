@@ -3957,7 +3957,7 @@ async fn collect_remote_files(
                     "recursive transfer exceeds the {MAX_RECURSIVE_ENTRIES} entry limit"
                 )));
             }
-            validate_transfer_component(&entry.name)?;
+            validate_download_component(&entry.name, cfg!(windows))?;
             let remote_path = remote_child_path(&remote_directory, &entry.name);
             let local_path = local_directory.join(&entry.name);
             if entry.is_directory {
@@ -4254,6 +4254,40 @@ fn validate_transfer_component(component: &str) -> Result<(), SshError> {
         return Err(SshError::Sftp(
             "recursive transfer encountered an unsafe path component".into(),
         ));
+    }
+    Ok(())
+}
+
+fn validate_download_component(component: &str, windows: bool) -> Result<(), SshError> {
+    validate_transfer_component(component)?;
+    if !windows {
+        return Ok(());
+    }
+
+    let stem = component
+        .split_once('.')
+        .map_or(component, |(stem, _)| stem)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    let port_number = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    let reserved_port = port_number.is_some_and(|number| {
+        matches!(
+            number,
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+        )
+    });
+    if component.ends_with([' ', '.'])
+        || component
+            .bytes()
+            .any(|byte| byte < b' ' || b"<>:\"|?*".contains(&byte))
+        || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || component.eq_ignore_ascii_case("CONIN$")
+        || component.eq_ignore_ascii_case("CONOUT$")
+        || reserved_port
+    {
+        return Err(SshError::LocalDownloadNameUnsupported);
     }
     Ok(())
 }
@@ -4958,6 +4992,25 @@ mod tests {
             );
         }
         assert!(validate_transfer_component("safe-name.txt").is_ok());
+    }
+
+    #[test]
+    fn recursive_download_checks_windows_filename_rules_only_for_windows() {
+        for component in ["Budget café.txt", "العربية 🧪", ".draft", "COM10"] {
+            assert!(super::validate_download_component(component, true).is_ok());
+        }
+        for component in [
+            "Budget: draft.txt",
+            "Notes?",
+            "folder.",
+            "name ",
+            "aux.log",
+            "lpt²",
+        ] {
+            assert!(super::validate_download_component(component, false).is_ok());
+            let error = super::validate_download_component(component, true).unwrap_err();
+            assert!(error.to_string().contains("Windows"), "{component:?}");
+        }
     }
 
     #[test]

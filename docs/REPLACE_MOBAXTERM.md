@@ -2,7 +2,7 @@
 
 ## Now
 
-- The `3a9bfc4` package passed the native ten-terminal broadcast regression and an endurance run is underway. A console lock interrupted the second native pass. The broadcast activation fix is pushed and Windows filename validation is next.
+- The `3a9bfc4` package passed the native ten-terminal broadcast regression and an endurance run is underway. A console lock interrupted the second native pass. Repeat the complete checks and package inspection with the Windows download name validation.
 
 ## Queue
 
@@ -84,6 +84,7 @@
 - Recursive SFTP downloads report when two server names resolve to the same destination. The encrypted fixture confirmed that the first completed file keeps its bytes and colliding directories stop before any child files are written. [Recursive download checks](TEST_MATRIX.md#recursive-sftp-download-name-collisions-2026-12-08)
 - Broadcast checks the chosen terminal queues before enabling. Chromium reproduced partial delivery on immediate reactivation, verified the wait message and sent fresh input to both terminals after the earlier writes ended. [Broadcast activation checks](TEST_MATRIX.md#broadcast-activation-with-unfinished-input-2026-12-08)
 - At `8486dd2`, WebKit passed the same broadcast checks, and both full suites passed. A native Tauri fixture requested exit while a real OpenSSH download was running. The app code cancelled the download, preserved the existing file, removed its temporary copy and released the forwarded port. [Exit during transfer](TEST_MATRIX.md#native-exit-during-an-open-ssh-transfer-2026-12-08)
+- Recursive SFTP downloads check names against Windows filename rules before building local paths. The locked Windows x64 GNU workspace and test targets type-checked with the cross-built VNC helper. [Windows filename checks](TEST_MATRIX.md#windows-destination-names-during-sftp-downloads-2026-12-08)
 
 ## Blocked
 

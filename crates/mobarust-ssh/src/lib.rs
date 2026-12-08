@@ -225,6 +225,10 @@ pub enum SshError {
         "Two remote entries use the same destination name on this drive. Rename one on the server or choose a destination that supports both names."
     )]
     LocalDownloadNameCollision,
+    #[error(
+        "A remote name cannot be saved as-is on Windows. Rename the entry on the server and retry."
+    )]
+    LocalDownloadNameUnsupported,
     #[error("SFTP transfer cancelled")]
     Cancelled,
     #[error("SSH credential material is unavailable")]
