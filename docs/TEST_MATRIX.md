@@ -683,6 +683,11 @@ Quick Connect retained its typed address during Ctrl+Tab. The app exited.
 An additional emergency-shortcut guard was added after the native run and
 passed the frontend checks.
 
+On `3430c85`, Chromium and WebKit exercised the frontend with a simulated
+Tauri backend. From the xterm input, Ctrl+Tab and Ctrl+Shift+Tab selected
+the expected tabs, Cmd+F opened terminal search, and Cmd+Shift+Right created
+a split with two visible terminals. This is browser UI evidence.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format
