@@ -125,6 +125,11 @@ serial profile. Its unknown Telnet options and coded serial layout produced
 skip reasons. Chromium verified the mixed preview and its saved decisions with
 a test backend. The serial import has no physical-device evidence.
 
+Additional evidence for B: a mouse drag starting four pixels beside the
+one-pixel split divider left the ratio at 50% in Chromium. With the wider
+hit area, both directions reached 65% from the same offset and both arrow
+keys resized their panes. Native split dragging remains open.
+
 The direct desktop fixture mapped RDP username, domain, resolution and color
 depth and a direct VNC endpoint. RDP gateway and restricted credential modes
 and VNC TLS and view-only settings produced skip reasons. Imported profiles

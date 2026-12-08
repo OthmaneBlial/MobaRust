@@ -38,7 +38,8 @@
 - The import preview now skips malformed SSH gateway chains and SSH or SFTP proxies it cannot use in `69a996b`. The isolated parser reproduction previously returned direct profiles for all three cases.
 - Quick Connect accepts `user@host:port` and bracketed IPv6 addresses in `d350152`. Chromium checked the keyboard flow and the target sent to the test backend. Malformed input and inline passwords did not send a connection request.
 - Direct Telnet and basic serial bookmarks now import with their folders in `636a212`. A fixture exercised preview, save, reopen, duplicate identification and skip reasons. Chromium checked the protocol labels and import decisions with a test backend.
-- The importer previews direct RDP and VNC endpoints (`feat(store): import direct RDP and VNC bookmarks`). Fixtures checked RDP domain, resolution and depth, the skip reasons for incompatible gateway and security options, and that VNC requires the existing plaintext opt-in outside loopback.
+- The importer previews direct RDP and VNC endpoints in `d6babcc`. Fixtures checked RDP domain, resolution and depth, the skip reasons for incompatible gateway and security options, and that VNC requires the existing plaintext opt-in outside loopback. Full checks and the protocol lab passed.
+- Terminal split dividers are easier to grab (`fix(ui): widen the terminal split resize target`). Chromium reproduced a missed drag near the visible line, then resized both orientations by mouse and keyboard.
 
 ## Blocked
 

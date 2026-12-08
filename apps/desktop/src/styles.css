@@ -86,7 +86,10 @@ button:not(:disabled) { cursor: pointer; }
 .terminal-layout-pane { position: absolute; z-index: 1; display: block !important; min-width: 0; min-height: 0; padding: 15px 16px 12px; background: var(--term-bg); overflow: hidden; }
 .terminal-pane-hidden { display: none !important; }
 .terminal-layout-pane:focus-within { outline: 2px solid var(--amber); outline-offset: -2px; }
-.terminal-split-divider { z-index: 2; background: var(--line-strong); outline: 0; pointer-events: auto; }
+.terminal-split-divider { position: relative; z-index: 2; background: var(--line-strong); outline: 0; pointer-events: auto; }
+.terminal-split-divider::before { content: ""; position: absolute; inset: 0; }
+.terminal-split-divider-right::before { inset-inline: -5px; }
+.terminal-split-divider-down::before { inset-block: -5px; }
 .terminal-split-divider-right { cursor: col-resize; }
 .terminal-split-divider-down { cursor: row-resize; }
 .terminal-split-divider:focus-visible { background: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
