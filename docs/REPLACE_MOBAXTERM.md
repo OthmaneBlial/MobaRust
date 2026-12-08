@@ -74,7 +74,8 @@
 - The third complete pass at `f805d65` stopped before the two-bastion test because a fixture daemon exited before binding. A separate regression reproduced the released-port window. In `6b15180`, the fixture keeps its loopback reservation through configuration and selects ports outside the default ephemeral ranges.
 - The Apple Silicon package passed inspection at `6b15180`. Both full suites passed three times there, and the package kept ten strict SSH connections idle for 30 minutes. The `f805d65` package also held ten strict connections and recovered a frozen and restarted daemon. [Package checks](TEST_MATRIX.md#package-and-protocol-checks-at-6b15180-2026-12-08)
 - The `3c6f54f` ordinary OpenSSH run and the `d829c3e` strict OpenSSH run both held ten native sessions through two hours of output and 20 minutes idle. All recorded lab ports were clear after teardown. [Endurance measurements](TEST_MATRIX.md#native-endurance-and-app-nap-on-macos-2026-12-08)
-- Cocoa termination requests now consult the same editor gate as menu Quit. An isolated native Tauri probe reproduced the direct exit and verified cancellation while the editor was open, followed by a clean exit when it closed. The Mac console is locked, so the Dock and menu still need click-throughs.
+- Cocoa termination requests now consult the same editor gate as menu Quit in `4dda66a`. An isolated native Tauri probe reproduced the direct exit and verified cancellation while the editor was open, followed by a clean exit when it closed. The Mac console is locked, so the Dock and menu still need click-throughs.
+- The OpenSSH group scenario now holds all 14 PTYs before its shells run, resize and exit concurrently. A separate macOS PTY probe reproduced the lost device-name lookup without SSH. The focused SSH suite and eight additional full OpenSSH runs passed with allocation and teardown separated.
 
 ## Blocked
 

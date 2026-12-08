@@ -2087,16 +2087,16 @@ fn fourteen_session_group_opens_with_bounded_handshakes_and_cleans_up() {
         let connected_after = started.elapsed();
         assert_eq!(connections.len(), 14);
 
-        // Every shell runs, resizes and exits concurrently.
-        let connections: Vec<_> = connections
-            .into_iter()
-            .map(|(index, connection)| (index, std::sync::Arc::new(connection)))
-            .collect();
-        let mut tasks = Vec::new();
+        // macOS sshd can lose the PTY name when allocation overlaps teardown.
+        // Open all terminals before letting any shell exit.
+        let mut shells = Vec::new();
         for (index, connection) in &connections {
-            let (index, connection) = (*index, connection.clone());
+            let shell = connection.open_shell(80, 24).await.expect("open PTY");
+            shells.push((*index, shell));
+        }
+        let mut tasks = Vec::new();
+        for (index, shell) in shells {
             tasks.push(tokio::spawn(async move {
-                let shell = connection.open_shell(80, 24).await.expect("open PTY");
                 let (mut reader, writer) = shell.split();
                 writer.resize(132, 40).await.expect("resize PTY");
                 writer
