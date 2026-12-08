@@ -499,8 +499,24 @@ explicit retry after both writes finished sent fresh input to both terminals.
 A separate check refused a write during an active broadcast. Both panes
 showed paused input. The remaining queued keystroke, new typing and paste
 sent no further writes. Escape stopped broadcast, and an explicit activation
-sent fresh input to both panes. The frontend unit suite, type check, lint and
-build also passed.
+sent fresh input to both panes. WebKit, using the same simulated Tauri
+backend, passed both checks. The frontend unit suite, type check, lint and
+build also passed. At `8486dd2`, both full suites passed and the loopback
+protocol lab cleaned up after its 125 desktop tests.
+
+## Native exit during an open SSH transfer (2026-12-08)
+
+A native Tauri fixture used the desktop's exact SSH manager, remote editor
+exit gate and exit event handler from `8486dd2`. It opened a real OpenSSH
+session and carried a loopback HTTP response through a local forward. It
+then requested normal exit through Tauri while overwriting a local file with
+a 500,000,000-byte SFTP download.
+
+The fixture observed 1,179,648 temporary bytes, received the cancelled
+transfer event and exited with code 0. The original bytes were intact and
+the temporary file was gone. The forward refused a new connection and the
+fixture daemon's child set returned to its original state. A native menu
+click during an active transfer remains pending.
 
 ## Native macOS click-through (2026-11-19)
 

@@ -2,7 +2,7 @@
 
 ## Now
 
-- The `3a9bfc4` package passed the native ten-terminal broadcast regression and an endurance run is underway. A console lock interrupted the second native pass. Repeat the package and protocol checks with the broadcast activation fix.
+- The `3a9bfc4` package passed the native ten-terminal broadcast regression and an endurance run is underway. A console lock interrupted the second native pass. The broadcast activation fix is pushed and Windows filename validation is next.
 
 ## Queue
 
@@ -83,6 +83,7 @@
 - The `3a9bfc4` app carried the same loopback HTTP response over local forwarding, remote forwarding and SOCKS5. The occupied local port was refused and a daemon interruption released all three listeners. A separate native process retained 200 profiles and reopened saved connections after `SIGKILL` during a catalog write. [Native transfer, tunnel and recovery checks](TEST_MATRIX.md#native-files-tunnels-and-catalog-recovery-at-3a9bfc4-2026-12-08)
 - Recursive SFTP downloads report when two server names resolve to the same destination. The encrypted fixture confirmed that the first completed file keeps its bytes and colliding directories stop before any child files are written. [Recursive download checks](TEST_MATRIX.md#recursive-sftp-download-name-collisions-2026-12-08)
 - Broadcast checks the chosen terminal queues before enabling. Chromium reproduced partial delivery on immediate reactivation, verified the wait message and sent fresh input to both terminals after the earlier writes ended. [Broadcast activation checks](TEST_MATRIX.md#broadcast-activation-with-unfinished-input-2026-12-08)
+- At `8486dd2`, WebKit passed the same broadcast checks, and both full suites passed. A native Tauri fixture requested exit while a real OpenSSH download was running. The app code cancelled the download, preserved the existing file, removed its temporary copy and released the forwarded port. [Exit during transfer](TEST_MATRIX.md#native-exit-during-an-open-ssh-transfer-2026-12-08)
 
 ## Blocked
 
