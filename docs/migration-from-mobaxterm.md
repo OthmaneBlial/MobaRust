@@ -1,13 +1,12 @@
 # Migrate from MobaXterm
 
-The published v0.2.0 preview imports SSH and SFTP bookmarks. Features marked
-**current source** are available from the `main` branch. [Build instructions](../README.md#build-from-source)
+Everything here is in v0.3.0.
 
 ## Install and keep a copy of your export
 
 1. Download the installer for your operating system and processor. The download
    notes explain installation, SHA-256 checks and the security prompts you may
-   see with a preview build. [Install MobaRust v0.2.0](release/preview-notes.md#downloads)
+   see with a preview build. [Install MobaRust v0.3.0](release/preview-notes.md#downloads)
 2. In MobaXterm, right-click the sessions folder and choose **Export sessions
    from this folder**. Keep the `.mxtsessions` file and the original private
    keys you use. [MobaXterm export documentation](https://mobaxterm.mobatek.net/documentation.html)
@@ -24,7 +23,7 @@ cannot find the file, the profile uses the SSH agent and its notes identify
 the missing key. Add passwords or passphrases separately through **Credential
 vault**. Host trust and terminal preferences are set separately.
 
-**Current source.** The import preview also offers direct Telnet, basic serial,
+The import preview also offers direct Telnet, basic serial,
 direct RDP and direct VNC bookmarks. Telnet is unencrypted. Imported serial profiles use
 8 data bits, no parity, 1 stop bit and no flow control. Check the device path
 and settings on the current machine. RDP and VNC are experimental. RDP keeps a
@@ -45,18 +44,17 @@ A file produced by MobaXterm itself still needs to be checked.
 2. On the first connection, compare the displayed SHA-256 host fingerprint
    with the one supplied through a trusted channel by your server administrator,
    then choose **Trust and connect**. When you open a folder, MobaRust asks once
-   for all of its new servers. In v0.2.0, use **Trust host keys…** on the group
-   results instead.
-3. Once connected, open **Files** to browse the SSH server via SFTP. Current
-   source also shows a resizable Files panel beside the terminal. The panel
+   for all of its new servers.
+3. Once connected, open **Files** to browse the SSH server via SFTP. An SSH
+   tab also shows a resizable Files panel beside the terminal. The panel
    remembers its width and whether it is open.
 
-With current source, **Quick connect** accepts `user@host:port` and
+**Quick connect** accepts `user@host:port` and
 `user@[IPv6 address]:port`. Press Enter to fill in the form, check the
 authentication settings and choose **Connect SSH**. After connecting you can
 name the profile to save it.
 
-For a PuTTY key on current source, choose **Private key
+For a PuTTY key, choose **Private key
 path** and enter the path to the `.ppk`. PPK v2 and v3 are supported. MobaRust asks
 for the passphrase of an encrypted file when it connects.
 If a key exceeds the app's resource limit, use PuTTYgen to export it in
@@ -65,14 +63,14 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
 
 ## Organize and use a workspace
 
-- **Current source.** Open a profile editor to duplicate the saved settings or
+- Open a profile editor to duplicate the saved settings or
   mark its row and tabs with a color on this device. Choose **Edit saved
   sessions** in the sidebar to move selected profiles or update their SSH
   username or private-key reference together.
-- **Current source.** Choose **Configure broadcast input** and select the
+- Choose **Configure broadcast input** and select the
   terminals you want to receive input. The grid identifies the recipients.
   Press Escape to stop.
-- **Current source.** Open the terminal tab menu to **Save terminal output…**.
+- Open the terminal tab menu to **Save terminal output…**.
   Font, palette and right-click paste are under **Settings**. Right-click
   paste is enabled explicitly. [Keyboard shortcuts](keyboard-shortcuts.md)
 
@@ -83,8 +81,8 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
 | The host name cannot be resolved, or the connection is refused | Check the host, port and required network access. The **Diagnostics** view can run a DNS lookup or check a specific TCP port. |
 | The SSH host key changed | Check the new fingerprint with the server administrator. Once you can verify it, make a fresh connection with the confirmed fingerprint and replace the old profile if appropriate. |
 | A key or passphrase was refused | Check the private-key path, username and vault reference. A Windows path in an exported bookmark needs to point to a key on the current computer. |
-| A silent SSH session stops responding | Current source sends a probe every 15 seconds when the profile leaves the keepalive interval blank. An explicit `0` disables the probes. Automatic reconnect keeps the current tab and its scrollback. |
-| The remote file changed during an edit | Keep a copy of the draft, then use **Reload from server** to review the current file before overwriting it. Current source has a **Save local draft…** action that writes a new UTF-8 file even when the SSH connection is unavailable. |
+| A silent SSH session stops responding | MobaRust sends a probe every 15 seconds when the profile leaves the keepalive interval blank. An explicit `0` disables the probes. Automatic reconnect keeps the current tab and its scrollback. |
+| The remote file changed during an edit | Keep a copy of the draft, then use **Reload from server** to review the current file before overwriting it. There is also a **Save local draft…** action that writes a new UTF-8 file even when the SSH connection is unavailable. |
 | The saved profile changed while its editor was open | Copy the edits you want to keep, then reopen the profile to work from the latest settings. |
 
 ### Forward an X11 application over SSH

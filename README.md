@@ -51,18 +51,15 @@ MobaRust is a preview. Most hands-on testing so far has been on a Mac. The [test
 
 ## Download
 
-| Your computer | Version 0.2.0 |
+| Your computer | Version 0.3.0 |
 | --- | --- |
-| Mac with Apple silicon | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg) |
-| Mac with Intel | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg) |
-| Windows, 64-bit | [Installer](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe) |
-| Ubuntu or Debian, x64 | [DEB](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb) |
-| Other Linux, x64 | [AppImage](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage) |
+| Mac with Apple silicon | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-arm64.dmg) |
+| Mac with Intel | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-x64.dmg) |
+| Windows, 64-bit | [Installer](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-windows-x64.exe) |
+| Ubuntu or Debian, x64 | [DEB](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.deb) |
+| Other Linux, x64 | [AppImage](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.AppImage) |
 
 The installers are not signed, so your system may show a warning. [How to open them](docs/release/preview-notes.md)
-
-> [!NOTE]
-> This page describes the current source. Version 0.2.0 is older: it lacks the side files panel, RSA and PuTTY keys, the broadcast grid and the one-step trust question. Build from source to get them now.
 
 ## Build from source
 

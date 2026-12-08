@@ -1,24 +1,24 @@
 # MobaRust roadmap
 
-**Updated 2026-11-19.** MobaRust 2.0 rebuild is published as [v0.2.0](https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0): a terminal-first workspace, MobaXterm import and one-click server groups, with installers for macOS (Apple Silicon and Intel), Windows and Linux built from the same source.
+**Updated 2026-12-08.** MobaRust is published as [v0.3.0](https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.0): a terminal-first workspace, MobaXterm import and one-click server groups, with installers for macOS (Apple Silicon and Intel), Windows and Linux built from the same source.
 
 ## Next agent: start here
 
 **Positioning:** always keep **Free, open-source MobaXterm alternative built with Rust**.
 **Progress:** see the checklist count below; it is not a production-readiness score.
 
-**Downloads:** all five installers are v0.2.0 (macOS ARM64/x64 DMG, Windows x64 setup, Linux x64 DEB and AppImage), unsigned previews. The downloaded Apple Silicon DMG matched its SHA-256 file, passed `hdiutil verify` and printed `MobaRust 0.2.0`. Windows, Linux and Intel Mac installers were built and started on GitHub's native runners but not used by hand.
+**Downloads:** all five installers are v0.3.0 (macOS ARM64/x64 DMG, Windows x64 setup, Linux x64 DEB and AppImage), unsigned previews. Windows, Linux and Intel Mac installers were built and started on GitHub's native runners but not used by hand.
 
 **What 0.2.0 verified natively** (Apple M2, isolated lab copy, real mouse and keyboard): local shell, MobaXterm import through the file picker, a 14-host group against a local OpenSSH server (14/14 connected after trusting its key once), tab rename and move, copy on select, pins and tab restore across a relaunch, and quit. See the [native section of the test matrix](docs/TEST_MATRIX.md) and the [2.0 report](docs/REBUILD_2_0_REPORT.md).
 
 **Next work, in order:**
 
-1. Hand-test the v0.2.0 Windows, Linux and Intel Mac installers on real machines: install, first launch past SmartScreen/Gatekeeper, a local shell, one SSH group, uninstall.
+1. Hand-test the v0.3.0 Windows, Linux and Intel Mac installers on real machines: install, first launch past SmartScreen/Gatekeeper, a local shell, one SSH group, uninstall.
 2. Signing: Windows publisher signing and macOS Developer ID/notarization need real credentials.
 
 **Rules:** GitHub Quality and Release installers workflows stay disabled; enable "Release installers" only for an authorized tag, then disable it again. Keep fixtures disposable and loopback-only; do not use personal SSH config, keys or agent. Distinguish source checks, native observations and published installer evidence.
 
-**Code/evidence:** [desktop UI](apps/desktop/src/App.tsx), [dialog queue](apps/desktop/src/text-prompt.ts), [MobaXterm import](crates/mobarust-store/src/mobaxterm.rs), [release notes](docs/release/v0.2.0.md), [native evidence](docs/evidence/native-macos/).
+**Code/evidence:** [desktop UI](apps/desktop/src/App.tsx), [dialog queue](apps/desktop/src/text-prompt.ts), [MobaXterm import](crates/mobarust-store/src/mobaxterm.rs), [release notes](docs/release/v0.3.0.md), [native evidence](docs/evidence/native-macos/).
 
 Earlier preview receipts stay valid for their own artifacts: [v0.1.31 tunnels](docs/testing/native-tunnels-v0.1.31.md), [v0.1.31 busy-session recovery](docs/testing/native-busy-recovery-v0.1.31.md), [v0.1.30 tunnels](docs/testing/native-tunnels-v0.1.30.md), [v0.1.29 notes](docs/release/v0.1.29.md), [setup lab](docs/testing/ssh-lab.md#repeatable-native-shell-setup-lab-on-main), [Windows cross-check](docs/testing/windows-cross-check.md) and [Linux SSH runtime](docs/testing/linux-ssh-vm.md).
 
@@ -30,7 +30,7 @@ A checked item means its stated implementation or test exists. It does not imply
 
 | Area | Progress | What remains |
 | --- | --- | --- |
-| **Published previews** | v0.2.0 for macOS ARM64/x64, Windows x64 and Linux x64 (DEB, AppImage), built on native runners | Hand-test Windows, Linux and Intel Mac installs; signing and notarization. |
+| **Published previews** | v0.3.0 for macOS ARM64/x64, Windows x64 and Linux x64 (DEB, AppImage), built on native runners | Hand-test Windows, Linux and Intel Mac installs; signing and notarization. |
 | **Workspace** | Terminal-first layout, collapsible sidebar, focus mode, tab rename/move, copy on select, tab restore, dark and light themes | Broader Windows/Linux GUI checks. |
 | **Sessions and groups** | Nested folders, MobaXterm and OpenSSH import, one-click group open (4 at a time), pins, explicit host key trust | — |
 | **SSH and files** | Interactive SSH, jump chains, reconnect, SFTP/SCP, recursive transfers, tunnels, remote editing | Broader authentication/server matrix and sustained workloads. |

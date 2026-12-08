@@ -62,26 +62,26 @@
           <article class="doc">
             <section id="install" aria-labelledby="install-title">
               <h2 id="install-title">Install the preview</h2>
-              <p>Choose the installer for your computer. This is version 0.2.0, a preview. The <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0">release page</a> has checksums.</p>
+              <p>Choose the installer for your computer. This is version 0.3.0, a preview. The <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.0">release page</a> has checksums.</p>
               <div class="get">
-            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
-            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
-            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
-            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
-            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.2.0/MobaRust-0.2.0-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
           </div>
               <p class="callout">macOS may block the first launch because the app is ad hoc signed and not notarized, and Windows may show SmartScreen. Use your system's per-app review flow only if you trust the download, and never turn off system security globally. Checksums detect a corrupted download; they do not prove who published it.</p>
             </section>
 
             <section id="import" aria-labelledby="import-title">
               <h2 id="import-title">Import from MobaXterm</h2>
-              <p>In MobaXterm on Windows, export your sessions to a file. Open MobaRust, choose <strong>Import MobaXterm sessions</strong>, and pick the file. Version 0.2.0 handles the items below.</p>
+              <p>In MobaXterm on Windows, export your sessions to a file. Open MobaRust, choose <strong>Import MobaXterm sessions</strong>, and pick the file. MobaRust handles the items below.</p>
               <table>
                 <thead><tr><th scope="col">Item</th><th scope="col">What happens</th></tr></thead>
                 <tbody>
                   <tr><td>Files</td><td><code>.mxtsessions</code>, single-session <code>.moba</code> files and <code>MobaXterm.ini</code>, in Windows-1252, UTF-8 or UTF-16, with Windows or Unix line endings.</td></tr>
                   <tr><td>Imported</td><td>SSH and SFTP bookmarks with name, nested folder, host, port, username, login command, comment and SSH gateways (as jump hosts).</td></tr>
-                  <tr><td>Keys</td><td>A path such as <code>C:\Users\you\.ssh\id_ed25519</code> becomes <code>~/.ssh/id_ed25519</code> when that file exists. Otherwise the SSH agent is used and the session notes say which file to copy. In version 0.2.0, convert PuTTY <code>.ppk</code> keys with <code>puttygen</code>. The current source reads them directly.</td></tr>
+                  <tr><td>Keys</td><td>A path such as <code>C:\Users\you\.ssh\id_ed25519</code> becomes <code>~/.ssh/id_ed25519</code> when that file exists. Otherwise the SSH agent is used and the session notes say which file to copy. PuTTY <code>.ppk</code> keys work as they are.</td></tr>
                   <tr><td>Never read</td><td>Passwords and every credential section of the file.</td></tr>
                   <tr><td>Not imported</td><td>X11, proxy, terminal, font and colour settings. RDP, VNC, Telnet and serial bookmarks are listed as skipped.</td></tr>
                   <tr><td>Duplicates</td><td>Review the preview and choose <strong>Keep both</strong>, <strong>Replace</strong> or <strong>Skip</strong> for each duplicate. The import is written in one step, so a failure leaves your sessions unchanged.</td></tr>
@@ -90,7 +90,6 @@
               <p class="callout">The field layout follows a public community study of the MobaXterm format, not vendor documentation. It is tested with Windows-style exports, including a real connection to a local OpenSSH server through an imported gateway, but not with a file written by MobaXterm itself. Please report any file that does not import.</p>
               <h3>Make your first connection</h3>
               <p>Click a server to open it. The first time, MobaRust shows its fingerprint. Compare it with the one from your administrator, then choose <strong>Trust and connect</strong>.</p>
-              <p>In version 0.2.0, open the server from its folder’s group picker and choose <strong>Trust host keys…</strong> in the results.</p>
             </section>
 
             <section id="workflows" aria-labelledby="workflows-title">
@@ -130,7 +129,7 @@
                 <li>Installers are built on GitHub's native runners. They have no publisher signature, and the Mac packages are ad hoc signed and not notarized.</li>
                 <li>A tunnel forwarding attempt with an uncertain outcome closes its SSH connection and ends other work on it. <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/testing/native-tunnels-v0.1.31.md">Details</a>.</li>
                 <li>A successful build does not prove clean-install behavior or compatibility with every SSH server.</li>
-                <li>Servers that only offer an RSA host key are not supported. RSA keys for signing in work in the current source.</li>
+                <li>Servers that only offer an RSA host key are not supported. RSA keys for signing in work.</li>
                 <li>RDP and VNC are experiments. RDP is not packaged, and VNC over TCP has no transport encryption.</li>
                 <li>Windows and Linux hardware, WSL, clipboard and serial devices need testing on those systems.</li>
               </ul>
@@ -158,7 +157,7 @@ pnpm --dir apps/desktop tauri dev</pre>
               <ul>
                 <li><a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/TEST_MATRIX.md">Test matrix</a>: what is tested against real local OpenSSH, what uses fixtures, and what is still open.</li>
                 <li><a href="https://github.com/OthmaneBlial/MobaRust/blob/main/benchmarks/2026-11-19-native-macos.md">Native macOS benchmark</a>: launch time, idle CPU and memory, and clean shutdown of the release build on an Apple M2.</li>
-                <li>Published installers, platform requirements, signatures and checksums. <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.2.0">v0.2.0 release notes</a></li>
+                <li>Published installers, platform requirements, signatures and checksums. <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.0">v0.3.0 release notes</a></li>
               </ul>
               <p>Report bugs in <a href="https://github.com/OthmaneBlial/MobaRust/issues">GitHub Issues</a> with your system, architecture and steps. Remove credentials, hostnames, IP addresses and private details first.</p>
             </section>
