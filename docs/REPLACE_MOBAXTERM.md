@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - Investigate the intermittent shell closure after OpenSSH restart. The frequent-rekey test now checks exchanges while data flows on all hops.
-- Add duplication and bulk folder, username and key edits. Keep the saved profile identities and credential references intact.
+- Add terminal text export, font and color choices, per-session accents and opt-in right-click paste. Follow with X11 guidance and a keyboard pass.
 
 ## Queue
 
@@ -46,7 +46,8 @@
 - Broadcast shows the selected terminals together in `f651a9b`. Chromium checked two and ten panes, explicit recipient labels, Escape, disconnect and restoration of the previous split and Files dock in both themes and viewport sizes.
 - Saved Telnet profiles appear in their folders and search results in `16fb2b9`. A Chromium fixture previously counted its saved profile without showing it. The fixed UI sent its saved terminal settings to the test backend. The full check and protocol lab passed.
 - Normal Quit waits for the remote editor to close in `57befdb`. Chromium kept the draft after the quit request and a failed save. The native gate test checked that exiting blocks new editors and that closing the editor releases Quit. The full check and protocol lab passed.
-- Session editing can duplicate the saved profile (`feat(ui): duplicate saved session profiles`). Chromium checked the new identity, retained key and trust references, empty recency and preservation of edits still open on the original.
+- Session editing can duplicate the saved profile in `2bb74a5`. Chromium checked the new identity, retained key and trust references, empty recency and preservation of edits still open on the original.
+- Bulk editing moves chosen profiles and changes usernames and private-key references on selected SSH profiles (`feat(store): apply bulk session edits atomically`). Rust verified rollback and preservation of current metadata. Chromium exercised a mixed selection from a catalog of 200 profiles, including retry after a refused write.
 
 ## Blocked
 

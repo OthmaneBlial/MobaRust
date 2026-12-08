@@ -17,7 +17,7 @@ use mobarust_network::{TcpCheckOptions, check_tcp, resolve_host};
 use mobarust_remote_desktop::HelperCommand;
 use mobarust_ssh::{SshError, SshFingerprintOptions, SshHostKeyInspection, inspect_host_key};
 use mobarust_store::{
-    AuditStore, ImportDecision, MacroStore, MobaXtermPreview, OpenSshImportReport,
+    AuditStore, ImportAction, ImportDecision, MacroStore, MobaXtermPreview, OpenSshImportReport,
     SessionImportReport, SessionStore, SettingsStore, SnippetStore, StoreError,
 };
 use mobarust_vault::{
@@ -486,6 +486,184 @@ fn session_save(
         .map_err(|_| "session store lock poisoned".to_owned())?
         .save(session)
         .map_err(|error| error.to_string())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EditSavedSessions {
+    ids: Vec<SessionId>,
+    folder: Option<String>,
+    username: Option<String>,
+    key: Option<AuthMethod>,
+}
+
+fn edit_saved_sessions(store: &mut SessionStore, edit: EditSavedSessions) -> Result<usize, String> {
+    let mut ids: std::collections::HashSet<_> = edit.ids.into_iter().collect();
+    if ids.is_empty() || (edit.folder.is_none() && edit.username.is_none() && edit.key.is_none()) {
+        return Err("Choose saved sessions and at least one change.".into());
+    }
+
+    let folder = edit.folder.map(|path| {
+        path.split('/')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("/")
+    });
+    let username = edit.username.as_deref().map(str::trim);
+    if folder
+        .as_deref()
+        .is_some_and(|path| path.chars().any(char::is_control))
+        || username.is_some_and(|name| name.is_empty() || name.chars().any(char::is_control))
+    {
+        return Err("Enter a folder and SSH username without control characters.".into());
+    }
+    if edit
+        .key
+        .as_ref()
+        .is_some_and(|auth| !matches!(auth, AuthMethod::PrivateKey { .. }))
+    {
+        return Err("Select a private key path for the SSH profiles.".into());
+    }
+
+    let mut ssh_count = 0;
+    let mut decisions = Vec::new();
+    for current in store
+        .list()
+        .iter()
+        .filter(|session| ids.remove(&session.id))
+    {
+        let mut session = current.clone();
+        if let Some(folder) = &folder {
+            session.folder = (!folder.is_empty()).then(|| folder.clone());
+        }
+        if session.protocol == Protocol::Ssh {
+            ssh_count += 1;
+            if let Some(username) = username {
+                session.username = Some(username.into());
+            }
+            if let Some(key) = &edit.key {
+                session.auth = key.clone();
+            }
+        }
+        if session != *current {
+            validate_session_credential_references(&session)?;
+            decisions.push(ImportDecision {
+                session,
+                action: ImportAction::Replace,
+                replace_id: Some(current.id),
+            });
+        }
+    }
+    if !ids.is_empty() {
+        return Err(
+            "A selected session no longer exists. Reopen bulk editing before retrying.".into(),
+        );
+    }
+    if ssh_count == 0 && (username.is_some() || edit.key.is_some()) {
+        return Err("Select an SSH profile to change its username or key.".into());
+    }
+    store
+        .apply_import(decisions)
+        .map(|report| report.imported_count)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn session_edit_many(
+    store: State<'_, Mutex<SessionStore>>,
+    edit: EditSavedSessions,
+) -> Result<usize, String> {
+    let mut store = store.lock().map_err(|_| "session store lock poisoned")?;
+    edit_saved_sessions(&mut store, edit)
+}
+
+#[cfg(test)]
+#[test]
+fn bulk_session_edits_preserve_current_metadata_and_commit_together() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("sessions.json");
+    let mut store = SessionStore::open(&path).unwrap();
+    let mut ssh = SessionRecord::local_terminal("Build host");
+    ssh.protocol = Protocol::Ssh;
+    ssh.port = 22631;
+    ssh.username = Some("old".into());
+    ssh.auth = AuthMethod::Agent;
+    ssh.folder = Some("Lab/Build".into());
+    ssh.last_used_at = Some(42);
+    ssh.pinned_fingerprint = Some("SHA256:fixture".into());
+    ssh.startup_directory = Some("/fixture/build".into());
+    let local = SessionRecord::local_terminal("Local workspace");
+    let untouched = SessionRecord::local_terminal("Other workspace");
+    for session in [&ssh, &local, &untouched] {
+        store.save(session.clone()).unwrap();
+    }
+
+    let before = std::fs::read(&path).unwrap();
+    let key = AuthMethod::PrivateKey {
+        key_ref: "/fixture/key.ppk".into(),
+        credential_ref: Some("fixture-passphrase".into()),
+    };
+    let edit = |ids| EditSavedSessions {
+        ids,
+        folder: Some(" Work / / Current ".into()),
+        username: Some(" ops ".into()),
+        key: Some(key.clone()),
+    };
+    assert!(edit_saved_sessions(&mut store, edit(vec![ssh.id, SessionId::new()])).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let bad_key = EditSavedSessions {
+        key: Some(AuthMethod::PrivateKey {
+            key_ref: String::new(),
+            credential_ref: None,
+        }),
+        ..edit(vec![ssh.id, local.id])
+    };
+    assert!(edit_saved_sessions(&mut store, bad_key).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    assert_eq!(
+        edit_saved_sessions(&mut store, edit(vec![ssh.id, local.id, ssh.id])).unwrap(),
+        2
+    );
+    let folder = Some("Work/Current".into());
+    let expected_ssh = SessionRecord {
+        auth: key,
+        username: Some("ops".into()),
+        folder: folder.clone(),
+        ..ssh
+    };
+    let expected_local = SessionRecord { folder, ..local };
+    let mut store = SessionStore::open(&path).unwrap();
+    assert_eq!(
+        store.list(),
+        &[
+            expected_ssh.clone(),
+            expected_local.clone(),
+            untouched.clone()
+        ]
+    );
+    assert_eq!(
+        edit_saved_sessions(
+            &mut store,
+            EditSavedSessions {
+                ids: vec![expected_local.id],
+                folder: Some(String::new()),
+                username: None,
+                key: None,
+            }
+        )
+        .unwrap(),
+        1
+    );
+    let unfiled = SessionRecord {
+        folder: None,
+        ..expected_local
+    };
+    assert_eq!(
+        SessionStore::open(&path).unwrap().list(),
+        &[expected_ssh, unfiled, untouched]
+    );
 }
 
 fn save_new_host_pin(
@@ -2277,6 +2455,7 @@ fn main() {
             app_snapshot,
             diagnostic_export,
             session_list,
+            session_edit_many,
             session_save,
             session_pin_host_key,
             session_import_openssh,

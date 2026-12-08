@@ -485,6 +485,13 @@ type SavedAuth =
   | { kind: "keyboardInteractive"; credentialRef: string }
   | { kind: "keyboardInteractivePrompt" };
 
+type SessionBatchEdit = {
+  ids: string[];
+  folder?: string;
+  username?: string;
+  key?: Extract<SavedAuth, { kind: "privateKey" }>;
+};
+
 type SavedJumpHost = {
   host: string;
   port: number;
@@ -1584,6 +1591,8 @@ function App() {
   const [macros, setMacros] = useState<MacroRecord[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [editingSession, setEditingSession] = useState<SavedSession | null>(null);
+  const [batchEditorOpen, setBatchEditorOpen] = useState(false);
+  const batchEditorButtonRef = useRef<HTMLButtonElement>(null);
   const [remotePath, setRemotePath] = useState(".");
   const [remoteEntries, setRemoteEntries] = useState<RemoteEntry[]>([]);
   const [remoteListingSessionId, setRemoteListingSessionId] = useState<string | null>(null);
@@ -2901,6 +2910,19 @@ function App() {
     refreshSavedSessions();
     return copy.name;
   }, [refreshSavedSessions]);
+
+  const closeBatchEditor = useCallback(() => {
+    setBatchEditorOpen(false);
+    requestAnimationFrame(() => batchEditorButtonRef.current?.focus());
+  }, []);
+
+  const applyBatchSessionEdit = useCallback(async (edit: SessionBatchEdit) => {
+    const updated = await invoke<number>("session_edit_many", { edit });
+    refreshSavedSessions();
+    closeBatchEditor();
+    setSessionNotice(updated ? `Updated ${updated} saved profile${updated === 1 ? "" : "s"}.` : "The selected profiles already use those settings.");
+    setConnectionError(null);
+  }, [closeBatchEditor, refreshSavedSessions]);
 
   const deleteSavedSession = useCallback(async (session: SavedSession) => {
     if (!IS_TAURI || !await confirmAction(`Delete saved session “${session.name}”?`)) return;
@@ -4450,7 +4472,7 @@ function App() {
 
   return (
     <main className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${focusMode ? "focus-mode" : ""} ${railOpen ? "rail-open" : ""} theme-${colorTheme}`} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties} onClick={() => tabMenu && setTabMenu(null)}>
-      <header className="topbar" inert={!!editingRemoteFile}>
+      <header className="topbar" inert={!!editingRemoteFile || batchEditorOpen}>
         <div className="brand-lockup">
           <div className="brand-mark" aria-hidden="true">
             <svg className="brand-symbol" viewBox="0 0 32 32">
@@ -4491,7 +4513,7 @@ function App() {
         </div>
       </header>
 
-      <div className="app-body" inert={!!editingRemoteFile}>
+      <div className="app-body" inert={!!editingRemoteFile || batchEditorOpen}>
         <aside className="sidebar">
           <div className="sidebar-toolbar">
             <button className="sidebar-toggle" onClick={() => setSidebarOpen(false)} aria-label="Collapse sidebar">
@@ -4521,7 +4543,7 @@ function App() {
           </nav>
 
           <div className="session-list">
-            <div className="list-heading"><span>{recentOnly ? "Recent sessions" : favoritesOnly ? "Favorite sessions" : "Sessions"}</span><span className="list-actions"><button aria-label="Import MobaXterm sessions" title="Import MobaXterm sessions (.mxtsessions / MobaXterm.ini)" onClick={() => setMobaXtermImportOpen(true)} disabled={!!sessionListError}><FolderPlus size={14} /></button><button aria-label="Import OpenSSH config" title="Import OpenSSH config" onClick={importOpenSshConfig} disabled={!!sessionListError}><Upload size={14} /></button><button aria-label="Import MobaRust session export" title="Import MobaRust session export" onClick={importSessions} disabled={!!sessionListError}><ArrowDownToLine size={14} /></button><button aria-label="Export MobaRust sessions" title="Export secret-free session definitions" onClick={exportSessions} disabled={!!sessionListError}><ArrowUpFromLine size={14} /></button></span></div>
+            <div className="list-heading"><span>{recentOnly ? "Recent sessions" : favoritesOnly ? "Favorite sessions" : "Sessions"}</span><span className="list-actions"><button ref={batchEditorButtonRef} type="button" aria-label="Edit saved sessions" title="Edit multiple saved sessions" onClick={() => setBatchEditorOpen(true)} disabled={!IS_TAURI || !!sessionListError || savedSessions.length === 0}><ListChecks size={14} /></button><button aria-label="Import MobaXterm sessions" title="Import MobaXterm sessions (.mxtsessions / MobaXterm.ini)" onClick={() => setMobaXtermImportOpen(true)} disabled={!!sessionListError}><FolderPlus size={14} /></button><button aria-label="Import OpenSSH config" title="Import OpenSSH config" onClick={importOpenSshConfig} disabled={!!sessionListError}><Upload size={14} /></button><button aria-label="Import MobaRust session export" title="Import MobaRust session export" onClick={importSessions} disabled={!!sessionListError}><ArrowDownToLine size={14} /></button><button aria-label="Export MobaRust sessions" title="Export secret-free session definitions" onClick={exportSessions} disabled={!!sessionListError}><ArrowUpFromLine size={14} /></button></span></div>
             {sessionListError && <div className="connect-error" role="alert">
               <span>{sessionListError.message}</span>
               <div><button type="button" className="outline-button" onClick={refreshSavedSessions}>Retry</button>{" "}
@@ -4665,6 +4687,7 @@ function App() {
       {tunnelDraft && <TunnelDialog kind={tunnelDraft.kind} onClose={() => setTunnelDraft(null)} onStart={startTunnel} />}
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
       {editingSession && <SessionEditor session={editingSession} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
+      {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
       {settingsOpen && <SettingsModal settings={settings} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
       {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
@@ -4864,6 +4887,93 @@ function GroupPicker({ path, sessions, onClose, onOpen }: { path: string; sessio
         <button type="button" className="primary-button" autoFocus disabled={selected.size === 0} onClick={() => onOpen(sessions.filter((session) => selected.has(session.id)).map((session) => session.id))}>Open {selected.size}</button>
       </footer>
     </section>
+  </div>;
+}
+
+function SessionBatchEditor({ sessions, onClose, onSave }: {
+  sessions: SavedSession[];
+  onClose: () => void;
+  onSave: (edit: SessionBatchEdit) => Promise<void>;
+}) {
+  const [folderFilter, setFolderFilter] = useState("");
+  const [nameFilter, setNameFilter] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [move, setMove] = useState(false);
+  const [folder, setFolder] = useState("");
+  const [username, setUsername] = useState("");
+  const [keyRef, setKeyRef] = useState("");
+  const [credentialRef, setCredentialRef] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const folders = useMemo(() => folderTree(sessions.map(({ folder }) => normalizeFolder(folder, "Unfiled"))), [sessions]);
+  const query = nameFilter.trim().toLowerCase();
+  const shown = sessions.filter((session) =>
+    (!folderFilter || inFolder(normalizeFolder(session.folder, "Unfiled"), folderFilter))
+    && (!query || session.name.toLowerCase().includes(query) || session.hostname.toLowerCase().includes(query)),
+  );
+  const sshCount = sessions.filter(({ id, protocol }) => selected.has(id) && protocol === "SSH").length;
+  const nextUsername = sshCount ? username.trim() : "";
+  const nextKey = sshCount ? keyRef : "";
+  const canSave = selected.size > 0 && Boolean(move || nextUsername || nextKey.trim());
+
+  const toggle = (id: string, checked: boolean) => setSelected((current) => {
+    const next = new Set(current);
+    if (checked) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSave || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        ids: [...selected],
+        folder: move ? folder : undefined,
+        username: nextUsername || undefined,
+        key: nextKey.trim() ? { kind: "privateKey", keyRef: nextKey, credentialRef: credentialRef.trim() || null } : undefined,
+      });
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const close = () => { if (!saving) onClose(); };
+  return <div className="palette-backdrop" role="presentation" onMouseDown={close}>
+    <form className="session-editor session-batch-editor" role="dialog" aria-modal="true" aria-labelledby="session-batch-title" onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") close(); }} onSubmit={(event) => void submit(event)}>
+      <header className="session-editor-heading">
+        <div><h2 id="session-batch-title">Edit saved sessions</h2><p>Choose profiles and apply the same changes to them.</p></div>
+        <button type="button" className="icon-button" aria-label="Close bulk editing" onClick={close} disabled={saving}><X size={17} /></button>
+      </header>
+      <fieldset disabled={saving}>
+        <div className="session-editor-grid">
+          <label>Folder filter<select value={folderFilter} onChange={(event) => setFolderFilter(event.target.value)}><option value="">All folders</option>{folders.map(({ path }) => <option value={path} key={path}>{path}</option>)}</select></label>
+          <label>Find sessions<input value={nameFilter} autoFocus onChange={(event) => setNameFilter(event.target.value)} placeholder="Name or host" /></label>
+        </div>
+        <div className="import-summary"><span>{selected.size} selected · {sshCount} SSH · {shown.length} shown</span><span>
+          <button type="button" className="link-button" disabled={!shown.length} onClick={() => setSelected((current) => new Set([...current, ...shown.map(({ id }) => id)]))}>Select shown</button>
+          {" · "}<button type="button" className="link-button" disabled={!selected.size} onClick={() => setSelected(new Set())}>Clear selection</button>
+        </span></div>
+        <ul className="group-picker-list session-batch-list">{shown.map((session) => <li key={session.id}><label>
+          <input type="checkbox" checked={selected.has(session.id)} onChange={(event) => toggle(session.id, event.target.checked)} />
+          <span title={session.name}>{session.name}</span><code>{session.protocol}</code>
+        </label></li>)}</ul>
+        <div className="session-editor-grid">
+          <label className="quick-connect-check-row"><input type="checkbox" checked={move} onChange={(event) => setMove(event.target.checked)} /> Move selected profiles</label>
+          <label>Destination folder<input value={folder} disabled={!move} placeholder="Unfiled" onChange={(event) => setFolder(event.target.value)} /><small>Use / for subfolders. Leave blank for Unfiled.</small></label>
+          <label>SSH username<input value={username} disabled={sshCount === 0} onChange={(event) => setUsername(event.target.value)} placeholder="Keep current username" /></label>
+          <label>SSH private key path<input value={keyRef} disabled={sshCount === 0} onChange={(event) => setKeyRef(event.target.value)} placeholder="Keep current authentication" /></label>
+          {keyRef.trim() && <label className="quick-connect-wide">Vault passphrase reference <span className="optional">optional</span><input value={credentialRef} disabled={sshCount === 0} onChange={(event) => setCredentialRef(event.target.value)} /></label>}
+        </div>
+      </fieldset>
+      {error && <div className="connect-error" role="alert">{error}</div>}
+      <div className="session-editor-footer">
+        <span className="remote-editor-safety">SSH settings apply to the {sshCount} selected SSH profiles.</span>
+        <div><button type="button" className="outline-button" disabled={saving} onClick={close}>Cancel</button><button type="submit" className="primary-button" disabled={!canSave || saving}>{saving ? "Applying…" : "Apply changes"}</button></div>
+      </div>
+    </form>
   </div>;
 }
 

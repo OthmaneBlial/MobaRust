@@ -138,6 +138,18 @@ Chromium also duplicated a saved SSH profile through its editor. The test
 backend received a new ID with the original metadata and an empty last-used
 timestamp. Cancelling the first attempt sent no save. The original form's
 unsaved text stayed in place after creating the copy.
+The bulk editor filtered a 200-profile catalog by parent folder and partial
+name in Chromium. A mixed selection moved three profiles and changed SSH
+settings on two. A simulated write refusal kept the form and catalog intact.
+Rust verified that a missing selected ID and an invalid key abort the whole
+batch. Reopening a valid batch retained IDs, recency, trust and other fields,
+and moving a profile to Unfiled removed only its folder assignment.
+
+With 200 saved profiles, Chromium also found three names by partial search
+and delivered nine Ctrl+C keystrokes to a test backend while another xterm
+pane received 200,000 synthetic lines. From the keydown event to the test
+IPC handler the largest measured interval was 0.5 ms. Native interruption and
+latency still need checking.
 
 Additional evidence for B: a mouse drag starting four pixels beside the
 one-pixel split divider left the ratio at 50% in Chromium. With the wider

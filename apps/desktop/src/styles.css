@@ -266,6 +266,10 @@ button:not(:disabled) { cursor: pointer; }
 .session-editor-heading h2 { margin: 8px 0 5px; font-size: 21px; letter-spacing: -.04em; }
 .session-editor-heading p { margin: 0; color: var(--muted); font-size: 11px; }
 .session-editor-heading-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.session-batch-editor fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.session-batch-editor .session-batch-list { max-height: min(28dvh, 300px); }
+.session-batch-editor .quick-connect-check-row { align-self: center; }
+.session-batch-editor .quick-connect-check-row input[type="checkbox"] { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; padding: 0; }
 @media (max-width: 550px) { .session-editor-heading-actions { flex-direction: column-reverse; align-items: flex-end; } }
 .session-editor-summary { display: grid; grid-template-columns: .7fr 1.3fr 1fr; gap: 11px; padding: 15px 0; border-bottom: 1px solid var(--line); }
 .session-editor-summary div { min-width: 0; }
