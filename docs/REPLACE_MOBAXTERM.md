@@ -66,7 +66,8 @@
 - The native package at `b370636` kept ten sessions open through two hours of generated output and 20 minutes idle. It recorded ten successful connections in total and released the fixture processes.
 - The strict OpenSSH timeouts recurred when macOS suppressed the original native app. The SSH session now holds a macOS activity that allows system idle sleep. The native regression verified the activity through overlapping sessions and its release after the last shell exited.
 - The session store explicitly unlocks at the end of a write in `42fc8d6`. A duplicated descriptor reproduced a false busy response after the old guard closed. The regression still checks that a second writer is refused while the transaction is active.
-- Tunnel shutdown tests check the original listeners and their connection workers directly. A forked child could temporarily keep an ephemeral address busy as the old check tried to claim it.
+- Tunnel shutdown tests check the original listeners and their connection workers directly in `519f517`. A forked child could temporarily keep an ephemeral address busy as the old check tried to claim it.
+- The Unix shell test waits for output before it lets the child exit. A controlling PTY reproduced the missing Fish marker after an early exit. Bash, Zsh and Fish passed in 40 consecutive desktop test runs.
 
 ## Blocked
 

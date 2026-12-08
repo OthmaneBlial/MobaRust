@@ -207,6 +207,12 @@ one-pixel split divider left the ratio at 50% in Chromium. With the wider
 hit area, both directions reached 65% from the same offset and both arrow
 keys resized their panes. Native split dragging remains open.
 
+On macOS a controlling PTY discarded the one-shot Fish marker when its
+child exited before the reader ran. The Unix shell test now reads the
+selected shell's readiness marker, sends input and acknowledges the
+reply before the fixture exits. Forty full desktop test runs passed with
+fresh disposable homes, including the Bash, Zsh and Fish checks.
+
 Chromium with a test backend held one broadcast write per target, queued
 another, then stopped with Escape and re-enabled the same targets. The old
 app subsequently sent both queued writes. With the fix, releasing the backend

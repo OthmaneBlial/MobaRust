@@ -741,6 +741,11 @@ mod tests {
     use super::*;
     use portable_pty::{CommandBuilder, PtySize};
 
+    #[cfg(not(target_os = "windows"))]
+    // Let the selected shell print readiness, then use a plain reader for the PTY exchange.
+    const UNIX_PTY_ROUND_TRIP: &str = "printf 'MOBARUST_PTY_OK\\n'; \
+        exec /bin/sh -c 'read line; printf \"INPUT:%s\\n\" \"$line\"; read done'";
+
     #[test]
     fn poisoned_session_map_does_not_panic_terminal_lookup() {
         let manager = TerminalManager::default();
@@ -834,14 +839,7 @@ mod tests {
         });
 
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            #[cfg(not(target_os = "windows"))]
-            {
-                writer.write_all(b"hello\n").expect("write test input");
-                writer.flush().expect("flush test input");
-            }
-
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            #[cfg(target_os = "windows")]
             let mut sent_input = false;
             #[cfg(target_os = "windows")]
             let mut cursor_queries_replied = 0;
@@ -857,11 +855,16 @@ mod tests {
                         writer.flush().expect("flush PTY cursor reply");
                         cursor_queries_replied += 1;
                     }
-                    if output.contains("MOBARUST_PTY_OK") && !sent_input {
-                        writer.write_all(b"hello\r").expect("write test input");
-                        writer.flush().expect("flush test input");
-                        sent_input = true;
-                    }
+                }
+                if output.contains("MOBARUST_PTY_OK") && !sent_input {
+                    let input = if cfg!(target_os = "windows") {
+                        b"hello\r"
+                    } else {
+                        b"hello\n"
+                    };
+                    writer.write_all(input).expect("write test input");
+                    writer.flush().expect("flush test input");
+                    sent_input = true;
                 }
                 match output_rx
                     .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
@@ -874,6 +877,14 @@ mod tests {
                 }
             }
 
+            #[cfg(not(target_os = "windows"))]
+            {
+                // A controlling PTY can discard queued output when its shell exits.
+                writer
+                    .write_all(b"done\n")
+                    .expect("acknowledge the test shell output");
+                writer.flush().expect("flush the output acknowledgement");
+            }
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             let status = loop {
                 if let Some(status) = child.try_wait().expect("poll test shell") {
@@ -889,7 +900,7 @@ mod tests {
             assert!(output.contains("MOBARUST_PTY_OK"), "{output:?}");
             assert!(output.contains("INPUT:hello"));
         }));
-        // Close ConPTY and join its output reader before xtask removes the
+        // Close the PTY and join its output reader before xtask removes the
         // disposable HOME, including when an assertion or deadline fails.
         let cleanup = cleanup_child(child.as_mut());
         drop(writer);
@@ -913,41 +924,9 @@ mod tests {
                 continue;
             };
 
-            let system = portable_pty::native_pty_system();
-            let pair = system
-                .openpty(PtySize {
-                    rows: 24,
-                    cols: 80,
-                    pixel_width: 0,
-                    pixel_height: 0,
-                })
-                .expect("open explicit shell pty");
-            let _writer = pair
-                .master
-                .take_writer()
-                .expect("take explicit shell writer");
             let mut command = CommandBuilder::new(&executable);
-            command.args(["-c", "printf 'MOBARUST_EXPLICIT_SHELL_OK\\n'"]);
-            let mut child = pair
-                .slave
-                .spawn_command(command)
-                .expect("spawn explicit Unix shell");
-            drop(pair.slave);
-            let mut reader = pair
-                .master
-                .try_clone_reader()
-                .expect("clone explicit shell reader");
-            let mut output = String::new();
-            reader
-                .read_to_string(&mut output)
-                .expect("read explicit shell output");
-            let status = child.wait().expect("wait for explicit Unix shell");
-
-            assert!(status.success(), "{executable} must exit successfully");
-            assert!(
-                output.contains("MOBARUST_EXPLICIT_SHELL_OK"),
-                "{executable} did not round-trip through the PTY"
-            );
+            command.args(["-c", UNIX_PTY_ROUND_TRIP]);
+            assert_native_pty_round_trip(command);
             eprintln!("native PTY passed: {executable}; {version}");
         }
     }
@@ -1376,10 +1355,7 @@ mod tests {
         #[cfg(not(target_os = "windows"))]
         {
             let mut command = CommandBuilder::new("/bin/sh");
-            command.args([
-                "-c",
-                "printf 'MOBARUST_PTY_OK\\n'; read line; printf 'INPUT:%s\\n' \"$line\"",
-            ]);
+            command.args(["-c", UNIX_PTY_ROUND_TRIP]);
             command
         }
     }
