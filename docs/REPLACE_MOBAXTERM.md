@@ -2,7 +2,7 @@
 
 ## Now
 
-- The native ten-terminal broadcast regression passed on the rebuilt Apple Silicon package. A fresh endurance run is underway. Continue with the remaining native file, tunnel, authentication and shutdown checks.
+- The `3a9bfc4` package passed the native ten-terminal broadcast regression and an endurance run is underway. A console lock interrupted the second native pass. The current work protects recursive downloads when two server names map to the same entry on the destination drive.
 
 ## Queue
 
@@ -79,6 +79,8 @@
 - The `75096df` package imported 200 test bookmarks and reached live SSH input in 124.47 seconds from launch. A native group run connected eight sessions in 2.26 seconds and reported both planned failures. A retry restored the restarted endpoint and kept all eight original sockets.
 - The desktop's recursive SFTP functions round-tripped a folder with nested Unicode and empty entries on real local OpenSSH. Cancellation and a daemon interruption preserved existing files. The retry matched SHA-256. [Transfer evidence](TEST_MATRIX.md#package-protocols-and-native-workflow-checks-at-75096df-2026-12-08)
 - Rapid typing in a native ten-terminal broadcast filled the per-terminal write queue. Seven shells started the command. The queue now batches successive keyboard chunks for the same live target and retains the paste and macro write boundaries. Repeating the 231-character command on the rebuilt package reached all ten shells. [Broadcast evidence](TEST_MATRIX.md#fast-native-broadcast-with-ten-saved-sessions-2026-12-08)
+- At `3a9bfc4`, both full suites passed three times. The rebuilt app imported a fresh generated catalog and reached live SSH input in 77.44 seconds. Native folder downloads and uploads matched SHA-256. A 500,000,000-byte download and an explicit upload replacement matched too. Cancelling and killing SSH near the midpoint each preserved the original download.
+- The `3a9bfc4` app carried the same loopback HTTP response over local forwarding, remote forwarding and SOCKS5. The occupied local port was refused and a daemon interruption released all three listeners. A separate native process retained 200 profiles and reopened saved connections after `SIGKILL` during a catalog write. [Native transfer, tunnel and recovery checks](TEST_MATRIX.md#native-files-tunnels-and-catalog-recovery-at-3a9bfc4-2026-12-08)
 
 ## Blocked
 

@@ -451,6 +451,25 @@ Return started a separate workload in every selected shell. The app showed
 no input failure. Escape stopped broadcast while the ten SSH sockets stayed
 open.
 
+## Native files, tunnels and catalog recovery at 3a9bfc4 (2026-12-08)
+
+The unsigned Apple Silicon package passed inspection. `cargo xtask check`
+and `./tools/local-protocol-lab.sh` passed three times at `3a9bfc4`. Each
+protocol pass ran 124 desktop tests and released its fixture daemons. The
+routed transfer saw at least 21 rekeys per hop in each full check.
+
+| Scenario and evidence | Observed |
+| --- | --- |
+| A. Fresh native profile and local OpenSSH | The native picker imported 200 generated SSH bookmarks in 20 leaf folders. The direct host-key prompt matched the independent fixture fingerprint. A command in the connected terminal reached the server 77.44 seconds after launch. |
+| D. Native recursive SFTP with local OpenSSH | The upload and download each transferred 1,255,020 bytes. The local source, remote folder and downloaded folder had identical inventories and SHA-256 hashes, including accented, Arabic, emoji and quoted names, a zero-byte file and an empty directory. |
+| D. Native 500 MB SFTP with local OpenSSH | A completed 500,000,000-byte download and a later explicit upload replacement matched SHA-256. Cancelling a download overwrite after 256,704,512 bytes kept the entire original download and removed the partial copy. Stopping the daemon during another overwrite after 250,478,592 bytes preserved the same original hash and removed its partial copy. The transfer row explained that SSH needed reconnecting. |
+| F. Native loopback tunnels | Local, remote and SOCKS5 forwarding each carried the same HTTP response. A second local forward on the occupied port was refused while the existing three stayed live. Killing the disposable SSH daemon closed all three listeners. The app showed two stopped tunnels and explained the failed remote forward. Restarting and reconnecting let all three be recreated. |
+| H. Native process after forced termination | An isolated packaged app was stopped while its 1,815,833-byte session-store temporary file existed and was then killed with `SIGKILL`. The committed catalog retained the 200 SSH profile IDs. A fresh launch from the same profile opened four observed loopback SSH sockets before the probe stopped it. The recorded child process exited. |
+
+The console locked before the native Quit test with a transfer in flight.
+The forced-termination check used the packaged app's command-line entry
+point.
+
 ## Native macOS click-through (2026-11-19)
 
 Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-macos-ui-lab.mjs`: own HOME, portable data, no SSH agent), driven with real mouse and keyboard events after Screen Recording and Accessibility were granted.
