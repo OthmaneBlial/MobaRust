@@ -606,6 +606,15 @@ instruction to reselect the remaining files. It did not open the second
 prompt or create the second remote file. The app exited, the lab stopped,
 and its five ports were clear.
 
+## Finder drag follow-up at b9444e7 (2026-12-08)
+
+The matching unsigned Mac app connected to a disposable OpenSSH server with
+its generated host fingerprint verified. A selected disposable Finder file
+was dragged toward the visible SFTP panel. No upload prompt appeared and the
+source file remained in place. The computer-control drag did not establish
+that the drop reached the app window, so the result remains inconclusive.
+The test app exited and all five fixture ports were clear.
+
 ### Native import and Finder drag at 22721d3
 
 The matching Apple Silicon package imported 200 generated MobaXterm-format

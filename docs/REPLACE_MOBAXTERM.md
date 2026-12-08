@@ -2,7 +2,7 @@
 
 ## Now
 
-- The unsigned Apple Silicon package passed inspection at `ebfb7b6` after the drag-coordinate corrections. The console is locked and the labs are stopped. Recheck Finder drag and the remaining native cases when the console is available.
+- The unsigned Apple Silicon package at `b9444e7` connected to the local SSH lab. A Finder drag toward its SFTP panel produced no prompt, but delivery into the app window was not established. The lab is stopped. Recheck Finder drag and the remaining native cases.
 
 ## Queue
 
@@ -95,6 +95,7 @@
 - A dropped selection over 16 distinct files or folders previously discarded the excess silently. The UI now refuses the entire selection with instructions to split it. Unit checks cover the limit and duplicate paths. Native drag validation remains open.
 - An immediate `ssh_upload` refusal during multi-file setup previously disappeared when a later file started. Native Mac testing reproduced the problem with a root destination and verified the corrected app stops the batch with the refusal visible. [Native reproduction](TEST_MATRIX.md#native-multi-file-upload-with-a-rejected-destination-2026-12-08)
 - On the native `39ca0cb` package, removing the first file after selecting two caused its asynchronous transfer to fail visibly while the second completed with matching bytes. The local OpenSSH lab stopped and all five ports were clear. [Native upload check](TEST_MATRIX.md#native-multi-file-upload-after-source-removal-at-39ca0cb-2026-12-08)
+- A Finder drag follow-up on `b9444e7` produced no upload prompt. The selected file remained in the test folder and the drag's delivery to the app could not be established. [Finder drag check](TEST_MATRIX.md#finder-drag-follow-up-at-b9444e7-2026-12-08)
 - `cargo xtask package-check` rebuilt and inspected the unsigned Apple Silicon app and its VNC helper at `ebfb7b6`. The app executable SHA-256 is `5a1247c5335863271e3eff1910a8d597f32249c3c9ff5b58a3bc3414d4365a57`. The check covered the package and process startup.
 - At `a2fce63`, the full check and local protocol lab passed three times with isolated homes and generated keys. Each protocol pass verified that no fixture SSH processes remained. [Repeated checks](TEST_MATRIX.md#repeated-checks-after-sftp-drag-changes-at-a2fce63-2026-12-08)
 - A fresh `22721d3` package reached a live SSH shell from a generated import. The direct host-key prompt matched the fixture key, and the shell wrote a marker over the SSH connection. [Native import and Finder control](TEST_MATRIX.md#native-import-and-finder-drag-at-22721d3)
