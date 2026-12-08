@@ -4,7 +4,7 @@
 
 - Continue the first native A–H pass in [the test matrix](TEST_MATRIX.md). A imported 200 profiles, C opened ten SSH sessions, D browsed the large directory, E verified the newline correction and F carried real tunnel traffic. Next check the remaining transfer, authentication, terminal and shutdown cases.
 - The OpenSSH restart case passed 24 isolated runs at `0c71f88`. Investigate the intermittent post-restart shell closure if it recurs under full-suite load.
-- Finish the local shell labels, remote editor toolbar and migration instructions.
+- Keep Connect visible while Quick Connect scrolls. Finish the remote editor toolbar and migration instructions.
 
 ## Queue
 
@@ -56,7 +56,8 @@
 - Saving a profile keeps its recent-use timestamp and refuses to replace a newer saved change or restore a deleted profile in `d953bdb`. Rust reproduced all three issues in the old path. The editor keeps the draft after refusal.
 - Shortcut matching now uses Command on macOS and Control on Windows/Linux in `0c71f88`. Chromium verified the platform mappings and checked that Control-K, Control-W, Control-F and Control-N reached the Mac test terminal as control characters.
 - Workspace dialogs keep keyboard focus inside the current dialog and give it back on close in `1e21cef`. Chromium checked forward and reverse Tab, Escape, returning to the opener and retaining a remote draft after the discard prompt was cancelled.
-- The sidebar ignores older session-list replies (`fix(ui): keep the latest session list`). Chromium delayed the first of two favorite updates and verified that both stayed visible when the older reply arrived last.
+- The sidebar ignores older session-list replies in `5926393`. Chromium delayed the first of two favorite updates and verified that both stayed visible when the older reply arrived last.
+- The local tab and session brief use the chosen shell name where available (`fix(ui): show the chosen local shell`). Chromium checked the default and explicit zsh, PowerShell and bash views with platform settings for macOS, Windows and Linux.
 
 ## Blocked
 
