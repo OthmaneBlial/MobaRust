@@ -6562,320 +6562,306 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
 
   return (
     <Modal label="Quick connect" onClose={onClose}>
-      <form className="quick-connect" onSubmit={submit}>
+      <form className="quick-connect quick-connect-form" onSubmit={submit}>
         <div className="quick-connect-heading">
-          <div>
-            <span className="eyebrow">NEW REMOTE SESSION</span>
-            <h2>Quick connect</h2>
-            <p>
-              {protocol === "ssh"
-                ? "Open a real native SSH shell in seconds."
-                : protocol === "telnet"
-                  ? "Open a legacy Telnet terminal with a visible plaintext warning."
-                  : protocol === "rdp"
-                    ? "Open a remote desktop through the isolated native helper."
-                    : protocol === "vnc"
-                      ? "Open a VNC desktop through the isolated native helper."
-                      : "Open a serial terminal with explicit hardware parameters."}
-            </p>
-          </div>
+          <h2>Quick connect</h2>
           <button type="button" className="icon-button" aria-label="Close quick connect" onClick={onClose}>
             <X size={17} />
           </button>
         </div>
 
-        <div className="quick-connect-uri">
-          <label htmlFor="quick-connect-uri-input">SSH shorthand or connection URI <span className="optional">optional</span></label>
-          <div className="quick-connect-uri-row">
-            <input id="quick-connect-uri-input" data-initial-focus autoComplete="off" value={uri}
-              onChange={(event) => { setUri(event.target.value); setUriError(null); }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  applyUri();
-                }
-              }} placeholder="ops@example.com:22" />
-            <button type="button" className="outline-button" onClick={applyUri} disabled={!uri.trim()}>Apply</button>
+        <div className="quick-connect-form-body">
+          <div className="quick-connect-uri">
+            <label htmlFor="quick-connect-uri-input">SSH shorthand or connection URI <span className="optional">optional</span></label>
+            <div className="quick-connect-uri-row">
+              <input id="quick-connect-uri-input" data-initial-focus autoComplete="off" value={uri}
+                onChange={(event) => { setUri(event.target.value); setUriError(null); }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    applyUri();
+                  }
+                }} placeholder="ops@example.com:22" />
+              <button type="button" className="outline-button" onClick={applyUri} disabled={!uri.trim()}>Apply</button>
+            </div>
+            <small>Press Enter to fill in the connection. Supported links use ssh://, telnet://, rdp:// or vnc://.</small>
+            {uriError && <small className="connect-error-inline" role="alert">{uriError}</small>}
           </div>
-          <small>Press Enter to fill in the connection. Supported links use ssh://, telnet://, rdp:// or vnc://.</small>
-          {uriError && <small className="connect-error-inline" role="alert">{uriError}</small>}
-        </div>
 
-        <div className="quick-connect-grid">
-          <label className="quick-connect-wide">
-            Protocol
-            <select
-              value={protocol}
-              onChange={(event) => {
-                const next = event.target.value as "ssh" | "telnet" | "serial" | DesktopProtocol;
-                setProtocol(next);
-                setAllowInsecureVnc(false);
-                setPort(next === "ssh" ? "22" : next === "telnet" ? "23" : next === "rdp" ? "3389" : next === "vnc" ? "5900" : "0");
-                setValidationError(null);
-              }}
-            >
-              <option value="ssh">SSH</option>
-              <option value="telnet">Telnet · unencrypted</option>
-              <option value="rdp">RDP · experimental</option>
-              <option value="vnc">VNC · experimental</option>
-              <option value="serial">Serial device</option>
-            </select>
-          </label>
+          <div className="quick-connect-grid">
+            <label className="quick-connect-wide">
+              Protocol
+              <select
+                value={protocol}
+                onChange={(event) => {
+                  const next = event.target.value as "ssh" | "telnet" | "serial" | DesktopProtocol;
+                  setProtocol(next);
+                  setAllowInsecureVnc(false);
+                  setPort(next === "ssh" ? "22" : next === "telnet" ? "23" : next === "rdp" ? "3389" : next === "vnc" ? "5900" : "0");
+                  setValidationError(null);
+                }}
+              >
+                <option value="ssh">SSH</option>
+                <option value="telnet">Telnet · unencrypted</option>
+                <option value="rdp">RDP · experimental</option>
+                <option value="vnc">VNC · experimental</option>
+                <option value="serial">Serial device</option>
+              </select>
+            </label>
 
-          {protocol === "serial" ? (
-            <>
-              <label className="quick-connect-wide">
-                Device path
-                <div className="serial-device-input"><input autoFocus required list="serial-device-options" value={serialDevice} onChange={(event) => setSerialDevice(event.target.value)} placeholder="/dev/tty.usbserial-… or COM3" /><button type="button" className="outline-button" onClick={() => void refreshSerialDevices()} disabled={serialDevicesLoading}>{serialDevicesLoading ? "Refreshing" : "Refresh"}</button></div>
-                <datalist id="serial-device-options">{serialDevices.map((item) => <option key={item.device} value={item.device}>{item.kind}</option>)}</datalist>
-                <small>Refresh is explicit and reads port metadata only; manual entry remains available.</small>
-                {serialDevicesError && <small className="connect-error-inline" role="alert">{serialDevicesError}</small>}
-              </label>
-              <label>
-                Baud rate
-                <input required inputMode="numeric" pattern="[0-9]+" value={baudRate} onChange={(event) => setBaudRate(event.target.value)} />
-              </label>
-              <label>
-                Data bits
-                <select value={dataBits} onChange={(event) => setDataBits(event.target.value as SerialConnectRequest["dataBits"])}>
-                  <option value="five">5</option>
-                  <option value="six">6</option>
-                  <option value="seven">7</option>
-                  <option value="eight">8</option>
-                </select>
-              </label>
-              <label>
-                Stop bits
-                <select value={stopBits} onChange={(event) => setStopBits(event.target.value as SerialConnectRequest["stopBits"])}>
-                  <option value="one">1</option>
-                  <option value="two">2</option>
-                </select>
-              </label>
-              <label>
-                Parity
-                <select value={parity} onChange={(event) => setParity(event.target.value as SerialConnectRequest["parity"])}>
-                  <option value="none">None</option>
-                  <option value="odd">Odd</option>
-                  <option value="even">Even</option>
-                </select>
-              </label>
-              <label>
-                Flow control
-                <select value={flowControl} onChange={(event) => setFlowControl(event.target.value as SerialConnectRequest["flowControl"])}>
-                  <option value="none">None</option>
-                  <option value="software">Software</option>
-                  <option value="hardware">Hardware</option>
-                </select>
-              </label>
-              <label className="quick-connect-wide">
-                Line ending
-                <select value={lineEnding} onChange={(event) => setLineEnding(event.target.value as SerialConnectRequest["lineEnding"])}>
-                  <option value="cr-lf">CRLF</option>
-                  <option value="cr">CR</option>
-                  <option value="lf">LF</option>
-                  <option value="none">None</option>
-                </select>
-              </label>
-            </>
-          ) : (
-            <>
-              <label>
-                Host
-                <input ref={hostInput} required value={host} onChange={(event) => setHost(event.target.value)} placeholder="bastion.example.com" />
-                {protocol === "rdp" ? <small>RDP accepts a hostname or IP through native certificate validation; untrusted certificates fail closed. Real-server interoperability remains experimental.</small> : protocol === "vnc" ? <small>{allowInsecureVnc ? "Unencrypted TCP is explicitly enabled for this target; prefer an SSH tunnel or TLS-capable VNC server." : "Safe default: use 127.0.0.1 or ::1, including a local SSH-tunnel endpoint. Remote targets stay blocked until you opt in."}</small> : null}
-              </label>
-              <label>
-                Port
-                <input required inputMode="numeric" pattern="[0-9]+" value={port} onChange={(event) => setPort(event.target.value)} />
-              </label>
+            {protocol === "serial" ? (
+              <>
+                <label className="quick-connect-wide">
+                  Device path
+                  <div className="serial-device-input"><input autoFocus required list="serial-device-options" value={serialDevice} onChange={(event) => setSerialDevice(event.target.value)} placeholder="/dev/tty.usbserial-… or COM3" /><button type="button" className="outline-button" onClick={() => void refreshSerialDevices()} disabled={serialDevicesLoading}>{serialDevicesLoading ? "Refreshing" : "Refresh"}</button></div>
+                  <datalist id="serial-device-options">{serialDevices.map((item) => <option key={item.device} value={item.device}>{item.kind}</option>)}</datalist>
+                  <small>Refresh is explicit and reads port metadata only; manual entry remains available.</small>
+                  {serialDevicesError && <small className="connect-error-inline" role="alert">{serialDevicesError}</small>}
+                </label>
+                <label>
+                  Baud rate
+                  <input required inputMode="numeric" pattern="[0-9]+" value={baudRate} onChange={(event) => setBaudRate(event.target.value)} />
+                </label>
+                <label>
+                  Data bits
+                  <select value={dataBits} onChange={(event) => setDataBits(event.target.value as SerialConnectRequest["dataBits"])}>
+                    <option value="five">5</option>
+                    <option value="six">6</option>
+                    <option value="seven">7</option>
+                    <option value="eight">8</option>
+                  </select>
+                </label>
+                <label>
+                  Stop bits
+                  <select value={stopBits} onChange={(event) => setStopBits(event.target.value as SerialConnectRequest["stopBits"])}>
+                    <option value="one">1</option>
+                    <option value="two">2</option>
+                  </select>
+                </label>
+                <label>
+                  Parity
+                  <select value={parity} onChange={(event) => setParity(event.target.value as SerialConnectRequest["parity"])}>
+                    <option value="none">None</option>
+                    <option value="odd">Odd</option>
+                    <option value="even">Even</option>
+                  </select>
+                </label>
+                <label>
+                  Flow control
+                  <select value={flowControl} onChange={(event) => setFlowControl(event.target.value as SerialConnectRequest["flowControl"])}>
+                    <option value="none">None</option>
+                    <option value="software">Software</option>
+                    <option value="hardware">Hardware</option>
+                  </select>
+                </label>
+                <label className="quick-connect-wide">
+                  Line ending
+                  <select value={lineEnding} onChange={(event) => setLineEnding(event.target.value as SerialConnectRequest["lineEnding"])}>
+                    <option value="cr-lf">CRLF</option>
+                    <option value="cr">CR</option>
+                    <option value="lf">LF</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
+              </>
+            ) : (
+              <>
+                <label>
+                  Host
+                  <input ref={hostInput} required value={host} onChange={(event) => setHost(event.target.value)} placeholder="bastion.example.com" />
+                  {protocol === "rdp" ? <small>RDP accepts a hostname or IP through native certificate validation; untrusted certificates fail closed. Real-server interoperability remains experimental.</small> : protocol === "vnc" ? <small>{allowInsecureVnc ? "Unencrypted TCP is explicitly enabled for this target; prefer an SSH tunnel or TLS-capable VNC server." : "Safe default: use 127.0.0.1 or ::1, including a local SSH-tunnel endpoint. Remote targets stay blocked until you opt in."}</small> : null}
+                </label>
+                <label>
+                  Port
+                  <input required inputMode="numeric" pattern="[0-9]+" value={port} onChange={(event) => setPort(event.target.value)} />
+                </label>
 
-              {protocol === "ssh" ? (
-                <>
-                  <label className="quick-connect-wide">
-                    Username
-                    <input required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="ops" />
-                  </label>
-                  <label className="quick-connect-wide">
-                    Authentication
-                    <select value={method} onChange={(event) => setMethod(event.target.value as "agent" | "privateKey" | "password" | "keyboardInteractive" | "keyboardInteractivePrompt")}>
-                      <option value="agent">Local SSH agent</option>
-                      <option value="privateKey">Private key path</option>
-                      <option value="password">Existing vault credential reference</option>
-                      <option value="keyboardInteractive">Keyboard-interactive · vault response</option>
-                      <option value="keyboardInteractivePrompt">Keyboard-interactive · ask each challenge</option>
-                    </select>
-                  </label>
-                  {method === "privateKey" ? (
-                    <>
-                      <label className="quick-connect-wide">
-                        Private key path
-                        <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder="~/.ssh/id_ed25519" />
-                        <small>The key stays on disk; only its path crosses IPC.</small>
-                      </label>
-                      <label className="quick-connect-wide">
-                        Passphrase credential reference <span className="optional">optional</span>
-                        <input value={passphraseCredentialId} onChange={(event) => setPassphraseCredentialId(event.target.value)} placeholder="prod-key-passphrase" />
-                        <small>Encrypted-key passphrases are retrieved natively from the vault.</small>
-                      </label>
-                    </>
-                  ) : method === "password" || method === "keyboardInteractive" ? (
+                {protocol === "ssh" ? (
+                  <>
                     <label className="quick-connect-wide">
-                      {method === "keyboardInteractive" ? "Keyboard-interactive response reference" : "Credential reference"}
-                      <input required value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" />
-                      <small>{method === "keyboardInteractive" ? "The native layer answers non-echo prompts with this vault secret; echo prompts are refused." : "Only an opaque vault reference crosses IPC, never the password."}</small>
-                    </label>
-                  ) : (
-                    <div className="quick-connect-wide quick-connect-hint">
-                      <ShieldCheck size={14} />
-                      <span>{method === "keyboardInteractivePrompt" ? "After host-key verification, enter each password or OTP separately. Responses are not saved. Login expires after two minutes; Cancel stops authentication." : "The native SSH agent signs authentication; private key material stays with the agent."}</span>
-                    </div>
-                  )}
-                  <label className="quick-connect-wide">
-                    Jump host <span className="optional">optional · SSH agent</span>
-                    <input value={jumpHost} onChange={(event) => setJumpHost(event.target.value)} placeholder="bastion.internal.example" />
-                  </label>
-                  {jumpHost.trim() && (
-                    <>
-                      <label>
-                        Jump port
-                        <input required inputMode="numeric" pattern="[0-9]+" value={jumpPort} onChange={(event) => setJumpPort(event.target.value)} />
-                      </label>
-                      <label>
-                        Jump username
-                        <input required value={jumpUsername} onChange={(event) => setJumpUsername(event.target.value)} placeholder={username || "ops"} />
-                      </label>
-                    </>
-                  )}
-                  <label className="quick-connect-wide">
-                    Known hosts path <span className="optional">optional · explicit only</span>
-                    <input value={knownHostsPath} onChange={(event) => setKnownHostsPath(event.target.value)} placeholder="/path/to/known_hosts" />
-                    <small>Empty means unknown host keys are rejected without reading ~/.ssh/known_hosts.</small>
-                  </label>
-                  <label className="quick-connect-wide">
-                    Pinned SHA-256 fingerprint <span className="optional">optional</span>
-                    <input value={pinnedFingerprint} onChange={(event) => setPinnedFingerprint(event.target.value)} placeholder="SHA256:... (for deliberate first trust)" />
-                  </label>
-                  <label className="quick-connect-wide">
-                    Keepalive interval <span className="optional">optional · seconds</span>
-                    <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
-                    <small>Leave blank for the 15-second default. Enter 0 to disable keepalives.</small>
-                  </label>
-                  <label className="quick-connect-wide">
-                    Remote environment <span className="optional">optional · NAME=value per line</span>
-                    <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'TERM=xterm-256color\nLANG=C.UTF-8'} rows={4} />
-                    <small>Applied only to this SSH shell. These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
-                  </label>
-                  <label className="quick-connect-wide quick-connect-check-row">
-                    <input type="checkbox" checked={x11Enabled} onChange={(event) => setX11Enabled(event.target.checked)} />
-                    <span>Enable SSH X11 forwarding</span>
-                  </label>
-                  {x11Enabled && (
-                    <>
-                      <label className="quick-connect-wide">
-                        Local X11 display target
-                        <input required value={x11Display} onChange={(event) => setX11Display(event.target.value)} placeholder={navigator.platform.includes("Win") ? "tcp://127.0.0.1:6000" : "tcp://127.0.0.1:6000 or unix:///tmp/.X11-unix/X0"} />
-                        <small>Start a local X server{navigator.platform.includes("Mac") ? " such as XQuartz" : ""}. Enter the loopback address it listens on{navigator.platform.includes("Win") ? "." : " or its absolute Unix socket path."}</small>
-                      </label>
-                      <label className="quick-connect-wide quick-connect-check-row">
-                        <input type="checkbox" checked={x11SingleConnection} onChange={(event) => setX11SingleConnection(event.target.checked)} />
-                        <span>Allow one X11 connection only</span>
-                      </label>
-                    </>
-                  )}
-                </>
-              ) : protocol === "rdp" || protocol === "vnc" ? (
-                <>
-                  <label className="quick-connect-wide">
-                    Username <span className="optional">{protocol === "vnc" ? "optional for no-auth servers" : "required"}</span>
-                    <input required={protocol === "rdp"} value={username} onChange={(event) => setUsername(event.target.value)} placeholder={protocol === "rdp" ? "Administrator" : "viewer"} />
-                  </label>
-                  {protocol === "rdp" && <label>
-                    Domain <span className="optional">optional</span>
-                    <input value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="WORKGROUP" />
-                  </label>}
-                  {protocol === "rdp" && <>
-                    <label>
-                      Gateway endpoint <span className="optional">optional · host:port</span>
-                      <input value={gatewayEndpoint} onChange={(event) => setGatewayEndpoint(event.target.value)} placeholder="rdg.example.com:443" />
-                      <small>Explicit RDS gateway only; system gateway settings are never discovered.</small>
-                    </label>
-                    <label>
-                      Gateway username <span className="optional">required with gateway</span>
-                      <input value={gatewayUsername} onChange={(event) => setGatewayUsername(event.target.value)} placeholder="gateway-user" />
+                      Username
+                      <input required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="ops" />
                     </label>
                     <label className="quick-connect-wide">
-                      Gateway credential reference <span className="optional">required with gateway</span>
-                      <input value={gatewayCredentialId} onChange={(event) => setGatewayCredentialId(event.target.value)} placeholder="rdg-password" autoComplete="off" />
-                      <small>Separate opaque vault reference; the secret is sent only through the native helper pipe.</small>
+                      Authentication
+                      <select value={method} onChange={(event) => setMethod(event.target.value as "agent" | "privateKey" | "password" | "keyboardInteractive" | "keyboardInteractivePrompt")}>
+                        <option value="agent">Local SSH agent</option>
+                        <option value="privateKey">Private key path</option>
+                        <option value="password">Existing vault credential reference</option>
+                        <option value="keyboardInteractive">Keyboard-interactive · vault response</option>
+                        <option value="keyboardInteractivePrompt">Keyboard-interactive · ask each challenge</option>
+                      </select>
                     </label>
-                  </>}
-                  <label className="quick-connect-wide">
-                    Credential reference <span className="optional">{protocol === "vnc" ? "optional for no-auth" : "required"}</span>
-                    <input required={protocol === "rdp"} value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder={protocol === "rdp" ? "windows-admin-password" : "vnc-password"} />
-                    <small>Only an opaque vault reference crosses IPC. The secret is handed to the isolated native helper.</small>
-                  </label>
-                  <label>
-                    Width
-                    <input required inputMode="numeric" pattern="[0-9]+" value={desktopWidth} onChange={(event) => setDesktopWidth(event.target.value)} />
-                  </label>
-                  <label>
-                    Height
-                    <input required inputMode="numeric" pattern="[0-9]+" value={desktopHeight} onChange={(event) => setDesktopHeight(event.target.value)} />
-                  </label>
-                  {protocol === "rdp" ? <label>
-                    Color depth
-                    <select value={desktopColorDepth} onChange={(event) => setDesktopColorDepth(event.target.value)}><option value="16">16-bit</option><option value="32">32-bit</option></select>
-                    <small>The current native RDP candidate supports 16-bit and 32-bit color depth.</small>
-                  </label> : <label>
-                    Quality
-                    <select value={vncQuality} onChange={(event) => setVncQuality(event.target.value as RemoteDesktopConnectRequest["vncQuality"])}><option value="balanced">Balanced</option><option value="low-latency">Low latency</option><option value="low-bandwidth">Low bandwidth</option></select>
-                    <small>Controls the VNC encoding preference and bounded refresh cadence.</small>
-                  </label>}
-                  {protocol === "vnc" && <label className="quick-connect-wide quick-connect-check-row">
-                    <input type="checkbox" checked={allowInsecureVnc} onChange={(event) => setAllowInsecureVnc(event.target.checked)} />
-                    <span>Allow unencrypted VNC over TCP <small>explicit opt-in · use an SSH tunnel or TLS-capable VNC server when possible</small></span>
-                  </label>}
-                  {(protocol === "rdp" || protocol === "vnc") && <label className="quick-connect-wide quick-connect-check-row">
-                    <input type="checkbox" checked={desktopClipboardEnabled} disabled={protocol === "rdp" && !nativeRdpClipboardAvailable} onChange={(event) => setDesktopClipboardEnabled(event.target.checked)} />
-                    <span>Enable clipboard redirection <small>{protocol === "vnc" ? "opt-in · local Latin-1 helper path" : nativeRdpClipboardAvailable ? "opt-in · native Windows backend" : "Windows only · unavailable in this build"}</small></span>
-                  </label>}
-                  <label className="quick-connect-wide quick-connect-check-row">
-                    <input type="checkbox" checked={desktopReconnectEnabled} onChange={(event) => setDesktopReconnectEnabled(event.target.checked)} />
-                    <span>Reconnect after connection loss <small>bounded and cancellable</small></span>
-                  </label>
-                  <label>
-                    Reconnect attempts
-                    <input type="number" min="0" max="10" step="1" value={desktopReconnectAttempts} onChange={(event) => setDesktopReconnectAttempts(event.target.value)} />
-                    <small>0–10 retries after an active connection is lost.</small>
-                  </label>
-                  {protocol === "rdp" && <div className="quick-connect-wide quick-connect-hint"><ShieldCheck size={14} /><span>Audio redirection is not enabled in the current helper yet; the connection will use video and input only.</span></div>}
-                  <div className="quick-connect-wide quick-connect-hint"><ShieldCheck size={14} /><span>{protocol === "rdp" ? "RDP accepts a hostname or IP and uses native platform certificate validation; untrusted certificates fail closed. Real-server and Windows interoperability remain experimental." : allowInsecureVnc ? "VNC plaintext TCP is enabled only by this explicit opt-in. Prefer an SSH tunnel or TLS-capable VNC server; MobaRust does not add encryption." : "VNC defaults to IP-literal loopback targets and legacy transport; use a protected tunnel for a remote server, or explicitly opt in to unencrypted TCP."}</span></div>
-                </>
-              ) : (
-                <>
-                  <label className="quick-connect-wide">
-                    Terminal type
-                    <input required value={terminal} onChange={(event) => setTerminal(event.target.value)} placeholder="xterm-256color" />
-                  </label>
-                  <label className="quick-connect-wide">
-                    Encoding
-                    <select value={encoding} onChange={(event) => setEncoding(event.target.value as "utf-8" | "windows-1252")}>
-                      <option value="utf-8">UTF-8</option>
-                      <option value="windows-1252">Windows-1252</option>
-                    </select>
-                  </label>
-                </>
-              )}
-            </>
-          )}
+                    {method === "privateKey" ? (
+                      <>
+                        <label className="quick-connect-wide">
+                          Private key path
+                          <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder="~/.ssh/id_ed25519" />
+                          <small>The key stays on disk; only its path crosses IPC.</small>
+                        </label>
+                        <label className="quick-connect-wide">
+                          Passphrase credential reference <span className="optional">optional</span>
+                          <input value={passphraseCredentialId} onChange={(event) => setPassphraseCredentialId(event.target.value)} placeholder="prod-key-passphrase" />
+                          <small>Encrypted-key passphrases are retrieved natively from the vault.</small>
+                        </label>
+                      </>
+                    ) : method === "password" || method === "keyboardInteractive" ? (
+                      <label className="quick-connect-wide">
+                        {method === "keyboardInteractive" ? "Keyboard-interactive response reference" : "Credential reference"}
+                        <input required value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" />
+                        <small>{method === "keyboardInteractive" ? "The native layer answers non-echo prompts with this vault secret; echo prompts are refused." : "Only an opaque vault reference crosses IPC, never the password."}</small>
+                      </label>
+                    ) : (
+                      <div className="quick-connect-wide quick-connect-hint">
+                        <ShieldCheck size={14} />
+                        <span>{method === "keyboardInteractivePrompt" ? "After host-key verification, enter each password or OTP separately. Responses are not saved. Login expires after two minutes; Cancel stops authentication." : "The native SSH agent signs authentication; private key material stays with the agent."}</span>
+                      </div>
+                    )}
+                    <label className="quick-connect-wide">
+                      Jump host <span className="optional">optional · SSH agent</span>
+                      <input value={jumpHost} onChange={(event) => setJumpHost(event.target.value)} placeholder="bastion.internal.example" />
+                    </label>
+                    {jumpHost.trim() && (
+                      <>
+                        <label>
+                          Jump port
+                          <input required inputMode="numeric" pattern="[0-9]+" value={jumpPort} onChange={(event) => setJumpPort(event.target.value)} />
+                        </label>
+                        <label>
+                          Jump username
+                          <input required value={jumpUsername} onChange={(event) => setJumpUsername(event.target.value)} placeholder={username || "ops"} />
+                        </label>
+                      </>
+                    )}
+                    <label className="quick-connect-wide">
+                      Known hosts path <span className="optional">optional · explicit only</span>
+                      <input value={knownHostsPath} onChange={(event) => setKnownHostsPath(event.target.value)} placeholder="/path/to/known_hosts" />
+                      <small>Empty means unknown host keys are rejected without reading ~/.ssh/known_hosts.</small>
+                    </label>
+                    <label className="quick-connect-wide">
+                      Pinned SHA-256 fingerprint <span className="optional">optional</span>
+                      <input value={pinnedFingerprint} onChange={(event) => setPinnedFingerprint(event.target.value)} placeholder="SHA256:... (for deliberate first trust)" />
+                    </label>
+                    <label className="quick-connect-wide">
+                      Keepalive interval <span className="optional">optional · seconds</span>
+                      <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
+                      <small>Leave blank for the 15-second default. Enter 0 to disable keepalives.</small>
+                    </label>
+                    <label className="quick-connect-wide">
+                      Remote environment <span className="optional">optional · NAME=value per line</span>
+                      <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'TERM=xterm-256color\nLANG=C.UTF-8'} rows={4} />
+                      <small>Applied only to this SSH shell. These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
+                    </label>
+                    <label className="quick-connect-wide quick-connect-check-row">
+                      <input type="checkbox" checked={x11Enabled} onChange={(event) => setX11Enabled(event.target.checked)} />
+                      <span>Enable SSH X11 forwarding</span>
+                    </label>
+                    {x11Enabled && (
+                      <>
+                        <label className="quick-connect-wide">
+                          Local X11 display target
+                          <input required value={x11Display} onChange={(event) => setX11Display(event.target.value)} placeholder={navigator.platform.includes("Win") ? "tcp://127.0.0.1:6000" : "tcp://127.0.0.1:6000 or unix:///tmp/.X11-unix/X0"} />
+                          <small>Start a local X server{navigator.platform.includes("Mac") ? " such as XQuartz" : ""}. Enter the loopback address it listens on{navigator.platform.includes("Win") ? "." : " or its absolute Unix socket path."}</small>
+                        </label>
+                        <label className="quick-connect-wide quick-connect-check-row">
+                          <input type="checkbox" checked={x11SingleConnection} onChange={(event) => setX11SingleConnection(event.target.checked)} />
+                          <span>Allow one X11 connection only</span>
+                        </label>
+                      </>
+                    )}
+                  </>
+                ) : protocol === "rdp" || protocol === "vnc" ? (
+                  <>
+                    <label className="quick-connect-wide">
+                      Username <span className="optional">{protocol === "vnc" ? "optional for no-auth servers" : "required"}</span>
+                      <input required={protocol === "rdp"} value={username} onChange={(event) => setUsername(event.target.value)} placeholder={protocol === "rdp" ? "Administrator" : "viewer"} />
+                    </label>
+                    {protocol === "rdp" && <label>
+                      Domain <span className="optional">optional</span>
+                      <input value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="WORKGROUP" />
+                    </label>}
+                    {protocol === "rdp" && <>
+                      <label>
+                        Gateway endpoint <span className="optional">optional · host:port</span>
+                        <input value={gatewayEndpoint} onChange={(event) => setGatewayEndpoint(event.target.value)} placeholder="rdg.example.com:443" />
+                        <small>Explicit RDS gateway only; system gateway settings are never discovered.</small>
+                      </label>
+                      <label>
+                        Gateway username <span className="optional">required with gateway</span>
+                        <input value={gatewayUsername} onChange={(event) => setGatewayUsername(event.target.value)} placeholder="gateway-user" />
+                      </label>
+                      <label className="quick-connect-wide">
+                        Gateway credential reference <span className="optional">required with gateway</span>
+                        <input value={gatewayCredentialId} onChange={(event) => setGatewayCredentialId(event.target.value)} placeholder="rdg-password" autoComplete="off" />
+                        <small>Separate opaque vault reference; the secret is sent only through the native helper pipe.</small>
+                      </label>
+                    </>}
+                    <label className="quick-connect-wide">
+                      Credential reference <span className="optional">{protocol === "vnc" ? "optional for no-auth" : "required"}</span>
+                      <input required={protocol === "rdp"} value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder={protocol === "rdp" ? "windows-admin-password" : "vnc-password"} />
+                      <small>Only an opaque vault reference crosses IPC. The secret is handed to the isolated native helper.</small>
+                    </label>
+                    <label>
+                      Width
+                      <input required inputMode="numeric" pattern="[0-9]+" value={desktopWidth} onChange={(event) => setDesktopWidth(event.target.value)} />
+                    </label>
+                    <label>
+                      Height
+                      <input required inputMode="numeric" pattern="[0-9]+" value={desktopHeight} onChange={(event) => setDesktopHeight(event.target.value)} />
+                    </label>
+                    {protocol === "rdp" ? <label>
+                      Color depth
+                      <select value={desktopColorDepth} onChange={(event) => setDesktopColorDepth(event.target.value)}><option value="16">16-bit</option><option value="32">32-bit</option></select>
+                      <small>The current native RDP candidate supports 16-bit and 32-bit color depth.</small>
+                    </label> : <label>
+                      Quality
+                      <select value={vncQuality} onChange={(event) => setVncQuality(event.target.value as RemoteDesktopConnectRequest["vncQuality"])}><option value="balanced">Balanced</option><option value="low-latency">Low latency</option><option value="low-bandwidth">Low bandwidth</option></select>
+                      <small>Controls the VNC encoding preference and bounded refresh cadence.</small>
+                    </label>}
+                    {protocol === "vnc" && <label className="quick-connect-wide quick-connect-check-row">
+                      <input type="checkbox" checked={allowInsecureVnc} onChange={(event) => setAllowInsecureVnc(event.target.checked)} />
+                      <span>Allow unencrypted VNC over TCP <small>explicit opt-in · use an SSH tunnel or TLS-capable VNC server when possible</small></span>
+                    </label>}
+                    {(protocol === "rdp" || protocol === "vnc") && <label className="quick-connect-wide quick-connect-check-row">
+                      <input type="checkbox" checked={desktopClipboardEnabled} disabled={protocol === "rdp" && !nativeRdpClipboardAvailable} onChange={(event) => setDesktopClipboardEnabled(event.target.checked)} />
+                      <span>Enable clipboard redirection <small>{protocol === "vnc" ? "opt-in · local Latin-1 helper path" : nativeRdpClipboardAvailable ? "opt-in · native Windows backend" : "Windows only · unavailable in this build"}</small></span>
+                    </label>}
+                    <label className="quick-connect-wide quick-connect-check-row">
+                      <input type="checkbox" checked={desktopReconnectEnabled} onChange={(event) => setDesktopReconnectEnabled(event.target.checked)} />
+                      <span>Reconnect after connection loss <small>bounded and cancellable</small></span>
+                    </label>
+                    <label>
+                      Reconnect attempts
+                      <input type="number" min="0" max="10" step="1" value={desktopReconnectAttempts} onChange={(event) => setDesktopReconnectAttempts(event.target.value)} />
+                      <small>0–10 retries after an active connection is lost.</small>
+                    </label>
+                    {protocol === "rdp" && <div className="quick-connect-wide quick-connect-hint"><ShieldCheck size={14} /><span>Audio redirection is not enabled in the current helper yet; the connection will use video and input only.</span></div>}
+                    <div className="quick-connect-wide quick-connect-hint"><ShieldCheck size={14} /><span>{protocol === "rdp" ? "RDP accepts a hostname or IP and uses native platform certificate validation; untrusted certificates fail closed. Real-server and Windows interoperability remain experimental." : allowInsecureVnc ? "VNC plaintext TCP is enabled only by this explicit opt-in. Prefer an SSH tunnel or TLS-capable VNC server; MobaRust does not add encryption." : "VNC defaults to IP-literal loopback targets and legacy transport; use a protected tunnel for a remote server, or explicitly opt in to unencrypted TCP."}</span></div>
+                  </>
+                ) : (
+                  <>
+                    <label className="quick-connect-wide">
+                      Terminal type
+                      <input required value={terminal} onChange={(event) => setTerminal(event.target.value)} placeholder="xterm-256color" />
+                    </label>
+                    <label className="quick-connect-wide">
+                      Encoding
+                      <select value={encoding} onChange={(event) => setEncoding(event.target.value as "utf-8" | "windows-1252")}>
+                        <option value="utf-8">UTF-8</option>
+                        <option value="windows-1252">Windows-1252</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
-        {validationError && <div className="connect-error" role="alert"><strong>Connection blocked</strong><span>{validationError}</span></div>}
-
-        {error && (
+        {(validationError || error) && (
           <div className="connect-error" role="alert">
-            <strong>Connection failed</strong>
-            <span>{error}</span>
+            <strong>{validationError ? "Connection blocked" : "Connection failed"}</strong>
+            <span>{validationError || error}</span>
           </div>
         )}
 

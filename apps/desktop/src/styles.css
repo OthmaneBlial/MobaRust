@@ -44,6 +44,12 @@
 dialog.palette-backdrop:not([open]) { display: none; }
 .palette-backdrop::backdrop { background: transparent; }
 .palette-backdrop :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.palette-backdrop > .quick-connect-form { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
+.quick-connect-form > :is(.quick-connect-heading, .quick-connect-footer, .connect-error) { flex-shrink: 0; }
+.quick-connect-form > .quick-connect-heading { align-items: center; }
+.quick-connect-form > .quick-connect-heading h2 { margin: 0; }
+.quick-connect-form > .connect-error { max-height: 8rem; overflow: auto; }
+.quick-connect-form-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-inline: 4px; margin-inline: -4px; }
 body { margin: 0; min-width: 1100px; min-height: 680px; background: var(--bg); }
 button, input { font: inherit; }
 button { color: inherit; }
