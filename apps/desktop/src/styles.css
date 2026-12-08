@@ -616,7 +616,7 @@ body { font-size: 13px; }
 
 /* Labels: sentence-weight sans instead of the mono costume. */
 :is(.brand-kicker, .nav-section-label, .list-heading, .rail-label, .palette-section-label, .eyebrow, .rail-heading, .quick-connect-grid label, .transfer-panel-heading, .session-editor-grid label, .settings-section-label, .settings-grid label, .credential-modal-body label, .snippet-list-heading, .snippet-form > label, .snippet-form-row label, .macro-form > label, .macro-action-row label, .macro-actions-heading, .macro-targets-heading, .diagnostics-target label, .quick-connect-uri > label, .import-table th, .settings-vault-status strong) {
-  font-family: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; color: var(--faint);
+  font-family: inherit; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted);
 }
 
 /* Top strip: brushed aluminium with a speaker grille. */
