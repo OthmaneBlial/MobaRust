@@ -44,6 +44,6 @@ payload decoder.
 
 The default corpus and artifacts are disposable and must not contain exported
 profiles, private keys, passwords, clipboard text, or files from the host
-system. Keep fuzz output under `fuzz/` and do not copy it into application
+system. Keep fuzz output under `fuzz/` and out of application
 logs. This repository records the targets and commands, not synthetic claims
 about fuzz coverage or a completed production security audit.

@@ -34,7 +34,7 @@ Long sessions on laptops and large monitors, often 10+ tabs, groups of 10–20 s
 
 ## Brand Commitments
 
-The name "MobaRust" is kept. Logo, colors and typography may be redesigned freely. Do not copy MobaXterm or Tabby branding, icons or assets.
+The name "MobaRust" is kept. Logo, colors and typography may be redesigned freely. MobaRust uses its own branding, icons and assets, never those of MobaXterm or Tabby.
 
 ## Evidence on Hand
 
