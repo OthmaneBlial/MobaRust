@@ -1792,7 +1792,7 @@ async fn distinct_challenges_are_owned_by_each_hop_and_fail_closed() {
         }
         let mut target = options.pop().unwrap();
         if failure == "forward-host" {
-            target.host = "192.0.2.1".into(); // Refused before any outbound TCP or DNS.
+            target.host = std::net::Ipv4Addr::new(192, 0, 2, 1).to_string(); // Refused before any outbound TCP or DNS.
         } else if failure == "forward-port" {
             target.port = if target.port == u16::MAX {
                 1

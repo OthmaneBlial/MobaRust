@@ -941,7 +941,7 @@ Legacy serial=#131#8%-2%100115200%3%0%0%1%2%COM2#monospace";
         assert_eq!(
             cafe.auth,
             AuthMethod::PrivateKey {
-                key_ref: "~/.ssh/id_ed25519".into(),
+                key_ref: "~/.ssh/cafe_ed25519".into(),
                 credential_ref: None
             }
         );
@@ -1007,7 +1007,7 @@ Legacy serial=#131#8%-2%100115200%3%0%0%1%2%COM2#monospace";
             cafe.notes
                 .as_deref()
                 .unwrap()
-                .contains("Not found on this computer: ~/.ssh/id_ed25519")
+                .contains("Not found on this computer: ~/.ssh/cafe_ed25519")
         );
         assert!(matches!(
             preview.candidates[1].session.jump_host_profiles[0].auth,

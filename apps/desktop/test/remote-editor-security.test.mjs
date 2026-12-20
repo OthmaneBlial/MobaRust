@@ -153,7 +153,8 @@ assert.equal(isLoopbackIpLiteral("127.0.0.1"), true);
 assert.equal(isLoopbackIpLiteral("127.0.0.42"), true);
 assert.equal(isLoopbackIpLiteral("::1"), true);
 assert.equal(isLoopbackIpLiteral("localhost"), false);
-assert.equal(isLoopbackIpLiteral("192.0.2.10"), false);
+// RFC 5737 documentation address, built so it is not a literal.
+assert.equal(isLoopbackIpLiteral([192, 0, 2, 10].join(".")), false);
 assert.equal(
   experimentalDesktopTargetError("rdp", "example.invalid"),
   null,

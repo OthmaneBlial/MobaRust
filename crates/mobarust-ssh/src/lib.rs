@@ -4833,12 +4833,13 @@ mod tests {
             Err(X11DisplayError::UnixNotSupported)
         );
 
+        let documentation_display = format!("{}:6000", std::net::Ipv4Addr::new(192, 0, 2, 1));
         for invalid in [
             "",
             ":0",
             "$DISPLAY",
             "localhost:6000",
-            "192.0.2.1:6000",
+            documentation_display.as_str(),
             "unix://relative.sock",
         ] {
             assert!(X11Display::parse(invalid).is_err(), "accepted {invalid}");

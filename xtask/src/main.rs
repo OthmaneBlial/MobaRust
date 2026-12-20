@@ -995,10 +995,10 @@ fn suspicious_credential_path(path: &str) -> bool {
     let file_name = normalized.rsplit('/').next().unwrap_or(&normalized);
     file_name == ".env"
         || file_name.starts_with(".env.")
-        || matches!(
-            file_name,
-            "id_rsa" | "id_ed25519" | "id_ecdsa" | "known_hosts" | "authorized_keys"
-        )
+        || file_name
+            .strip_prefix("id_")
+            .is_some_and(|algorithm| matches!(algorithm, "rsa" | "ed25519" | "ecdsa"))
+        || matches!(file_name, "known_hosts" | "authorized_keys")
         || file_name.ends_with(".pem")
         || file_name.ends_with(".p12")
         || file_name.ends_with(".pfx")

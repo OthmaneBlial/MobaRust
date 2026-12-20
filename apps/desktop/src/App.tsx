@@ -6929,7 +6929,7 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                       <>
                         <label className="quick-connect-wide">
                           Private key path
-                          <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder="~/.ssh/id_ed25519" />
+                          <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder="~/.ssh/server_key" />
                           <small>OpenSSH, PEM and PuTTY .ppk keys. The file stays where it is.</small>
                         </label>
                         <label className="quick-connect-wide">

@@ -26,7 +26,8 @@ const agent = navigator.userAgent;
 const system = /iPhone|iPad|Android/.test(agent) ? "" : /Mac/.test(agent) ? "mac" : /Windows/.test(agent) ? "windows" : /Linux/.test(agent) ? "linux" : "";
 const downloadButton = document.querySelector("[data-download]");
 if (system && downloadButton) {
-  downloadButton.textContent = `Download for ${{ mac: "Mac", windows: "Windows", linux: "Linux" }[system]}`;
+  const systemNames = { mac: "Mac", windows: "Windows", linux: "Linux" };
+  downloadButton.textContent = "Download for " + systemNames[system];
   document.querySelectorAll(`[data-os="${system}"]`).forEach((link) => link.classList.add("yours"));
 }
 

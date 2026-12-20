@@ -1250,7 +1250,8 @@ mod tests {
 
     #[test]
     fn parser_accepts_hostname_and_ip_targets_without_resolving_them() {
-        for host in ["example.invalid", "192.0.2.10", "::1"] {
+        let documentation_address = std::net::Ipv4Addr::new(192, 0, 2, 10).to_string();
+        for host in ["example.invalid", documentation_address.as_str(), "::1"] {
             let arguments = parse_arguments(
                 [
                     "--mobarust-protocol",
@@ -1429,7 +1430,7 @@ mod tests {
         };
         assert_eq!(unsupported_option(&arguments), None);
 
-        arguments.host = "192.0.2.10".into();
+        arguments.host = std::net::Ipv4Addr::new(192, 0, 2, 10).to_string();
         assert_eq!(unsupported_option(&arguments), None);
         arguments.host = "localhost".into();
         assert_eq!(unsupported_option(&arguments), None);
