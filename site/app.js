@@ -21,13 +21,10 @@ if (menuButton && siteNav) {
   menuButton.hidden = false;
 }
 
-// Put the visitor's system first in the button and highlight its downloads.
+// Highlight the downloads for the visitor's system.
 const agent = navigator.userAgent;
 const system = /iPhone|iPad|Android/.test(agent) ? "" : /Mac/.test(agent) ? "mac" : /Windows/.test(agent) ? "windows" : /Linux/.test(agent) ? "linux" : "";
-const downloadButton = document.querySelector("[data-download]");
-if (system && downloadButton) {
-  const systemNames = { mac: "Mac", windows: "Windows", linux: "Linux" };
-  downloadButton.textContent = "Download for " + systemNames[system];
+if (system) {
   document.querySelectorAll(`[data-os="${system}"]`).forEach((link) => link.classList.add("yours"));
 }
 

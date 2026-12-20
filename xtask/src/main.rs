@@ -2083,7 +2083,7 @@ mod tests {
         for path in [
             ".env",
             "local/.env.test",
-            "keys/id_ed25519",
+            "KEYS/ID_ED25519",
             "certs/server.pem",
             "backup/archive.p12",
             "windows/cert.pfx",
