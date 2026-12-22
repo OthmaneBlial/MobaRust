@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Gauge, RefreshCw } from "lucide-react";
 import { formatBytes, formatDuration } from "./format";
+import { MonitoringServers, type MonitoringServer } from "./MonitoringServers";
+import { Problems, SourceCounts, type MonitoringSource } from "./monitoring-results";
 import { isRemoteMonitorRefreshInterval, REMOTE_MONITOR_REFRESH_INTERVALS } from "./remote-monitor";
 import { readUiPref, runBounded, writeUiPref } from "./workspace-layout";
 
@@ -19,8 +21,6 @@ type RemoteMonitorSnapshot = {
   nested?: { destination: string; snapshot: RemoteMonitorSnapshot | null } | null;
 };
 export type MonitoredTerminal = { id: string; label: string; sessionId: string; connected: boolean };
-type MonitoringProblem = { state: "critical" | "warning" | "unknown"; host: string; name: string; output: string };
-type MonitoringSource = { tool: string; ageSeconds: number | null; ok: number | null; warning: number; critical: number; unknown: number; problems: MonitoringProblem[] };
 type Reading = { checks?: MonitoringSource[]; checksError?: string; snapshot?: RemoteMonitorSnapshot; error?: string; loading: boolean };
 type MonitorLayout = "table" | "gauges" | "current";
 
@@ -50,12 +50,13 @@ function memoryPercent({ memoryTotalBytes: total, memoryAvailableBytes: availabl
 }
 
 /** Every open SSH connection side by side. Readings live only while this view is open. */
-export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { terminals: MonitoredTerminal[]; currentId: string; onOpenTerminal: (id: string) => void }) {
+export function RemoteMonitorView({ terminals, servers, onServersChange, currentId, onOpenTerminal }: { terminals: MonitoredTerminal[]; servers: MonitoringServer[]; onServersChange: (servers: MonitoringServer[]) => Promise<void>; currentId: string; onOpenTerminal: (id: string) => void }) {
   const [layout, setLayout] = useState<MonitorLayout>(() => {
     const saved = readUiPref("monitorLayout");
     return saved && Object.hasOwn(LAYOUTS, saved) ? saved as MonitorLayout : "table";
   });
   const [readings, setReadings] = useState<ReadonlyMap<string, Reading>>(new Map());
+  const [serversRefresh, setServersRefresh] = useState(0);
   const [live, setLive] = useState(false);
   const [intervalSeconds, setIntervalSeconds] = useState<number>(30);
   const pendingRef = useRef(new Set<string>());
@@ -94,6 +95,8 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
       }
     }, () => !openRef.current, ({ sessionId }) => { pendingRef.current.delete(sessionId); });
   };
+  const serversReadRef = useRef(0);
+  const refreshServers = useCallback(() => { serversReadRef.current = Date.now(); setServersRefresh((count) => count + 1); }, []);
   const collectRef = useRef(collect);
   useEffect(() => { collectRef.current = collect; });
 
@@ -109,11 +112,12 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
     let stopped = false;
     const refresh = async () => {
       await collectRef.current(shownRef.current, true);
+      if (Date.now() - serversReadRef.current >= CHECKS_INTERVAL_MS) refreshServers();
       if (!stopped) timer = window.setTimeout(refresh, intervalSeconds * 1000);
     };
     void refresh();
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [intervalSeconds, live]);
+  }, [intervalSeconds, live, refreshServers]);
 
   const entries = monitorEntries(shown, readings);
   const loading = shown.some(({ sessionId }) => readings.get(sessionId)?.loading);
@@ -125,12 +129,13 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
       <div className="remote-monitor-actions">
         <div className="monitor-layouts" role="group" aria-label="Monitor view">{(Object.keys(LAYOUTS) as MonitorLayout[]).map((name) => <button key={name} type="button" aria-pressed={layout === name} onClick={() => chooseLayout(name)}>{LAYOUTS[name]}</button>)}</div>
         <label className="remote-monitor-live"><input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)} /> Live <select value={intervalSeconds} onChange={(event) => { const next = Number(event.target.value); if (isRemoteMonitorRefreshInterval(next)) setIntervalSeconds(next); }} disabled={!live} aria-label="Live monitor interval">{REMOTE_MONITOR_REFRESH_INTERVALS.map((seconds) => <option key={seconds} value={seconds}>{seconds}s</option>)}</select></label>
-        <button type="button" className="primary-button" onClick={() => void collect(shown)} disabled={loading}><RefreshCw className={loading ? "spin" : ""} size={14} /> {loading ? "Reading…" : "Refresh"}</button>
+        <button type="button" className="primary-button" onClick={() => { void collect(shown); refreshServers(); }} disabled={loading}><RefreshCw className={loading ? "spin" : ""} size={14} /> {loading ? "Reading…" : "Refresh"}</button>
       </div>
     </div>
     {shown.length === 0 ? <div className="remote-monitor-empty"><Gauge size={21} /><strong>{terminals.length ? "The selected tab is not an SSH connection" : "No SSH connection is open"}</strong><span>{terminals.length ? "Choose Table or Gauges to see your open servers." : "Connect to a server to see its CPU, memory and disk here."}</span></div>
       : layout === "table" ? <MonitorTable entries={entries} currentId={currentId} onOpenTerminal={onOpenTerminal} />
         : <div className="monitor-gauges">{entries.map((entry) => <MonitorCard key={entry.key} entry={entry} detailed={layout === "current"} onOpen={() => onOpenTerminal(entry.terminal.id)} />)}</div>}
+    <MonitoringServers servers={servers} refresh={serversRefresh} onChange={onServersChange} />
   </section>;
 }
 
@@ -189,23 +194,10 @@ function Checks({ snapshot, checks = [], error }: { snapshot: RemoteMonitorSnaps
   const others = snapshot.monitoringTools.filter((tool) => !read.has(tool.split(" ")[0]));
   if (!checks.length && !others.length && !error) return <>{NONE}</>;
   return <span className="monitor-checks">
-    {checks.map(({ tool, ok, warning, critical, unknown, ageSeconds }) => {
-      const counts = [critical && `${critical} critical`, warning && `${warning} warning`, unknown && `${unknown} unknown`, ok && `${ok} OK`].filter(Boolean).join(", ");
-      const old = ageSeconds != null && ageSeconds > 900 ? ` · ${formatDuration(ageSeconds)} old` : "";
-      return <span key={tool} className={critical ? "high" : warning || unknown ? "warm" : ""}>{tool}: {counts || (ok == null ? "no alarms" : "no results yet")}{old}</span>;
-    })}
+    {checks.map((source) => <SourceCounts key={source.tool} source={source} />)}
     {others.length > 0 && <span title="Installed here, but MobaRust cannot read its results with this login.">{others.join(", ")}</span>}
     {error && <span className="warm" title={error}>Checks could not be read</span>}
   </span>;
-}
-
-function Problems({ source }: { source: MonitoringSource }) {
-  const hidden = source.critical + source.warning + source.unknown - source.problems.length;
-  return <section className="monitor-problems" aria-label={`${source.tool} problems`}>
-    <strong>{source.tool}</strong>
-    <ul>{source.problems.map(({ state, host, name, output }, index) => <li key={index}><b className={state === "critical" ? "high" : "warm"}>{state}</b><span>{[host, name].filter(Boolean).join(" · ")}</span><small>{output}</small></li>)}</ul>
-    {hidden > 0 && <p>{hidden} more not shown.</p>}
-  </section>;
 }
 
 function readingProblem(terminal: MonitoredTerminal, error?: string): string | null {

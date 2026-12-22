@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -172,6 +173,41 @@ pub struct AppSettings {
     pub ssh: SshSettings,
     #[serde(default)]
     pub network: NetworkSettings,
+    // Left out while empty, so versions without it can still read the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitoring_servers: Vec<MonitoringServer>,
+}
+
+/// A central Splunk or PRTG server. Its API key is in the vault, not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MonitoringServer {
+    pub id: Uuid,
+    pub kind: MonitoringServerKind,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MonitoringServerKind {
+    Splunk,
+    Prtg,
+}
+
+impl MonitoringServer {
+    /// Only an https host with an optional port and path. The key is sent there.
+    pub fn validate(&self) -> Result<(), SettingsValidationError> {
+        let valid = self.url.len() <= 1_000
+            && self.url.strip_prefix("https://").is_some_and(|rest| {
+                rest.starts_with(|first: char| first.is_ascii_alphanumeric() || first == '[')
+                    && rest
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "-._~:/[]%".contains(c))
+            });
+        valid
+            .then_some(())
+            .ok_or(SettingsValidationError::InvalidMonitoringServer)
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -188,6 +224,10 @@ pub enum SettingsValidationError {
     InvalidDiagnosticTimeout,
     #[error("scan concurrency must be between 1 and 128")]
     InvalidScanConcurrency,
+    #[error("a monitoring server needs an address like https://prtg.example.com")]
+    InvalidMonitoringServer,
+    #[error("only 20 monitoring servers can be saved")]
+    TooManyMonitoringServers,
     #[error("keyboard shortcut is invalid")]
     InvalidShortcut,
     #[error("keyboard shortcuts must not collide")]
@@ -213,6 +253,12 @@ impl AppSettings {
         }
         if !(1..=128).contains(&self.network.scan_concurrency) {
             return Err(SettingsValidationError::InvalidScanConcurrency);
+        }
+        if self.monitoring_servers.len() > 20 {
+            return Err(SettingsValidationError::TooManyMonitoringServers);
+        }
+        for server in &self.monitoring_servers {
+            server.validate()?;
         }
         let shortcuts = [
             &self.keyboard.new_terminal,
@@ -373,7 +419,33 @@ fn default_shortcut_emergency_broadcast_disable() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppSettings, SettingsValidationError};
+    use super::{AppSettings, MonitoringServer, MonitoringServerKind, SettingsValidationError};
+
+    #[test]
+    fn monitoring_servers_need_a_plain_https_address() {
+        let valid = |url: &str| {
+            MonitoringServer {
+                id: uuid::Uuid::nil(),
+                kind: MonitoringServerKind::Prtg,
+                url: url.into(),
+            }
+            .validate()
+            .is_ok()
+        };
+        assert!(valid("https://splunk.example.com:8089"));
+        assert!(valid("https://[::1]/prtg"));
+        for url in [
+            "http://prtg.example.com",
+            "https://",
+            "https://a@b",
+            "https://a?b=c",
+            "https://a\"\noutput = \"x",
+        ] {
+            assert!(!valid(url), "{url}");
+        }
+        let saved = serde_json::to_string(&AppSettings::default()).unwrap();
+        assert!(!saved.contains("monitoringServers"));
+    }
 
     #[test]
     fn defaults_are_safe_and_valid() {

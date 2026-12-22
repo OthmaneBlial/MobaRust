@@ -91,7 +91,7 @@ not supported, and monitoring tools on the second server are not read.
 
 Splunk's results come from `health.log`, which covers the health of Splunk
 itself, not the searches and alerts kept on its server. PRTG keeps its results
-on its own Windows server, so the monitor runs the sensor scripts it finds in
+on its own Windows server, which ADR 0039 covers, so here the monitor runs the sensor scripts it finds in
 `/var/prtg`, under the same ownership rule as the NRPE checks.
 
 Following a second `ssh` was checked in the desktop application between two

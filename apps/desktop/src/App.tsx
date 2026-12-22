@@ -43,6 +43,7 @@ import { TipsDialog } from "./TipsDialog";
 import { BitwardenPanel, BitwardenPicker } from "./Bitwarden";
 import { showSavedPassword } from "./credentials";
 import { RemoteMonitorView, type MonitoredTerminal } from "./RemoteMonitor";
+import type { MonitoringServer } from "./MonitoringServers";
 import { formatBytes } from "./format";
 import { readClipboardText, terminalRightClick } from "./clipboard";
 import { DetachedWindows, type DetachedMessage, type DetachedOptions } from "./detached-windows";
@@ -169,7 +170,9 @@ type AppSettings = {
     diagnosticTimeoutMs: number;
     scanConcurrency: number;
   };
+  monitoringServers?: MonitoringServer[];
 };
+const NO_MONITORING_SERVERS: MonitoringServer[] = [];
 
 type PortableVaultStatus = {
   unlocked: boolean;
@@ -2566,6 +2569,12 @@ function App() {
       setSettingsError(`Settings could not be saved: ${String(error)}`);
     }
   }, [updateTerminalAppearance]);
+
+  const saveMonitoringServers = useCallback(async (monitoringServers: MonitoringServer[]) => {
+    const saved = await invoke<AppSettings>("settings_save", { settings: { ...settingsRef.current, monitoringServers } });
+    settingsRef.current = saved;
+    setSettings(saved);
+  }, []);
 
   const toggleTheme = async () => {
     if (themeSaving) return;
@@ -5092,7 +5101,7 @@ function App() {
               ) : activeView === "tunnels" && remoteSessionId && remoteProtocol === "ssh" ? (
                 <TunnelView tunnels={tunnels} onNewTunnel={() => setTunnelDraft({ kind: "local", terminalId: remoteSessionId })} onNewDynamicForward={() => setTunnelDraft({ kind: "dynamic", terminalId: remoteSessionId })} onNewRemoteForward={() => setTunnelDraft({ kind: "remote", terminalId: remoteSessionId })} onCancelTunnel={cancelTunnel} />
               ) : activeView === "monitor" && sshTerminals.length > 0 ? (
-                <RemoteMonitorView terminals={sshTerminals} currentId={selectedTerminalId} onOpenTerminal={showTerminalTab} />
+                <RemoteMonitorView terminals={sshTerminals} servers={settings.monitoringServers ?? NO_MONITORING_SERVERS} onServersChange={saveMonitoringServers} currentId={selectedTerminalId} onOpenTerminal={showTerminalTab} />
               ) : activeView === "transfers" ? (
                 <TransferManagerView transfers={transfers} onCancelTransfer={cancelTransfer} onRetryTransfer={retryTransfer} />
               ) : activeView === "audit" ? (
@@ -6741,6 +6750,7 @@ function SettingsModal({ settings, terminalAppearance, error, portableVaultStatu
       keyboard,
       ssh: { reconnectEnabled, reconnectAttempts: Number(reconnectAttempts), connectTimeoutMs: Number(connectTimeoutMs) },
       network: { diagnosticTimeoutMs: Number(diagnosticTimeoutMs), scanConcurrency: Number(scanConcurrency) },
+      monitoringServers: settings.monitoringServers,
     }, appearance);
   };
 

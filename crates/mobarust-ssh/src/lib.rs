@@ -4448,7 +4448,7 @@ fn parse_monitoring_checks(stdout: &[u8]) -> Vec<MonitoringSource> {
 }
 
 impl MonitoringSource {
-    fn count(&mut self, state: MonitoringState) {
+    pub fn count(&mut self, state: MonitoringState) {
         match state {
             MonitoringState::Critical => self.critical += 1,
             MonitoringState::Warning => self.warning += 1,
@@ -4475,7 +4475,8 @@ struct NetdataAlarm {
 }
 
 /// The first line of server-provided text, without control characters.
-fn monitoring_text(value: &str) -> String {
+/// One bounded line of text that came from a monitoring tool.
+pub fn monitoring_text(value: &str) -> String {
     value
         .lines()
         .next()

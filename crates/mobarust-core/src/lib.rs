@@ -26,8 +26,9 @@ pub use session::{
     validate_session_startup,
 };
 pub use settings::{
-    AppSettings, AppearanceSettings, GeneralSettings, KeyboardSettings, NetworkSettings,
-    SettingsValidationError, SshSettings, TerminalSettings, ThemePreference,
+    AppSettings, AppearanceSettings, GeneralSettings, KeyboardSettings, MonitoringServer,
+    MonitoringServerKind, NetworkSettings, SettingsValidationError, SshSettings, TerminalSettings,
+    ThemePreference,
 };
 pub use snippet::{SnippetRecord, SnippetValidationError};
 pub use terminal::{

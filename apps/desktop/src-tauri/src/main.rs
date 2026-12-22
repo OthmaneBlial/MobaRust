@@ -4,6 +4,7 @@ mod bitwarden;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_quit;
+mod monitoring_servers;
 mod network;
 mod remote_desktop;
 mod serial;
@@ -1205,6 +1206,18 @@ async fn bitwarden_lock(state: State<'_, Bitwarden>) -> Result<BitwardenStatus, 
 #[tauri::command]
 async fn bitwarden_items(state: State<'_, Bitwarden>) -> Result<Vec<BitwardenItem>, String> {
     state.items().await
+}
+
+#[tauri::command]
+async fn monitoring_server_read(
+    resolver: State<'_, CredentialResolver>,
+    server: mobarust_core::MonitoringServer,
+) -> Result<mobarust_ssh::MonitoringSource, String> {
+    server.validate().map_err(|error| error.to_string())?;
+    let key = monitoring_servers::credential_id(server.id)
+        .and_then(|credential_id| resolver.get(&credential_id))
+        .map_err(|error| error.to_string())?;
+    monitoring_servers::read(&server, key).await
 }
 
 /// Shows a saved password in a system dialog, so the renderer can ask for it
@@ -2808,6 +2821,7 @@ fn main() {
             ssh_open_remote_text_file,
             ssh_collect_remote_monitor,
             ssh_collect_monitoring_checks,
+            monitoring_server_read,
             ssh_save_remote_text_file,
             ssh_save_remote_text_file_as,
             ssh_rename_remote,
