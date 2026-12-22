@@ -17,6 +17,7 @@ num-bigint = "0.4"
 russh.workspace = true
 russh-sftp.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -26,5 +27,4 @@ zeroize.workspace = true
 [dev-dependencies]
 hmac = "0.13"
 mobarust-store = { path = "../mobarust-store" }
-serde_json.workspace = true
 tempfile = "3.23"

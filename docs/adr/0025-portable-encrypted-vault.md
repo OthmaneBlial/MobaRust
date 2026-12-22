@@ -35,7 +35,8 @@ move primitive with write-through semantics instead of deleting `vault.bin`
 first. The backend refuses oversized files, oversized secrets, invalid credential IDs,
 unknown payload fields, unsupported schema versions, and tampered ciphertext.
 React receives only status, opaque IDs, and actionable errors. It does not
-receive a vault listing's secret values or a get-secret command.
+receive a vault listing's secret values or a get-secret command. **Show
+password** draws one secret in a native dialog instead (ADR 0038).
 
 On Unix, vault reads also open with no-follow and nonblocking flags so a local
 path swap cannot redirect the read through a symlink or leave the native

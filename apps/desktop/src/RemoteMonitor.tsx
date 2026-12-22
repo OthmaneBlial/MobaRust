@@ -18,11 +18,14 @@ type RemoteMonitorSnapshot = {
   monitoringTools: string[];
 };
 export type MonitoredTerminal = { id: string; label: string; sessionId: string; connected: boolean };
-type Reading = { snapshot?: RemoteMonitorSnapshot; error?: string; loading: boolean };
+type MonitoringProblem = { state: "critical" | "warning" | "unknown"; host: string; name: string; output: string };
+type MonitoringSource = { tool: string; ageSeconds: number | null; ok: number | null; warning: number; critical: number; unknown: number; problems: MonitoringProblem[] };
+type Reading = { checks?: MonitoringSource[]; checksError?: string; snapshot?: RemoteMonitorSnapshot; error?: string; loading: boolean };
 type MonitorLayout = "table" | "gauges" | "current";
 
 const LAYOUTS: Record<MonitorLayout, string> = { table: "Table", gauges: "Gauges", current: "This server" };
 const MONITOR_CONCURRENCY = 4;
+const CHECKS_INTERVAL_MS = 60_000;
 const NONE = "–";
 
 function memoryPercent({ memoryTotalBytes: total, memoryAvailableBytes: available }: RemoteMonitorSnapshot): number | null {
@@ -39,6 +42,7 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
   const [live, setLive] = useState(false);
   const [intervalSeconds, setIntervalSeconds] = useState<number>(30);
   const pendingRef = useRef(new Set<string>());
+  const checkedRef = useRef(new Map<string, number>());
   const openRef = useRef(true);
   const shown = layout === "current" ? terminals.filter(({ id }) => id === currentId) : terminals;
   const shownRef = useRef(shown);
@@ -48,7 +52,7 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
     return () => { openRef.current = false; };
   }, []);
 
-  const collect = async (targets: MonitoredTerminal[]) => {
+  const collect = async (targets: MonitoredTerminal[], automatic = false) => {
     const ready = targets.filter(({ connected, sessionId }) => connected && !pendingRef.current.has(sessionId));
     ready.forEach(({ sessionId }) => pendingRef.current.add(sessionId));
     const update = (sessionId: string, change: Partial<Reading>) => {
@@ -57,7 +61,15 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
     await runBounded(ready, MONITOR_CONCURRENCY, async ({ sessionId }) => {
       update(sessionId, { loading: true });
       try {
-        update(sessionId, { snapshot: await invoke<RemoteMonitorSnapshot>("ssh_collect_remote_monitor", { terminalId: sessionId }), error: undefined, loading: false });
+        update(sessionId, { snapshot: await invoke<RemoteMonitorSnapshot>("ssh_collect_remote_monitor", { terminalId: sessionId }), error: undefined });
+        // Reading a tool's checks can run its plugins, so a fast live refresh does not repeat it.
+        if (automatic && Date.now() - (checkedRef.current.get(sessionId) ?? 0) < CHECKS_INTERVAL_MS) return update(sessionId, { loading: false });
+        checkedRef.current.set(sessionId, Date.now());
+        try {
+          update(sessionId, { checks: await invoke<MonitoringSource[]>("ssh_collect_monitoring_checks", { terminalId: sessionId }), checksError: undefined, loading: false });
+        } catch (reason) {
+          update(sessionId, { checksError: String(reason), loading: false });
+        }
       } catch (reason) {
         update(sessionId, { error: String(reason), loading: false });
       } finally {
@@ -79,7 +91,7 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
     let timer: number | undefined;
     let stopped = false;
     const refresh = async () => {
-      await collectRef.current(shownRef.current);
+      await collectRef.current(shownRef.current, true);
       if (!stopped) timer = window.setTimeout(refresh, intervalSeconds * 1000);
     };
     void refresh();
@@ -106,9 +118,9 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
 
 function MonitorTable({ terminals, readings, currentId, onOpenTerminal }: { terminals: MonitoredTerminal[]; readings: ReadonlyMap<string, Reading>; currentId: string; onOpenTerminal: (id: string) => void }) {
   return <div className="monitor-table-scroll"><table className="monitor-table">
-    <thead><tr><th scope="col">Server</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col">Disk /</th><th scope="col">Load 1 / 5 / 15 min</th><th scope="col">Uptime</th><th scope="col">Processes</th><th scope="col">Monitoring found</th></tr></thead>
+    <thead><tr><th scope="col">Server</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col">Disk /</th><th scope="col">Load 1 / 5 / 15 min</th><th scope="col">Uptime</th><th scope="col">Processes</th><th scope="col">Existing monitoring</th></tr></thead>
     <tbody>{terminals.map((terminal) => {
-      const { snapshot, error } = readings.get(terminal.sessionId) ?? {};
+      const { snapshot, error, checks, checksError } = readings.get(terminal.sessionId) ?? {};
       const problem = readingProblem(terminal, error);
       return <tr key={terminal.id} className={terminal.id === currentId ? "selected" : ""} onClick={() => onOpenTerminal(terminal.id)}>
         <th scope="row"><button type="button" title={`Go to ${terminal.label}`}>{terminal.label}</button><small>{snapshot?.hostname}</small></th>
@@ -119,7 +131,7 @@ function MonitorTable({ terminals, readings, currentId, onOpenTerminal }: { term
           <td>{snapshot.loadAverage?.map((value) => value.toFixed(2)).join("  ") ?? NONE}</td>
           <td>{snapshot.uptimeSeconds != null ? formatDuration(snapshot.uptimeSeconds) : NONE}</td>
           <td>{snapshot.processCount?.toLocaleString() ?? NONE}</td>
-          <td>{snapshot.monitoringTools.join(", ") || NONE}</td>
+          <td><Checks snapshot={snapshot} checks={checks} error={checksError} /></td>
         </>}
       </tr>;
     })}</tbody>
@@ -133,7 +145,6 @@ function MonitorCard({ terminal, reading, detailed, onOpen }: { terminal: Monito
     ["Load 1 / 5 / 15 min", snapshot.loadAverage?.map((value) => value.toFixed(2)).join(" / ") ?? NONE],
     ["Uptime", snapshot.uptimeSeconds != null ? formatDuration(snapshot.uptimeSeconds) : NONE],
     ["Processes", snapshot.processCount?.toLocaleString() ?? NONE],
-    ["Monitoring found", snapshot.monitoringTools.join(", ") || NONE],
     ...(detailed ? [
       ["Host", snapshot.hostname ?? NONE],
       ["System", snapshot.kernel ?? NONE],
@@ -148,9 +159,35 @@ function MonitorCard({ terminal, reading, detailed, onOpen }: { terminal: Monito
         <Dial label="Memory" percent={memoryPercent(snapshot)} onOpen={onOpen} />
         <Dial label="Disk /" percent={snapshot.rootDiskUsedPercent} onOpen={onOpen} />
       </div>
-      <dl>{details.map(([name, value]) => <div key={name}><dt>{name}</dt><dd title={value}>{value}</dd></div>)}</dl>
+      <dl>{details.map(([name, value]) => <div key={name}><dt>{name}</dt><dd title={value}>{value}</dd></div>)}<div><dt>Existing monitoring</dt><dd><Checks snapshot={snapshot} checks={reading?.checks} error={reading?.checksError} /></dd></div></dl>
+      {detailed && reading?.checks?.map((source) => source.problems.length > 0 && <Problems key={source.tool} source={source} />)}
     </>}
   </article>;
+}
+
+/** One line per monitoring tool: its results when they can be read, else its name. */
+function Checks({ snapshot, checks = [], error }: { snapshot: RemoteMonitorSnapshot; checks?: MonitoringSource[]; error?: string }) {
+  const read = new Set(checks.map(({ tool }) => tool.split(" ")[0]));
+  const others = snapshot.monitoringTools.filter((tool) => !read.has(tool.split(" ")[0]));
+  if (!checks.length && !others.length && !error) return <>{NONE}</>;
+  return <span className="monitor-checks">
+    {checks.map(({ tool, ok, warning, critical, unknown, ageSeconds }) => {
+      const counts = [critical && `${critical} critical`, warning && `${warning} warning`, unknown && `${unknown} unknown`, ok && `${ok} OK`].filter(Boolean).join(", ");
+      const old = ageSeconds != null && ageSeconds > 900 ? ` · ${formatDuration(ageSeconds)} old` : "";
+      return <span key={tool} className={critical ? "high" : warning || unknown ? "warm" : ""}>{tool}: {counts || (ok == null ? "no alarms" : "no results yet")}{old}</span>;
+    })}
+    {others.length > 0 && <span title="Installed here, but MobaRust cannot read its results with this login.">{others.join(", ")}</span>}
+    {error && <span className="warm" title={error}>Checks could not be read</span>}
+  </span>;
+}
+
+function Problems({ source }: { source: MonitoringSource }) {
+  const hidden = source.critical + source.warning + source.unknown - source.problems.length;
+  return <section className="monitor-problems" aria-label={`${source.tool} problems`}>
+    <strong>{source.tool}</strong>
+    <ul>{source.problems.map(({ state, host, name, output }, index) => <li key={index}><b className={state === "critical" ? "high" : "warm"}>{state}</b><span>{[host, name].filter(Boolean).join(" · ")}</span><small>{output}</small></li>)}</ul>
+    {hidden > 0 && <p>{hidden} more not shown.</p>}
+  </section>;
 }
 
 function readingProblem(terminal: MonitoredTerminal, error?: string): string | null {

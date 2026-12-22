@@ -12,7 +12,23 @@ The query emits a small set of tagged fields for hostname, kernel, uptime,
 load, CPU use, memory, root filesystem usage, and process count where the host
 exposes the required standard capability. It also tests a fixed list of paths
 and names the monitoring tools it finds, such as Nagios, Icinga, Zabbix or
-Netdata. It does not read their data.
+Netdata.
+
+A second fixed script then reads the results those tools already have, limited
+to what the signed-in user may read. It never uses `sudo` or a stored login:
+
+- the status file of Nagios, Naemon, Icinga 1 and Checkmk's Nagios core;
+- the state file of Icinga 2, which normally only root can read;
+- the raised alarms of a Netdata running on the server;
+- the checks listed for the Nagios NRPE agent. These are run, as the agent
+  does. Only absolute paths to `check_` plugins without shell characters or
+  `$ARG` placeholders are accepted, from files that only root or the signed-in
+  user can change. Each stops after five seconds.
+
+The script is sent on standard input to `sh`, takes no input from the frontend,
+and is bounded to 512 KiB and 25 seconds. A live refresh repeats it at most
+once per minute. Splunk, PRTG, Zabbix, Datadog and others keep results on a
+central server with its own login, so MobaRust only names them.
 
 CPU use compares two readings of `/proc/stat` taken one second apart. Hosts
 without it use the process total from `ps` divided by the number of cores.
@@ -55,5 +71,9 @@ low-frequency dashboard, not a high-rate process monitor.
 Parser tests cover login-banner noise, optional fields, memory conversion,
 malformed values, and the unsupported-host result. The SSH integration fixture
 continues to use a temporary local server, generated fixture keys, and
-loopback-only networking; no personal SSH configuration, key, agent, hardware,
+loopback-only networking. The checks script was run against real Nagios 4,
+Icinga 2, Netdata and NRPE configurations in a disposable machine, where the
+counts matched the tools' own files, and lines with shell characters, other
+programs or loosely protected files were not run. Checkmk, Naemon and Icinga 1
+were not available there; no personal SSH configuration, key, agent, hardware,
 or external host is accessed.

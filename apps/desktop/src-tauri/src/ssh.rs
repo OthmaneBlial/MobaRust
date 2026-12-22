@@ -357,6 +357,9 @@ enum SshCommand {
     CollectMonitor {
         reply: oneshot::Sender<Result<mobarust_ssh::RemoteMonitorSnapshot, String>>,
     },
+    CollectChecks {
+        reply: oneshot::Sender<Result<Vec<mobarust_ssh::MonitoringSource>, String>>,
+    },
     SaveTextFile {
         path: String,
         expected_revision: String,
@@ -1107,6 +1110,19 @@ impl SshManager {
             .map_err(SshManagerError::InvalidRequest)
     }
 
+    pub async fn collect_monitoring_checks(
+        &self,
+        terminal_id: &str,
+    ) -> Result<Vec<mobarust_ssh::MonitoringSource>, SshManagerError> {
+        let (reply, response) = oneshot::channel();
+        let sender = self.sender(terminal_id)?;
+        Self::reserve_command(&sender)?.send(SshCommand::CollectChecks { reply });
+        response
+            .await
+            .map_err(|_| SshManagerError::Closed)?
+            .map_err(SshManagerError::InvalidRequest)
+    }
+
     pub async fn save_remote_text_file(
         &self,
         terminal_id: &str,
@@ -1655,6 +1671,7 @@ impl SshManager {
                 SshCommand::ListDirectory { .. }
                     | SshCommand::OpenTextFile { .. }
                     | SshCommand::CollectMonitor { .. }
+                    | SshCommand::CollectChecks { .. }
                     | SshCommand::SaveTextFile { .. }
                     | SshCommand::SaveTextFileAs { .. }
                     | SshCommand::FileOperation { .. }
@@ -1698,6 +1715,9 @@ impl SshManager {
                 let _ = reply.send(Err(reason.into()));
             }
             SshCommand::CollectMonitor { reply } => {
+                let _ = reply.send(Err(reason.into()));
+            }
+            SshCommand::CollectChecks { reply } => {
                 let _ = reply.send(Err(reason.into()));
             }
             SshCommand::FileOperation { reply, .. } => {
@@ -2575,6 +2595,15 @@ fn spawn_session_operation(
             workers.spawn(async move {
                 let result = connection
                     .remote_monitor_snapshot()
+                    .await
+                    .map_err(|error| error.to_string());
+                let _ = reply.send(result);
+            });
+        }
+        SshCommand::CollectChecks { reply } => {
+            workers.spawn(async move {
+                let result = connection
+                    .monitoring_checks()
                     .await
                     .map_err(|error| error.to_string());
                 let _ = reply.send(result);
@@ -5459,6 +5488,7 @@ mod tests {
         busy(manager.list_directory("full", "/".into())).await;
         busy(manager.open_remote_text_file("full", "/file".into(), RemoteTextEncoding::Utf8)).await;
         busy(manager.collect_remote_monitor("full")).await;
+        busy(manager.collect_monitoring_checks("full")).await;
         busy(manager.save_remote_text_file(
             "full",
             "/file".into(),

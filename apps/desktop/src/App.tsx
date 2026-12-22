@@ -40,6 +40,8 @@ import { cachedTheme, terminalAppearanceFromPrefs, terminalFonts, terminalPalett
 import { boundedRemoteDesktopSize, enqueueRemoteDesktopPointer, mapRemoteDesktopPoint, remoteDesktopKeyCode, remoteDesktopKeyState, remoteDesktopPointerPoint, remoteDesktopSizeChanged, type RemoteDesktopPointerQueueItem, type RemoteDesktopPoint, type RemoteDesktopSize } from "./remote-desktop-input";
 import { startSessionDrag, type SessionDrop } from "./session-drag";
 import { TipsDialog } from "./TipsDialog";
+import { BitwardenPanel, BitwardenPicker } from "./Bitwarden";
+import { showSavedPassword } from "./credentials";
 import { RemoteMonitorView, type MonitoredTerminal } from "./RemoteMonitor";
 import { formatBytes } from "./format";
 import { readClipboardText, terminalRightClick } from "./clipboard";
@@ -125,6 +127,7 @@ import {
   Upload,
   X,
   type LucideIcon,
+  Eye,
 } from "lucide-react";
 
 type View = "terminal" | "files" | "tunnels" | "monitor" | "diagnostics" | "transfers" | "audit";
@@ -4723,9 +4726,11 @@ function App() {
       disabled: recentOnly || !siblings[place + offset],
       onSelect: () => setSessionOrder((order) => placeSession(order, siblings, id, siblings[place + offset], offset > 0)),
     });
+    const credentialId = session.auth.kind === "password" ? session.auth.credentialRef.trim() : "";
     return [
       { label: row.type === "LOCAL" ? "Open" : "Connect", onSelect: () => void connectSavedSession(session, true) },
       { label: "Edit…", onSelect: () => setEditingSession(session) },
+      ...(credentialId ? [{ label: "Show password", onSelect: () => void showSavedPassword(credentialId).catch((error) => setConnectionError(`The password could not be shown: ${String(error)}`)) }] : []),
       { label: "Duplicate…", onSelect: () => void duplicateSavedSession(session).catch((error) => setConnectionError(`The session could not be copied: ${String(error)}`)) },
       ...(row.type === "LOCAL" ? [] : [{ label: "Move to folder…", onSelect: () => setTreeMenu({ ...menu, kind: "move" as const }) }]),
       { label: "Move up", ...swap(-1) },
@@ -6071,6 +6076,7 @@ function CredentialVaultModal({ portableVaultStatus, onClose, onSave, onDelete, 
   const [secret, setSecret] = useState("");
   const [backend, setBackend] = useState<VaultBackend>(portableReady ? "portable" : "platform");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const close = () => {
     setSecret("");
@@ -6090,6 +6096,11 @@ function CredentialVaultModal({ portableVaultStatus, onClose, onSave, onDelete, 
     }
   };
 
+  const show = async () => {
+    setError(null);
+    try { await showSavedPassword(credentialId); } catch (reason) { setError(`The password could not be shown: ${String(reason)}`); }
+  };
+
   const remove = async () => {
     const backendLabel = backend === "portable" ? "encrypted vault" : "platform vault";
     if (!credentialId.trim() || !await confirmAction(`Delete credential “${credentialId.trim()}” from the ${backendLabel}?`)) return;
@@ -6104,14 +6115,16 @@ function CredentialVaultModal({ portableVaultStatus, onClose, onSave, onDelete, 
   };
 
   return <Modal label="Credential vault" onClose={close}><form className="credential-modal" onSubmit={save}>
-    <div className="session-editor-heading"><div><span className="eyebrow">NATIVE SECURITY</span><h2>Credential vault</h2><p>Save an opaque reference. Stored secrets remain in native storage and are never listed or returned to React.</p></div><button type="button" className="icon-button" aria-label="Close credential vault" onClick={close}><X size={17} /></button></div>
+    <div className="session-editor-heading"><div><span className="eyebrow">NATIVE SECURITY</span><h2>Credential vault</h2><p>Save an opaque reference. Stored secrets stay in native storage. Show password displays one in a system dialog.</p></div><button type="button" className="icon-button" aria-label="Close credential vault" onClick={close}><X size={17} /></button></div>
     <div className="credential-modal-body">
       <label>Credential reference<input required data-initial-focus value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" autoComplete="off" /><small>Letters, numbers, dots, dashes, and underscores only.</small></label>
       <label>Secret<input required type="password" value={secret} onChange={(event) => setSecret(event.target.value)} placeholder="Enter only for this explicit save" autoComplete="new-password" /><small>The field is cleared after the native operation. It is not persisted in app state.</small></label>
       <label>Storage backend<select value={backend} onChange={(event) => setBackend(event.target.value as VaultBackend)}><option value="platform">Platform secure store</option><option value="portable" disabled={!portableReady}>Encrypted vault file{portableReady ? "" : portableVaultStatus?.exists ? " (unlock it in Settings)" : " (turn it on in Settings)"}</option></select></label>
     </div>
     <div className="credential-modal-note"><KeyRound size={14} /><span>{backend === "portable" ? "Saved in the encrypted vault file. Unlock it in Settings before connecting." : "Uses macOS Keychain, Windows Credential Manager, or Linux Secret Service through Rust."} No vault operation runs until you confirm.</span></div>
-    <div className="session-editor-footer"><button type="button" className="outline-button danger-button" onClick={() => void remove()} disabled={busy || !credentialId.trim() || (backend === "portable" && !portableReady)}><Trash2 size={14} /> Delete reference</button><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !credentialId.trim() || !secret || (backend === "portable" && !portableReady)}>{busy ? "Saving…" : "Save secret"}</button></div></div>
+    {error && <div className="connect-error-inline" role="alert">{error}</div>}
+    <BitwardenPanel />
+    <div className="session-editor-footer"><button type="button" className="outline-button danger-button" onClick={() => void remove()} disabled={busy || !credentialId.trim() || (backend === "portable" && !portableReady)}><Trash2 size={14} /> Delete reference</button><div><button type="button" className="outline-button" onClick={() => void show()} disabled={busy || !credentialId.trim()}><Eye size={14} /> Show password</button><button type="button" className="outline-button" onClick={close} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !credentialId.trim() || !secret || (backend === "portable" && !portableReady)}>{busy ? "Saving…" : "Save secret"}</button></div></div>
   </form></Modal>;
 }
 
@@ -6651,6 +6664,7 @@ function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, o
               <input value={credentialRef} onChange={(event) => setCredentialRef(event.target.value)} placeholder="ops-password" />
               <small>Opaque identifier only; the secret is retrieved inside Rust when connecting.</small>
             </label>}
+            {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <div className="quick-connect-wide"><BitwardenPicker onPick={(item) => setCredentialRef(item.credentialId)} /></div>}
           </div>
           {authError && <div className="connect-error-inline" role="alert">{authError}</div>}
           <div className="credential-modal-note"><ShieldCheck size={14} /><span>No password, passphrase, private-key bytes, or agent material is displayed or persisted here.</span></div>
@@ -7157,11 +7171,14 @@ function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }: { pre
                         </label>
                       </>
                     ) : method === "password" || method === "keyboardInteractive" ? (
+                      <>
                       <label className="quick-connect-wide">
                         {method === "keyboardInteractive" ? "Keyboard-interactive response reference" : "Credential reference"}
                         <input required value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" />
                         <small>{method === "keyboardInteractive" ? "The native layer answers non-echo prompts with this vault secret; echo prompts are refused." : "Only an opaque vault reference crosses IPC, never the password."}</small>
                       </label>
+                      <div className="quick-connect-wide"><BitwardenPicker onPick={(item) => { setCredentialId(item.credentialId); if (!username.trim() && item.username) setUsername(item.username); }} /></div>
+                      </>
                     ) : (
                       <div className="quick-connect-wide quick-connect-hint">
                         <ShieldCheck size={14} />

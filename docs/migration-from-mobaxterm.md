@@ -21,7 +21,7 @@ SSH gateways and comments where the bookmark supplies them. A Windows key path
 maps to the same file name under `~/.ssh` on this computer. When the importer
 cannot find the file, the profile uses the SSH agent and its notes identify
 the missing key. Add passwords or passphrases separately through **Credential
-vault**. Host trust and terminal preferences are set separately.
+vault**, or choose them from Bitwarden or Vaultwarden there. Host trust and terminal preferences are set separately.
 
 The import preview also offers direct Telnet, basic serial,
 direct RDP and direct VNC bookmarks. Telnet is unencrypted. Imported serial profiles use

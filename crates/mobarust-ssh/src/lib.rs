@@ -1044,6 +1044,43 @@ pub struct RemoteMonitorSnapshot {
     pub supported_metrics: Vec<String>,
 }
 
+/// What monitoring software already on the server says about its checks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitoringSource {
+    pub tool: String,
+    /// Age of the file the results came from, when they came from a file.
+    pub age_seconds: Option<u64>,
+    /// `None` when the tool lists only its raised alarms.
+    pub ok: Option<u32>,
+    pub warning: u32,
+    pub critical: u32,
+    pub unknown: u32,
+    /// Checks that are not OK, most serious first. Large servers are cut off.
+    pub problems: Vec<MonitoringProblem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitoringProblem {
+    pub state: MonitoringState,
+    pub host: String,
+    pub name: String,
+    pub output: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MonitoringState {
+    Critical,
+    Warning,
+    Unknown,
+}
+
+const MONITORING_CHECKS_SCRIPT: &[u8] = include_bytes!("monitoring_checks.sh");
+const MONITORING_CHECKS_OUTPUT_LIMIT: usize = 512 * 1024;
+const MONITORING_CHECKS_TIMEOUT: Duration = Duration::from_secs(25);
+
 struct RemoteCommandOutput {
     stdout: Vec<u8>,
     #[allow(dead_code)]
@@ -1522,7 +1559,12 @@ impl SshConnection {
     /// API: the frontend can request monitoring, but cannot provide shell text.
     pub async fn remote_monitor_snapshot(&self) -> Result<RemoteMonitorSnapshot, SshError> {
         let output = self
-            .exec_bounded(REMOTE_MONITOR_COMMAND, REMOTE_MONITOR_OUTPUT_LIMIT)
+            .exec_bounded(
+                REMOTE_MONITOR_COMMAND,
+                &[],
+                REMOTE_MONITOR_OUTPUT_LIMIT,
+                REMOTE_MONITOR_TIMEOUT,
+            )
             .await?;
         if let Some(status) = output.exit_status
             && status != 0
@@ -1532,12 +1574,33 @@ impl SshConnection {
         parse_remote_monitor_snapshot(&output.stdout)
     }
 
+    /// Reads results from monitoring software installed on the server, through
+    /// a fixed script like the snapshot above.
+    pub async fn monitoring_checks(&self) -> Result<Vec<MonitoringSource>, SshError> {
+        let output = self
+            .exec_bounded(
+                b"sh",
+                MONITORING_CHECKS_SCRIPT,
+                MONITORING_CHECKS_OUTPUT_LIMIT,
+                MONITORING_CHECKS_TIMEOUT,
+            )
+            .await?;
+        if let Some(status) = output.exit_status
+            && status != 0
+        {
+            return Err(SshError::RemoteMonitorCommandFailed(status));
+        }
+        Ok(parse_monitoring_checks(&output.stdout))
+    }
+
     async fn exec_bounded(
         &self,
         command: &[u8],
+        input: &[u8],
         output_limit: usize,
+        limit: Duration,
     ) -> Result<RemoteCommandOutput, SshError> {
-        tokio::time::timeout(REMOTE_MONITOR_TIMEOUT, async {
+        tokio::time::timeout(limit, async {
             let channel = self
                 .handle
                 .channel_open_session()
@@ -1547,6 +1610,10 @@ impl SshConnection {
                 .exec(true, command.to_vec())
                 .await
                 .map_err(SshError::Channel)?;
+            if !input.is_empty() {
+                channel.data(input).await.map_err(SshError::Channel)?;
+                channel.eof().await.map_err(SshError::Channel)?;
+            }
             let mut channel = channel;
             let mut stdout = Vec::new();
             let mut stderr = Vec::new();
@@ -4242,6 +4309,135 @@ fn parse_remote_monitor_snapshot(stdout: &[u8]) -> Result<RemoteMonitorSnapshot,
     })
 }
 
+fn parse_monitoring_checks(stdout: &[u8]) -> Vec<MonitoringSource> {
+    let text = String::from_utf8_lossy(stdout);
+    let mut sources: Vec<MonitoringSource> = Vec::new();
+    for line in text.lines() {
+        // Plugin output is last, so tabs inside it stay part of it.
+        let fields: Vec<&str> = line.splitn(5, '\t').collect();
+        if let ["source", tool, age] = fields[..] {
+            sources.push(MonitoringSource {
+                tool: monitoring_text(tool),
+                age_seconds: age.parse().ok(),
+                ..MonitoringSource::default()
+            });
+            continue;
+        }
+        let Some(source) = sources.last_mut() else {
+            continue; // Anything before the first source is a login banner.
+        };
+        match fields[..] {
+            ["counts", ok, warning, critical, unknown] => {
+                source.ok = ok.parse().ok();
+                source.warning = warning.parse().unwrap_or_default();
+                source.critical = critical.parse().unwrap_or_default();
+                source.unknown = unknown.parse().unwrap_or_default();
+            }
+            [
+                kind @ ("problem" | "problem-json" | "result"),
+                state,
+                host,
+                name,
+                output,
+            ] => {
+                let state = match state {
+                    "0" => None,
+                    "1" => Some(MonitoringState::Warning),
+                    "2" => Some(MonitoringState::Critical),
+                    _ => Some(MonitoringState::Unknown),
+                };
+                if kind == "result" {
+                    let ok = source.ok.get_or_insert_default();
+                    match state {
+                        None => *ok += 1,
+                        Some(state) => source.count(state),
+                    }
+                }
+                if let Some(state) = state {
+                    let decoded = serde_json::from_str::<String>(output)
+                        .ok()
+                        .filter(|_| kind == "problem-json");
+                    source.problems.push(MonitoringProblem {
+                        state,
+                        host: monitoring_text(host),
+                        name: monitoring_text(name),
+                        output: monitoring_text(decoded.as_deref().unwrap_or(output)),
+                    });
+                }
+            }
+            ["netdata", ..] => {
+                let Some(alarms) = line
+                    .split_once('\t')
+                    .and_then(|(_, json)| serde_json::from_str::<NetdataAlarms>(json).ok())
+                else {
+                    sources.pop();
+                    continue;
+                };
+                for alarm in alarms.alarms.into_values() {
+                    let state = match alarm.status.as_str() {
+                        "CRITICAL" => MonitoringState::Critical,
+                        "WARNING" => MonitoringState::Warning,
+                        _ => continue,
+                    };
+                    source.count(state);
+                    source.problems.push(MonitoringProblem {
+                        state,
+                        host: monitoring_text(&alarms.hostname),
+                        name: monitoring_text(&format!("{} · {}", alarm.name, alarm.chart)),
+                        output: monitoring_text(&format!("{} {}", alarm.value_string, alarm.info)),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    for source in &mut sources {
+        source.problems.sort_by_key(|problem| problem.state);
+    }
+    sources
+}
+
+impl MonitoringSource {
+    fn count(&mut self, state: MonitoringState) {
+        match state {
+            MonitoringState::Critical => self.critical += 1,
+            MonitoringState::Warning => self.warning += 1,
+            MonitoringState::Unknown => self.unknown += 1,
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct NetdataAlarms {
+    #[serde(default)]
+    hostname: String,
+    alarms: std::collections::BTreeMap<String, NetdataAlarm>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct NetdataAlarm {
+    name: String,
+    chart: String,
+    status: String,
+    value_string: String,
+    info: String,
+}
+
+/// The first line of server-provided text, without control characters.
+fn monitoring_text(value: &str) -> String {
+    value
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(300)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 /// Busy and total ticks from the first line of `/proc/stat`.
 fn parse_cpu_ticks(value: &str) -> Option<(u64, u64)> {
     // Guest time, after the eighth column, is already counted in user time.
@@ -5225,6 +5421,37 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reset.cpu_used_percent, None);
+    }
+
+    #[test]
+    fn monitoring_checks_are_counted_and_sorted_by_severity() {
+        let sources = parse_monitoring_checks(
+            b"Welcome\tback\n\
+              source\tNagios\t42\n\
+              problem\t1\tweb\tLoad\tWARNING\twith a tab\n\
+              problem\t2\tdb\t\tHost is down\n\
+              counts\t7\t1\t1\t0\n\
+              source\tIcinga 2\t\n\
+              problem-json\t2\tweb\tdisk\t\"say \\\"hi\\\"\\nsecond line\"\n\
+              counts\t0\t0\t1\t0\n\
+              source\tNagios checks (NRPE)\t\n\
+              result\t0\t\tcheck_users\tUSERS OK\n\
+              result\t3\t\tcheck_disk\t\n\
+              source\tNetdata\t\n\
+              netdata\t{\"hostname\":\"web\",\"alarms\":{\"a\":{\"name\":\"ram\",\"chart\":\"system.ram\",\"status\":\"WARNING\",\"value_string\":\"91%\",\"info\":\"in use\",\"id\":1}}}\n\
+              source\tNetdata\t\n\
+              netdata\t{\"cut off\n",
+        );
+        let [nagios, icinga, nrpe, netdata] = &sources[..] else {
+            panic!("unexpected sources: {sources:?}");
+        };
+        assert_eq!((nagios.age_seconds, nagios.ok), (Some(42), Some(7)));
+        assert_eq!(nagios.problems[0].host, "db");
+        assert_eq!(nagios.problems[1].output, "WARNINGwith a tab");
+        assert_eq!(icinga.problems[0].output, "say \"hi\"");
+        assert_eq!((nrpe.ok, nrpe.unknown), (Some(1), 1));
+        assert_eq!((netdata.ok, netdata.warning), (None, 1));
+        assert_eq!(netdata.problems[0].output, "91% in use");
     }
 
     #[test]

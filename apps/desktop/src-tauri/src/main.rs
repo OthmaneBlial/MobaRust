@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bitwarden;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_quit;
@@ -10,6 +11,7 @@ mod ssh;
 mod telnet;
 mod terminal;
 
+use bitwarden::{Bitwarden, BitwardenItem, BitwardenStatus};
 use mobarust_core::{
     AppSettings, AuditEvent, AuditEventKind, AuthMethod, JumpHostRecord, Protocol,
     RdpGatewayProfile, RemoteDesktopProfile, SerialProfile, SessionId, SessionRecord,
@@ -254,6 +256,7 @@ struct PortableVaultState {
 #[derive(Clone)]
 struct CredentialResolver {
     platform: PlatformVault,
+    bitwarden: Bitwarden,
     portable: Arc<Mutex<Option<PortableVault>>>,
 }
 
@@ -264,6 +267,12 @@ impl CredentialLookup for CredentialResolver {
             operation = "credential_lookup",
             credential_ref = ?logging::REDACTED,
         );
+        if let Some(item) = bitwarden::item_id(credential_id) {
+            return tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(self.bitwarden.password(item))
+            })
+            .map_err(VaultError::External);
+        }
         let portable = self.portable.lock().map_err(|_| {
             VaultError::PortableStateUnavailable("credential lookup lock poisoned".into())
         })?;
@@ -1176,6 +1185,84 @@ fn portable_vault_delete(
 }
 
 #[tauri::command]
+async fn bitwarden_status(state: State<'_, Bitwarden>) -> Result<BitwardenStatus, String> {
+    state.status().await
+}
+
+#[tauri::command]
+async fn bitwarden_unlock(
+    state: State<'_, Bitwarden>,
+    payload: PortableVaultPassphraseRequest,
+) -> Result<BitwardenStatus, String> {
+    state.unlock(payload.passphrase).await
+}
+
+#[tauri::command]
+async fn bitwarden_lock(state: State<'_, Bitwarden>) -> Result<BitwardenStatus, String> {
+    state.lock().await
+}
+
+#[tauri::command]
+async fn bitwarden_items(state: State<'_, Bitwarden>) -> Result<Vec<BitwardenItem>, String> {
+    state.items().await
+}
+
+/// Shows a saved password in a system dialog, so the renderer can ask for it
+/// to be displayed but never receives it.
+#[tauri::command]
+async fn credential_show(
+    app: tauri::AppHandle,
+    resolver: State<'_, CredentialResolver>,
+    payload: VaultCredentialRequest,
+) -> Result<(), String> {
+    let credential_id =
+        CredentialId::new(payload.credential_id).map_err(|error| error.to_string())?;
+    let secret = resolver
+        .get(&credential_id)
+        .map_err(|error| error.to_string())?;
+    show_secret(&app, secret).await
+}
+
+const SHOW_SECRET_TITLE: &str = "Saved password";
+
+// The dialog library shows messages on Linux by passing them to another
+// program as arguments, which any local user can read.
+#[cfg(target_os = "linux")]
+async fn show_secret(app: &tauri::AppHandle, secret: SecretMaterial) -> Result<(), String> {
+    use gtk::prelude::*;
+    app.run_on_main_thread(move || {
+        let dialog = gtk::MessageDialog::new(
+            None::<&gtk::Window>,
+            gtk::DialogFlags::empty(),
+            gtk::MessageType::Info,
+            gtk::ButtonsType::Close,
+            SHOW_SECRET_TITLE,
+        );
+        dialog.set_secondary_text(Some(secret.as_str()));
+        if let Ok(area) = dialog.message_area().downcast::<gtk::Container>() {
+            for label in area.children() {
+                if let Ok(label) = label.downcast::<gtk::Label>() {
+                    label.set_selectable(true);
+                }
+            }
+        }
+        dialog.connect_response(|dialog, _| dialog.close());
+        dialog.show_all();
+    })
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn show_secret(_app: &tauri::AppHandle, secret: SecretMaterial) -> Result<(), String> {
+    rfd::AsyncMessageDialog::new()
+        .set_title(SHOW_SECRET_TITLE)
+        .set_description(secret.as_str())
+        .show()
+        .await;
+    Ok(())
+}
+
+#[tauri::command]
 fn snippet_list(
     store: State<'_, Mutex<SnippetStore>>,
 ) -> Result<Vec<mobarust_core::SnippetRecord>, String> {
@@ -1867,6 +1954,17 @@ async fn ssh_collect_remote_monitor(
 ) -> Result<mobarust_ssh::RemoteMonitorSnapshot, String> {
     manager
         .collect_remote_monitor(&terminal_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn ssh_collect_monitoring_checks(
+    manager: State<'_, SshManager>,
+    terminal_id: String,
+) -> Result<Vec<mobarust_ssh::MonitoringSource>, String> {
+    manager
+        .collect_monitoring_checks(&terminal_id)
         .await
         .map_err(|error| error.to_string())
 }
@@ -2594,8 +2692,11 @@ fn main() {
             let platform_vault = PlatformVault::default();
             let portable_vault = Arc::new(Mutex::new(None));
             app.manage(platform_vault.clone());
+            let bitwarden = Bitwarden::default();
+            app.manage(bitwarden.clone());
             app.manage(CredentialResolver {
                 platform: platform_vault,
+                bitwarden,
                 portable: Arc::clone(&portable_vault),
             });
             app.manage(PortableVaultState {
@@ -2663,6 +2764,11 @@ fn main() {
             portable_vault_list,
             portable_vault_put,
             portable_vault_delete,
+            credential_show,
+            bitwarden_status,
+            bitwarden_unlock,
+            bitwarden_lock,
+            bitwarden_items,
             snippet_list,
             snippet_save,
             snippet_delete,
@@ -2701,6 +2807,7 @@ fn main() {
             remote_editor_set_open,
             ssh_open_remote_text_file,
             ssh_collect_remote_monitor,
+            ssh_collect_monitoring_checks,
             ssh_save_remote_text_file,
             ssh_save_remote_text_file_as,
             ssh_rename_remote,

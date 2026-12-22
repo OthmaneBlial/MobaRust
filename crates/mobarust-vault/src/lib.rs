@@ -155,6 +155,9 @@ pub enum VaultError {
     PortablePathUnsafe(PathBuf),
     #[error("portable vault state is unavailable")]
     PortableStateUnavailable(String),
+    /// A user-facing message from a password manager outside this crate.
+    #[error("{0}")]
+    External(String),
 }
 
 impl fmt::Debug for VaultError {
