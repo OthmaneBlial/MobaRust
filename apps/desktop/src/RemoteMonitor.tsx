@@ -16,6 +16,7 @@ type RemoteMonitorSnapshot = {
   processCount?: number | null;
   cpuUsedPercent?: number | null;
   monitoringTools: string[];
+  nested?: { destination: string; snapshot: RemoteMonitorSnapshot | null } | null;
 };
 export type MonitoredTerminal = { id: string; label: string; sessionId: string; connected: boolean };
 type MonitoringProblem = { state: "critical" | "warning" | "unknown"; host: string; name: string; output: string };
@@ -27,6 +28,22 @@ const LAYOUTS: Record<MonitorLayout, string> = { table: "Table", gauges: "Gauges
 const MONITOR_CONCURRENCY = 4;
 const CHECKS_INTERVAL_MS = 60_000;
 const NONE = "–";
+
+type Entry = { key: string; label: string; nested?: boolean; terminal: MonitoredTerminal; reading?: Reading };
+
+/** Each connection, followed by the server a second `ssh` in its terminal is showing. */
+function monitorEntries(terminals: MonitoredTerminal[], readings: ReadonlyMap<string, Reading>): Entry[] {
+  return terminals.flatMap((terminal) => {
+    const reading = readings.get(terminal.sessionId);
+    const entry: Entry = { key: terminal.id, label: terminal.label, terminal, reading };
+    const nested = terminal.connected && !reading?.error ? reading?.snapshot?.nested : null;
+    if (!nested) return [entry];
+    return [entry, {
+      key: `${terminal.id}-nested`, label: `${terminal.label} → ${nested.destination}`, nested: true, terminal,
+      reading: { loading: false, snapshot: nested.snapshot ?? undefined, error: nested.snapshot ? undefined : `${terminal.label} cannot sign in there without a password. Connect to it in its own tab to watch it.` },
+    }];
+  });
+}
 
 function memoryPercent({ memoryTotalBytes: total, memoryAvailableBytes: available }: RemoteMonitorSnapshot): number | null {
   return total && available != null ? Math.max(0, total - available) * 100 / total : null;
@@ -98,6 +115,7 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [intervalSeconds, live]);
 
+  const entries = monitorEntries(shown, readings);
   const loading = shown.some(({ sessionId }) => readings.get(sessionId)?.loading);
   const chooseLayout = (next: MonitorLayout) => { setLayout(next); writeUiPref("monitorLayout", next); };
 
@@ -111,19 +129,19 @@ export function RemoteMonitorView({ terminals, currentId, onOpenTerminal }: { te
       </div>
     </div>
     {shown.length === 0 ? <div className="remote-monitor-empty"><Gauge size={21} /><strong>{terminals.length ? "The selected tab is not an SSH connection" : "No SSH connection is open"}</strong><span>{terminals.length ? "Choose Table or Gauges to see your open servers." : "Connect to a server to see its CPU, memory and disk here."}</span></div>
-      : layout === "table" ? <MonitorTable terminals={shown} readings={readings} currentId={currentId} onOpenTerminal={onOpenTerminal} />
-        : <div className="monitor-gauges">{shown.map((terminal) => <MonitorCard key={terminal.id} terminal={terminal} reading={readings.get(terminal.sessionId)} detailed={layout === "current"} onOpen={() => onOpenTerminal(terminal.id)} />)}</div>}
+      : layout === "table" ? <MonitorTable entries={entries} currentId={currentId} onOpenTerminal={onOpenTerminal} />
+        : <div className="monitor-gauges">{entries.map((entry) => <MonitorCard key={entry.key} entry={entry} detailed={layout === "current"} onOpen={() => onOpenTerminal(entry.terminal.id)} />)}</div>}
   </section>;
 }
 
-function MonitorTable({ terminals, readings, currentId, onOpenTerminal }: { terminals: MonitoredTerminal[]; readings: ReadonlyMap<string, Reading>; currentId: string; onOpenTerminal: (id: string) => void }) {
+function MonitorTable({ entries, currentId, onOpenTerminal }: { entries: Entry[]; currentId: string; onOpenTerminal: (id: string) => void }) {
   return <div className="monitor-table-scroll"><table className="monitor-table">
     <thead><tr><th scope="col">Server</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col">Disk /</th><th scope="col">Load 1 / 5 / 15 min</th><th scope="col">Uptime</th><th scope="col">Processes</th><th scope="col">Existing monitoring</th></tr></thead>
-    <tbody>{terminals.map((terminal) => {
-      const { snapshot, error, checks, checksError } = readings.get(terminal.sessionId) ?? {};
+    <tbody>{entries.map(({ key, label, nested, terminal, reading }) => {
+      const { snapshot, error, checks, checksError } = reading ?? {};
       const problem = readingProblem(terminal, error);
-      return <tr key={terminal.id} className={terminal.id === currentId ? "selected" : ""} onClick={() => onOpenTerminal(terminal.id)}>
-        <th scope="row"><button type="button" title={`Go to ${terminal.label}`}>{terminal.label}</button><small>{snapshot?.hostname}</small></th>
+      return <tr key={key} className={terminal.id === currentId ? "selected" : ""} onClick={() => onOpenTerminal(terminal.id)}>
+        <th scope="row"><button type="button" title={`Go to ${terminal.label}`}>{nested ? `↳ ${label.slice(terminal.label.length + 3)}` : label}</button><small>{snapshot?.hostname}</small></th>
         {problem ? <td colSpan={7} className="monitor-problem">{problem}</td> : !snapshot ? <td colSpan={7}>Reading…</td> : <>
           <td><Level percent={snapshot.cpuUsedPercent} /></td>
           <td><Level percent={memoryPercent(snapshot)} /></td>
@@ -138,7 +156,7 @@ function MonitorTable({ terminals, readings, currentId, onOpenTerminal }: { term
   </table></div>;
 }
 
-function MonitorCard({ terminal, reading, detailed, onOpen }: { terminal: MonitoredTerminal; reading?: Reading; detailed: boolean; onOpen: () => void }) {
+function MonitorCard({ entry: { label, terminal, reading }, detailed, onOpen }: { entry: Entry; detailed: boolean; onOpen: () => void }) {
   const snapshot = reading?.snapshot;
   const problem = readingProblem(terminal, reading?.error);
   const details: Array<[string, string]> = !snapshot ? [] : [
@@ -152,7 +170,7 @@ function MonitorCard({ terminal, reading, detailed, onOpen }: { terminal: Monito
     ] as Array<[string, string]> : []),
   ];
   return <article className={`monitor-card ${detailed ? "detailed" : ""}`}>
-    <button type="button" className="monitor-card-title" title={`Go to ${terminal.label}`} onClick={onOpen}>{terminal.label}</button>
+    <button type="button" className="monitor-card-title" title={`Go to ${terminal.label}`} onClick={onOpen}>{label}</button>
     {problem ? <p className="monitor-problem">{problem}</p> : !snapshot ? <p>Reading…</p> : <>
       <div className="monitor-dials">
         <Dial label="CPU" percent={snapshot.cpuUsedPercent} onOpen={onOpen} />

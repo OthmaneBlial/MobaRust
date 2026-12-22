@@ -77,3 +77,24 @@ counts matched the tools' own files, and lines with shell characters, other
 programs or loosely protected files were not run. Checkmk, Naemon and Icinga 1
 were not available there; no personal SSH configuration, key, agent, hardware,
 or external host is accessed.
+
+## A second `ssh` in the terminal, Splunk and PRTG
+
+When the terminal of a connection shows another `ssh`, the monitor reads that
+second server too and lists it under the first. A fixed script finds the
+foreground `ssh` of the same connection through Linux's `/proc` and runs it
+again with the same destination and sign-in options, without forwards or the
+remote command. `BatchMode` and strict host key checking stop it from asking a
+question or trusting a new key. A server that needs a typed password is named
+but not read. Only one level is followed, a first server without `/proc` is
+not supported, and monitoring tools on the second server are not read.
+
+Splunk's results come from `health.log`, which covers the health of Splunk
+itself, not the searches and alerts kept on its server. PRTG keeps its results
+on its own Windows server, so the monitor runs the sensor scripts it finds in
+`/var/prtg`, under the same ownership rule as the NRPE checks.
+
+Following a second `ssh` was checked in the desktop application between two
+disposable Linux servers, with a key, with a password, and after leaving.
+Splunk and PRTG were checked with sample files in their documented formats, not
+with the products.

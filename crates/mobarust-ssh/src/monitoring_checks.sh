@@ -69,16 +69,39 @@ case $alarms in
   *'"alarms"'*) printf 'source\tNetdata\t\nnetdata\t%s\n' "$alarms" ;;
 esac
 
-# A server watched by Nagios lists its own checks for the NRPE agent. Run those
-# the way the agent does, but only plain "check_" plugins from files that only
-# root or this user can change, so nobody else decides what runs here.
-first=1
+# Splunk reports the health of its own parts, on servers and forwarders alike.
+for file in /opt/splunk/var/log/splunk/health.log /opt/splunkforwarder/var/log/splunk/health.log; do
+  [ -f "$file" ] && [ -r "$file" ] || continue
+  source_found 'Splunk health' "$file"
+  tail -n 3000 "$file" | awk '
+    function value(key) { return match($0, key "=\"[^\"]*") ? substr($0, RSTART + length(key) + 2, RLENGTH - length(key) - 2) : "" }
+    {
+      feature = value("feature"); if (feature == "") next
+      reason = value("reason"); if (reason != "") reasons[feature] = reason
+      if (/PeriodicHealthReporter/ && match($0, / color=[a-z]+/)) colors[feature] = substr($0, RSTART + 7, RLENGTH - 7)
+    }
+    END {
+      for (feature in colors) {
+        state = colors[feature] == "red" ? 2 : colors[feature] == "yellow" ? 1 : colors[feature] == "green" ? 0 : -1
+        if (state >= 0) printf "result\t%d\t\t%s\t%s\n", state, feature, substr(reasons[feature], 1, 300)
+      }
+    }
+  '
+done
+
+# Files only root or this user can change, so nobody else decides what runs.
 me=$(id -u)
+trusted() { [ -n "$(find -L "$1" -prune \( -user 0 -o -user "$me" \) ! -perm -020 ! -perm -002 2>/dev/null)" ]; }
+run() { if command -v timeout >/dev/null 2>&1; then timeout 5 "$@" 2>/dev/null </dev/null; else "$@" 2>/dev/null </dev/null; fi; }
+
+# A server watched by Nagios lists its own checks for the NRPE agent. Run those
+# the way the agent does, but only plain "check_" plugins.
+first=1
 for file in /etc/nagios/nrpe.cfg /etc/nagios/nrpe_local.cfg /etc/nagios/nrpe.d/*.cfg /etc/nrpe.d/*.cfg \
   /usr/local/nagios/etc/nrpe.cfg /usr/local/nagios/etc/nrpe/*.cfg
 do
   [ -f "$file" ] && [ -r "$file" ] || continue
-  [ -n "$(find -L "$file" -prune \( -user 0 -o -user "$me" \) ! -perm -020 ! -perm -002 2>/dev/null)" ] || continue
+  trusted "$file" || continue
   sed -n 's/^[[:space:]]*command\[\([A-Za-z0-9_.-]*\)\][[:space:]]*=[[:space:]]*/\1'"$TAB"'/p' "$file"
 done | while IFS=$TAB read -r name line; do
   case $line in *[!A-Za-z0-9\ _./:,%=@+-]*) continue ;; esac
@@ -88,10 +111,31 @@ done | while IFS=$TAB read -r name line; do
   [ $(($(date +%s) - now)) -lt 12 ] || break
   [ $first ] && { printf 'source\tNagios checks (NRPE)\t\n'; first=; }
   # The characters allowed above leave nothing for the shell to expand.
-  if command -v timeout >/dev/null 2>&1; then output=$(timeout 5 $line 2>/dev/null </dev/null); else output=$($line 2>/dev/null </dev/null); fi
+  output=$(run $line)
   state=$?
   [ $state -le 3 ] || state=3
   printf 'result\t%d\t\t%s\t%s\n' "$state" "$name" "$(printf '%s\n' "$output" | head -n 1 | cut -c 1-300)"
+done
+
+# PRTG signs in over SSH and runs the sensor scripts an administrator put here.
+first=1
+for script in /var/prtg/scripts/* /var/prtg/scriptsxml/*; do
+  [ -f "$script" ] && [ -x "$script" ] && trusted "$script" && trusted "${script%/*}" || continue
+  [ $(($(date +%s) - now)) -lt 16 ] || break
+  [ $first ] && { printf 'source\tPRTG scripts\t\n'; first=; }
+  output=$(run "$script" | head -c 20000)
+  case $script in
+    # XML: <error> marks a failed sensor and <text> is its message.
+    */scriptsxml/*)
+      text=$(printf '%s' "$output" | tr '\n\t' '  ' | sed -n 's/.*<text>\([^<]*\)<.*/\1/p')
+      case $output in *'<error>'[!0]*) state=2 ;; *'<prtg>'*) state=0 ;; *) state=3 text='No PRTG result' ;; esac ;;
+    # Text: code:value:message, where 0 is up, 1 a warning, and more an error.
+    *)
+      text=$(printf '%s\n' "$output" | head -n 1 | tr '\t' ' ')
+      case $text in 0:*) state=0 ;; 1:*) state=1 ;; [2-4]:*) state=2 ;; *) state=3 ;; esac
+      case $text in *:*:*) text=${text#*:*:} ;; esac ;;
+  esac
+  printf 'result\t%d\t\t%s\t%s\n' "$state" "${script##*/}" "$(printf '%s' "$text" | cut -c 1-300)"
 done
 exit 0
 }

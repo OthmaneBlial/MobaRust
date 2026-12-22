@@ -1042,6 +1042,16 @@ pub struct RemoteMonitorSnapshot {
     /// Monitoring software whose usual files exist on the host.
     pub monitoring_tools: Vec<String>,
     pub supported_metrics: Vec<String>,
+    /// The server an `ssh` running in this connection's terminal is showing.
+    pub nested: Option<NestedMonitor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestedMonitor {
+    pub destination: String,
+    /// `None` when the first server cannot sign in there without a question.
+    pub snapshot: Option<Box<RemoteMonitorSnapshot>>,
 }
 
 /// What monitoring software already on the server says about its checks.
@@ -1077,6 +1087,8 @@ pub enum MonitoringState {
     Unknown,
 }
 
+const NESTED_MONITOR_SCRIPT: &str = include_str!("nested_monitor.sh");
+const NESTED_MONITOR_TIMEOUT: Duration = Duration::from_secs(12);
 const MONITORING_CHECKS_SCRIPT: &[u8] = include_bytes!("monitoring_checks.sh");
 const MONITORING_CHECKS_OUTPUT_LIMIT: usize = 512 * 1024;
 const MONITORING_CHECKS_TIMEOUT: Duration = Duration::from_secs(25);
@@ -1091,7 +1103,7 @@ struct RemoteCommandOutput {
 // This string is intentionally constant. User input never reaches a remote
 // shell through the monitoring API. Every individual metric is optional so a
 // BSD host, a minimal appliance, or a host without /proc can degrade cleanly.
-const REMOTE_MONITOR_COMMAND: &[u8] = br#"sh -c 'if [ -r /proc/stat ]; then read cpu_label cpu_ticks < /proc/stat; printf "__MOBARUST__cpu_before=%s\n" "$cpu_ticks"; fi; printf "__MOBARUST__hostname=%s\n" "$(hostname 2>/dev/null || true)"; printf "__MOBARUST__kernel=%s\n" "$(uname -sr 2>/dev/null || true)"; if [ -r /proc/uptime ]; then read uptime_seconds uptime_rest < /proc/uptime; printf "__MOBARUST__uptime_seconds=%s\n" "$uptime_seconds"; fi; if [ -r /proc/loadavg ]; then read load_one load_two load_three load_rest < /proc/loadavg; printf "__MOBARUST__load=%s,%s,%s\n" "$load_one" "$load_two" "$load_three"; elif command -v sysctl >/dev/null 2>&1; then load_line=$(sysctl -n vm.loadavg 2>/dev/null | tr -d "{}" | tr , .); set -- $load_line; printf "__MOBARUST__load=%s,%s,%s\n" "$1" "$2" "$3"; fi; if [ -r /proc/meminfo ]; then mem_total=$(grep ^MemTotal: /proc/meminfo 2>/dev/null || true); set -- $mem_total; printf "__MOBARUST__mem_total_kib=%s\n" "$2"; mem_available=$(grep ^MemAvailable: /proc/meminfo 2>/dev/null || true); set -- $mem_available; printf "__MOBARUST__mem_available_kib=%s\n" "$2"; elif command -v sysctl >/dev/null 2>&1; then printf "__MOBARUST__mem_total_bytes=%s\n" "$(sysctl -n hw.memsize 2>/dev/null || true)"; fi; disk_line=$(df -P / 2>/dev/null | tail -n 1 || true); set -- $disk_line; printf "__MOBARUST__disk_root_used_percent=%s\n" "$(printf %s "$5" | tr -d "%")"; if command -v ps >/dev/null 2>&1; then printf "__MOBARUST__process_count=%s\n" "$(ps -e 2>/dev/null | tail -n +2 | wc -l | tr -d " ")"; fi; for entry in "Nagios:/usr/local/nagios" "Nagios:/usr/lib/nagios" "Nagios:/usr/lib64/nagios" "Icinga:/etc/icinga2" "Icinga:/etc/icinga" "Zabbix:/etc/zabbix" "Prometheus node_exporter:/usr/bin/node_exporter" "Prometheus node_exporter:/usr/local/bin/node_exporter" "Prometheus node_exporter:/usr/bin/prometheus-node-exporter" "Netdata:/etc/netdata" "Netdata:/opt/netdata" "Splunk:/opt/splunkforwarder" "Splunk:/opt/splunk" "Telegraf:/etc/telegraf" "Datadog:/etc/datadog-agent" "Checkmk:/etc/check_mk" "Checkmk:/omd" "Munin:/etc/munin" "collectd:/etc/collectd" "collectd:/etc/collectd.conf"; do if [ -e "${entry#*:}" ]; then printf "__MOBARUST__tool=%s\n" "${entry%%:*}"; fi; done; if [ -r /proc/stat ]; then sleep 1; read cpu_label cpu_ticks < /proc/stat; printf "__MOBARUST__cpu_after=%s\n" "$cpu_ticks"; elif command -v ps >/dev/null 2>&1; then printf "__MOBARUST__cpu_processes=%s\n" "$(ps -A -o pcpu= 2>/dev/null | tr , . | awk "{total += \$1} END {print total}")"; printf "__MOBARUST__cpu_cores=%s\n" "$(sysctl -n hw.ncpu 2>/dev/null || true)"; fi'"#;
+const REMOTE_MONITOR_COMMAND: &[u8] = br#"sh -c 'if [ -r /proc/stat ]; then read cpu_label cpu_ticks < /proc/stat; printf "__MOBARUST__cpu_before=%s\n" "$cpu_ticks"; fi; printf "__MOBARUST__hostname=%s\n" "$(hostname 2>/dev/null || true)"; printf "__MOBARUST__kernel=%s\n" "$(uname -sr 2>/dev/null || true)"; if [ -r /proc/uptime ]; then read uptime_seconds uptime_rest < /proc/uptime; printf "__MOBARUST__uptime_seconds=%s\n" "$uptime_seconds"; fi; if [ -r /proc/loadavg ]; then read load_one load_two load_three load_rest < /proc/loadavg; printf "__MOBARUST__load=%s,%s,%s\n" "$load_one" "$load_two" "$load_three"; elif command -v sysctl >/dev/null 2>&1; then load_line=$(sysctl -n vm.loadavg 2>/dev/null | tr -d "{}" | tr , .); set -- $load_line; printf "__MOBARUST__load=%s,%s,%s\n" "$1" "$2" "$3"; fi; if [ -r /proc/meminfo ]; then mem_total=$(grep ^MemTotal: /proc/meminfo 2>/dev/null || true); set -- $mem_total; printf "__MOBARUST__mem_total_kib=%s\n" "$2"; mem_available=$(grep ^MemAvailable: /proc/meminfo 2>/dev/null || true); set -- $mem_available; printf "__MOBARUST__mem_available_kib=%s\n" "$2"; elif command -v sysctl >/dev/null 2>&1; then printf "__MOBARUST__mem_total_bytes=%s\n" "$(sysctl -n hw.memsize 2>/dev/null || true)"; fi; disk_line=$(df -P / 2>/dev/null | tail -n 1 || true); set -- $disk_line; printf "__MOBARUST__disk_root_used_percent=%s\n" "$(printf %s "$5" | tr -d "%")"; if command -v ps >/dev/null 2>&1; then printf "__MOBARUST__process_count=%s\n" "$(ps -e 2>/dev/null | tail -n +2 | wc -l | tr -d " ")"; fi; for entry in "Nagios:/usr/local/nagios" "Nagios:/usr/lib/nagios" "Nagios:/usr/lib64/nagios" "Icinga:/etc/icinga2" "Icinga:/etc/icinga" "Zabbix:/etc/zabbix" "Prometheus node_exporter:/usr/bin/node_exporter" "Prometheus node_exporter:/usr/local/bin/node_exporter" "Prometheus node_exporter:/usr/bin/prometheus-node-exporter" "Netdata:/etc/netdata" "Netdata:/opt/netdata" "Splunk:/opt/splunkforwarder" "Splunk:/opt/splunk" "PRTG:/var/prtg" "Telegraf:/etc/telegraf" "Datadog:/etc/datadog-agent" "Checkmk:/etc/check_mk" "Checkmk:/omd" "Munin:/etc/munin" "collectd:/etc/collectd" "collectd:/etc/collectd.conf"; do if [ -e "${entry#*:}" ]; then printf "__MOBARUST__tool=%s\n" "${entry%%:*}"; fi; done; if [ -r /proc/stat ]; then sleep 1; read cpu_label cpu_ticks < /proc/stat; printf "__MOBARUST__cpu_after=%s\n" "$cpu_ticks"; elif command -v ps >/dev/null 2>&1; then printf "__MOBARUST__cpu_processes=%s\n" "$(ps -A -o pcpu= 2>/dev/null | tr , . | awk "{total += \$1} END {print total}")"; printf "__MOBARUST__cpu_cores=%s\n" "$(sysctl -n hw.ncpu 2>/dev/null || true)"; fi'"#;
 
 /// A server-initiated channel created by an SSH remote `-R` forward.
 ///
@@ -1557,7 +1569,33 @@ impl SshConnection {
     /// Collects a bounded, one-shot system snapshot through a fixed remote
     /// command. This is deliberately separate from an arbitrary remote exec
     /// API: the frontend can request monitoring, but cannot provide shell text.
+    ///
+    /// When the terminal shows a second `ssh`, that server is read as well.
     pub async fn remote_monitor_snapshot(&self) -> Result<RemoteMonitorSnapshot, SshError> {
+        let (snapshot, nested) = tokio::join!(self.own_snapshot(), self.nested_snapshot());
+        Ok(RemoteMonitorSnapshot {
+            // Most connections have no second server, so its failure is not an error.
+            nested: nested.unwrap_or_default(),
+            ..snapshot?
+        })
+    }
+
+    async fn nested_snapshot(&self) -> Result<Option<NestedMonitor>, SshError> {
+        let command = std::str::from_utf8(REMOTE_MONITOR_COMMAND).unwrap_or_default();
+        let output = self
+            .exec_bounded(
+                b"sh",
+                NESTED_MONITOR_SCRIPT
+                    .replace("@SNAPSHOT_COMMAND@", command)
+                    .as_bytes(),
+                REMOTE_MONITOR_OUTPUT_LIMIT,
+                NESTED_MONITOR_TIMEOUT,
+            )
+            .await?;
+        Ok(parse_nested_monitor(&output.stdout))
+    }
+
+    async fn own_snapshot(&self) -> Result<RemoteMonitorSnapshot, SshError> {
         let output = self
             .exec_bounded(
                 REMOTE_MONITOR_COMMAND,
@@ -4306,6 +4344,18 @@ fn parse_remote_monitor_snapshot(stdout: &[u8]) -> Result<RemoteMonitorSnapshot,
         cpu_used_percent,
         monitoring_tools,
         supported_metrics,
+        nested: None,
+    })
+}
+
+fn parse_nested_monitor(stdout: &[u8]) -> Option<NestedMonitor> {
+    let destination = String::from_utf8_lossy(stdout).lines().find_map(|line| {
+        line.strip_prefix("__MOBARUST__nested=")
+            .map(monitoring_text)
+    })?;
+    Some(NestedMonitor {
+        destination,
+        snapshot: parse_remote_monitor_snapshot(stdout).ok().map(Box::new),
     })
 }
 
@@ -5421,6 +5471,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reset.cpu_used_percent, None);
+    }
+
+    #[test]
+    fn a_nested_server_is_named_even_when_it_cannot_be_read() {
+        let read = parse_nested_monitor(
+            b"motd\n__MOBARUST__nested=web@inner\n__MOBARUST__hostname=inner\n",
+        )
+        .unwrap();
+        assert_eq!(read.destination, "web@inner");
+        assert_eq!(read.snapshot.unwrap().hostname.as_deref(), Some("inner"));
+        let refused = parse_nested_monitor(b"__MOBARUST__nested=web@inner\n").unwrap();
+        assert_eq!(refused.snapshot, None);
+        assert_eq!(parse_nested_monitor(b"motd\n"), None);
     }
 
     #[test]
