@@ -105,3 +105,23 @@ export async function approveTerminalPaste(
   const latest = currentTargets();
   return latest?.size === pinned.size && [...pinned].every(([id, nativeId]) => latest.get(id) === nativeId) ? pinned : null;
 }
+
+/** Sends text in order with one message in flight; text that arrives meanwhile is joined. */
+export function createOrderedSender(send: (data: string) => Promise<unknown>): (data: string) => void {
+  let waiting = "";
+  let sending = false;
+  const next = async () => {
+    sending = true;
+    while (waiting) {
+      const data = waiting;
+      waiting = "";
+      // A closed window cannot receive; its text is still in the main window.
+      await send(data).catch(() => undefined);
+    }
+    sending = false;
+  };
+  return (data) => {
+    waiting += data;
+    if (!sending) void next();
+  };
+}

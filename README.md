@@ -32,6 +32,8 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Open a whole folder** | Connect to every server in a folder with one click. Retry the ones that fail. |
 | **Edit remote files** | Files sit next to the terminal. Double-click one, change it and save it back. |
 | **Broadcast a command** | Pick several terminals and type once. Escape stops it. |
+| **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |
+| **Compare servers** | See CPU, memory and disk for every open SSH connection. Click a value to go to its terminal. |
 | **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |

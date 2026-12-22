@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import console from "node:console";
 import { setTimeout } from "node:timers";
 import { terminalAppearanceFromPrefs } from "../src/theme.ts";
-import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, parseSessionAccents, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
+import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, parseSessionAccents, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, movedFolder, orderSessions, placeSession, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
 
 assert.equal(clampSidebarWidth(50), 200);
 assert.equal(clampSidebarWidth(9999), 480);
@@ -89,6 +89,21 @@ await runBounded(Array.from({ length: 14 }, (_, i) => i), 4, async (item) => {
 }, () => false, () => assert.fail("nothing should be skipped"));
 assert.equal(peak, 4);
 assert.equal(done.length, 14);
+
+// Folders the user created stay visible while empty and do not change the counts.
+assert.deepEqual(folderTree(["Work/Web"], ["Work/Empty", "Work"]).map(({ path, total }) => [path, total]), [["Work", 1], ["Work/Empty", 0], ["Work/Web", 1]]);
+assert.equal(movedFolder("Work/Web/EU", "Work", "Clients/A"), "Clients/A/Web/EU");
+assert.equal(movedFolder("Workshop", "Work", "Clients"), "Workshop");
+assert.equal(movedFolder("Work/Web", "Work", ""), "Web");
+
+const rows = ["web-10", "web-2", "db"].map((name) => ({ id: name, name }));
+const names = (order) => orderSessions(rows, order).map(({ id }) => id);
+assert.deepEqual(names([]), ["db", "web-2", "web-10"]);
+const placed = placeSession(["other"], names([]), "web-10", "db", false);
+assert.deepEqual(names(placed), ["web-10", "db", "web-2"]);
+assert.deepEqual(names(placeSession(placed, names(placed), "web-10", "web-2", true)), ["db", "web-2", "web-10"]);
+assert.ok(placed.includes("other"));
+assert.deepEqual(names(["web-2"]), ["web-2", "db", "web-10"]);
 
 // Cancellation stops new starts; unstarted items are reported once each.
 let cancel = false;

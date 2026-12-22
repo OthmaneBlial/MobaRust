@@ -16,7 +16,13 @@ directory beside the executable; otherwise the normal Tauri application-data
 directory is used. The marker prevents a normal development or installed run
 from silently switching storage roots.
 
-Portable credentials are stored in a separate `vault.bin` file. The file uses
+The encrypted vault does not depend on portable mode. Any user can turn it on in
+**Settings → Encrypted password vault**. The file is `vault.bin` in the active
+data directory, so it sits beside the other application data unless the marker
+is present. Until it is unlocked, and for references it does not hold,
+credential lookup keeps using the platform keyring.
+
+Portable credentials are stored in that separate `vault.bin` file. The file uses
 Argon2id to derive a 256-bit key from an explicit passphrase and AES-256-GCM
 for authenticated encryption with a random salt and nonce. The passphrase is
 never persisted. The unlocked native vault retains only the derived key and
@@ -35,6 +41,13 @@ On Unix, vault reads also open with no-follow and nonblocking flags so a local
 path swap cannot redirect the read through a symlink or leave the native
 operation waiting on a special file. Other platforms retain the regular-file
 check and bounded read path while using their native file-opening semantics.
+
+## Changed after 0.3.0
+
+The vault commands used to be refused without `portable.flag`, and the settings
+page told people to enable something it had no control for (issue #6). The
+marker now selects only the data directory. Nothing about the file format, the
+passphrase rules or the unlock boundary changed.
 
 ## Consequences
 

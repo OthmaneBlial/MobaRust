@@ -5,9 +5,15 @@ type SavedTarget = SavedTrust & { protocol: string; hostname: string; port: numb
 
 const untrusted = (target: SavedTrust) => !target.known_hosts_path && !target.pinned_fingerprint;
 
-export function hostKeyQuestion(keys: Array<ObservedHostKey & { sessions?: string[] }>): string {
+export function hostKeyQuestion(keys: Array<ObservedHostKey & { sessions?: string[] }>, saved = true): string {
   const list = keys.map(({ host, port, fingerprint, sessions = [] }) => `${host}:${port}${sessions.length > 0 ? ` (${sessions.join(", ")})` : ""}\n${fingerprint}`).join("\n\n");
-  return `You have not connected here before:\n\n${list}\n\nIf you can, check each fingerprint with the server's administrator. MobaRust remembers it and refuses to connect if it ever changes.`;
+  return `You have not connected here before:\n\n${list}\n\nIf you can, check each fingerprint with the server's administrator. ${saved ? "MobaRust remembers it and refuses to connect if it ever changes." : "MobaRust remembers it until you close the app. Save the session to keep it."}`;
+}
+
+/** Compares a presented key with the ones already trusted for the same address. */
+export function hostKeyHistory(key: ObservedHostKey, trusted: ObservedHostKey[]): "trusted" | "changed" | "new" {
+  const same = trusted.filter(({ host, port }) => host === key.host && port === key.port);
+  return same.length === 0 ? "new" : same.some(({ fingerprint }) => fingerprint === key.fingerprint) ? "trusted" : "changed";
 }
 
 /** Pins the key on the one hop that presented it. Never replaces an existing trust source. */

@@ -1,0 +1,45 @@
+# ADR 0037: Show a terminal in its own window without moving its session
+
+## Status
+
+Accepted and implemented for local, SSH, Telnet and serial terminals. RDP and
+VNC tabs stay in the main window.
+
+## Decision
+
+The main window keeps the terminal, its scrollback and its session. A separate
+window is a second screen for it: it receives a copy of the current contents,
+then every piece of output the main terminal writes, and sends back typed text,
+approved pastes and its size. The main terminal takes that size, so programs
+such as `top` see the real window.
+
+Closing the separate window brings the terminal back. It never closes the
+session. Closing the tab closes the separate window, and closing the main window
+exits the application.
+
+Text typed in a separate window goes only to its own terminal, even while a
+broadcast runs. A broadcast from the main window still reaches a detached
+terminal that was chosen for it.
+
+The window has its own capability file, limited to events. It cannot open
+windows or read sessions, settings or credentials through a plugin command.
+
+## Why
+
+Session ownership, reconnects, logging, search and broadcast all live in the
+main window. Moving a session between windows would need a second copy of that
+logic and could lose output during the move.
+
+## Consequences
+
+Output reaches a separate window through the main one. If the main window is
+busy, both are delayed. Detached windows are not restored on the next launch;
+their terminals reopen as tabs when tab restore is on.
+
+## Verification
+
+Checked in the real application on Debian with Wayland against a loopback SSH
+server: scrollback copy, typing, resizing, zoom, the multi-line paste warning,
+broadcast into a detached terminal, closing the separate window, its tab and the
+main window. An isolated macOS copy covered opening, typing, size and bringing a
+local terminal back. Windows was not checked by hand.

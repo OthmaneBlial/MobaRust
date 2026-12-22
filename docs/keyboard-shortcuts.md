@@ -10,7 +10,7 @@ credential vault.
 | Action | Default |
 | --- | --- |
 | New terminal | `Mod+N` |
-| Quick Connect (new SSH or other protocol session) | `Mod+K` |
+| New connection (SSH or another protocol) | `Mod+K` |
 | Command palette | `Mod+Shift+P` |
 | Close tab | `Mod+W` |
 | Next tab | `Ctrl+Tab` |
@@ -40,22 +40,25 @@ These work everywhere, including at a terminal prompt, and are fixed:
 
 On Windows and Linux, plain `Ctrl+letter` keys typed at a prompt belong to the
 shell. Add Shift there to reach the app shortcut: `Ctrl+Shift+N` opens a
-terminal, `Ctrl+Shift+W` closes it, `Ctrl+Shift+K` opens Quick Connect and
+terminal, `Ctrl+Shift+W` closes it, `Ctrl+Shift+K` opens a new connection and
 `Ctrl+Shift+F` searches.
 
 In the broadcast dialog, the arrow keys move, Space chooses a terminal and
 Enter starts. The pane keys apply only while the view is split.
 
-In **Quick Connect**, type `user@host:port` and press Enter to fill in the
-SSH connection. Check the target and authentication, then press Enter again or
-choose **Connect SSH**. Use brackets around an IPv6 address.
+In the box at the top of the window, type `user@host` and press Enter to connect
+without saving. In **New connection**, the **Host** field takes the same text:
+Enter fills in the user and port, and a second Enter connects.
 
 While a terminal has focus, standard zoom keys remain available even though
 xterm uses an internal editable element: `Mod+=` or `Mod++` increases the font,
-`Mod+-` decreases it, and `Mod+0` resets it to 13 px. The value is bounded to
+`Mod+-` decreases it, and `Mod+0` resets it to 13 px. `Ctrl` (or `Cmd` on macOS)
+with the mouse wheel does the same. The value is bounded to
 8–32 px and persisted as an ordinary non-secret appearance setting.
 
-`Mod` means Command on macOS and Control on Windows/Linux. The other tokens
+`Mod` means Command on macOS and Control on Windows/Linux. Settings shows the
+real key for your system and accepts it. Changing tabs uses `Ctrl+Tab` on every
+system because macOS keeps `Cmd+Tab` for switching applications. The other tokens
 are explicit: `Ctrl`, `Alt`, `Shift`, `Tab`, `Escape`, `Enter`, `Backspace`,
 `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, or one
 ASCII letter/digit. Tokens are separated with `+`, for example

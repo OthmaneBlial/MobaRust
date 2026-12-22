@@ -370,10 +370,10 @@ assert.deepEqual(parseQuickConnectUri("rdp://fixture@example.invalid:3389"), {
   port: 3389,
   username: "fixture",
 });
-assert.throws(
-  () => parseQuickConnectUri("vnc://viewer@example.invalid:5900"),
-  new RegExp(EXPERIMENTAL_VNC_TARGET_ERROR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-);
+// The address is only read here. The dialog refuses it until unencrypted VNC is allowed.
+const remoteVnc = parseQuickConnectUri("vnc://viewer@example.invalid:5900");
+assert.equal(experimentalDesktopTargetError(remoteVnc.protocol, remoteVnc.host), EXPERIMENTAL_VNC_TARGET_ERROR);
+assert.equal(experimentalDesktopTargetError(remoteVnc.protocol, remoteVnc.host, true), null);
 assert.throws(
   () => parseQuickConnectUri("rdp://fixture:secret@127.0.0.1:3389"),
   /Passwords in URIs are not accepted/,

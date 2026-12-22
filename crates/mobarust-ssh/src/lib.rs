@@ -1038,6 +1038,9 @@ pub struct RemoteMonitorSnapshot {
     pub memory_available_bytes: Option<u64>,
     pub root_disk_used_percent: Option<u8>,
     pub process_count: Option<u64>,
+    pub cpu_used_percent: Option<f64>,
+    /// Monitoring software whose usual files exist on the host.
+    pub monitoring_tools: Vec<String>,
     pub supported_metrics: Vec<String>,
 }
 
@@ -1051,7 +1054,7 @@ struct RemoteCommandOutput {
 // This string is intentionally constant. User input never reaches a remote
 // shell through the monitoring API. Every individual metric is optional so a
 // BSD host, a minimal appliance, or a host without /proc can degrade cleanly.
-const REMOTE_MONITOR_COMMAND: &[u8] = br#"sh -c 'printf "__MOBARUST__hostname=%s\n" "$(hostname 2>/dev/null || true)"; printf "__MOBARUST__kernel=%s\n" "$(uname -sr 2>/dev/null || true)"; if [ -r /proc/uptime ]; then read uptime_seconds uptime_rest < /proc/uptime; printf "__MOBARUST__uptime_seconds=%s\n" "$uptime_seconds"; fi; if [ -r /proc/loadavg ]; then read load_one load_two load_three load_rest < /proc/loadavg; printf "__MOBARUST__load=%s,%s,%s\n" "$load_one" "$load_two" "$load_three"; elif command -v sysctl >/dev/null 2>&1; then load_line=$(sysctl -n vm.loadavg 2>/dev/null || true); set -- $load_line; printf "__MOBARUST__load=%s,%s,%s\n" "$(printf %s "$1" | tr -d "{}")" "$2" "$3"; fi; if [ -r /proc/meminfo ]; then mem_total=$(grep ^MemTotal: /proc/meminfo 2>/dev/null || true); set -- $mem_total; printf "__MOBARUST__mem_total_kib=%s\n" "$2"; mem_available=$(grep ^MemAvailable: /proc/meminfo 2>/dev/null || true); set -- $mem_available; printf "__MOBARUST__mem_available_kib=%s\n" "$2"; elif command -v sysctl >/dev/null 2>&1; then printf "__MOBARUST__mem_total_bytes=%s\n" "$(sysctl -n hw.memsize 2>/dev/null || true)"; fi; disk_line=$(df -P / 2>/dev/null | tail -n 1 || true); set -- $disk_line; printf "__MOBARUST__disk_root_used_percent=%s\n" "$(printf %s "$5" | tr -d "%")"; if command -v ps >/dev/null 2>&1; then printf "__MOBARUST__process_count=%s\n" "$(ps -e 2>/dev/null | tail -n +2 | wc -l | tr -d " ")"; fi'"#;
+const REMOTE_MONITOR_COMMAND: &[u8] = br#"sh -c 'if [ -r /proc/stat ]; then read cpu_label cpu_ticks < /proc/stat; printf "__MOBARUST__cpu_before=%s\n" "$cpu_ticks"; fi; printf "__MOBARUST__hostname=%s\n" "$(hostname 2>/dev/null || true)"; printf "__MOBARUST__kernel=%s\n" "$(uname -sr 2>/dev/null || true)"; if [ -r /proc/uptime ]; then read uptime_seconds uptime_rest < /proc/uptime; printf "__MOBARUST__uptime_seconds=%s\n" "$uptime_seconds"; fi; if [ -r /proc/loadavg ]; then read load_one load_two load_three load_rest < /proc/loadavg; printf "__MOBARUST__load=%s,%s,%s\n" "$load_one" "$load_two" "$load_three"; elif command -v sysctl >/dev/null 2>&1; then load_line=$(sysctl -n vm.loadavg 2>/dev/null | tr -d "{}" | tr , .); set -- $load_line; printf "__MOBARUST__load=%s,%s,%s\n" "$1" "$2" "$3"; fi; if [ -r /proc/meminfo ]; then mem_total=$(grep ^MemTotal: /proc/meminfo 2>/dev/null || true); set -- $mem_total; printf "__MOBARUST__mem_total_kib=%s\n" "$2"; mem_available=$(grep ^MemAvailable: /proc/meminfo 2>/dev/null || true); set -- $mem_available; printf "__MOBARUST__mem_available_kib=%s\n" "$2"; elif command -v sysctl >/dev/null 2>&1; then printf "__MOBARUST__mem_total_bytes=%s\n" "$(sysctl -n hw.memsize 2>/dev/null || true)"; fi; disk_line=$(df -P / 2>/dev/null | tail -n 1 || true); set -- $disk_line; printf "__MOBARUST__disk_root_used_percent=%s\n" "$(printf %s "$5" | tr -d "%")"; if command -v ps >/dev/null 2>&1; then printf "__MOBARUST__process_count=%s\n" "$(ps -e 2>/dev/null | tail -n +2 | wc -l | tr -d " ")"; fi; for entry in "Nagios:/usr/local/nagios" "Nagios:/usr/lib/nagios" "Nagios:/usr/lib64/nagios" "Icinga:/etc/icinga2" "Icinga:/etc/icinga" "Zabbix:/etc/zabbix" "Prometheus node_exporter:/usr/bin/node_exporter" "Prometheus node_exporter:/usr/local/bin/node_exporter" "Prometheus node_exporter:/usr/bin/prometheus-node-exporter" "Netdata:/etc/netdata" "Netdata:/opt/netdata" "Splunk:/opt/splunkforwarder" "Splunk:/opt/splunk" "Telegraf:/etc/telegraf" "Datadog:/etc/datadog-agent" "Checkmk:/etc/check_mk" "Checkmk:/omd" "Munin:/etc/munin" "collectd:/etc/collectd" "collectd:/etc/collectd.conf"; do if [ -e "${entry#*:}" ]; then printf "__MOBARUST__tool=%s\n" "${entry%%:*}"; fi; done; if [ -r /proc/stat ]; then sleep 1; read cpu_label cpu_ticks < /proc/stat; printf "__MOBARUST__cpu_after=%s\n" "$cpu_ticks"; elif command -v ps >/dev/null 2>&1; then printf "__MOBARUST__cpu_processes=%s\n" "$(ps -A -o pcpu= 2>/dev/null | tr , . | awk "{total += \$1} END {print total}")"; printf "__MOBARUST__cpu_cores=%s\n" "$(sysctl -n hw.ncpu 2>/dev/null || true)"; fi'"#;
 
 /// A server-initiated channel created by an SSH remote `-R` forward.
 ///
@@ -4109,6 +4112,11 @@ fn parse_remote_monitor_snapshot(stdout: &[u8]) -> Result<RemoteMonitorSnapshot,
     let mut memory_available_bytes = None;
     let mut root_disk_used_percent = None;
     let mut process_count = None;
+    let mut cpu_before = None;
+    let mut cpu_after = None;
+    let mut cpu_processes = None::<f64>;
+    let mut cpu_cores = None::<f64>;
+    let mut monitoring_tools = Vec::new();
 
     for line in text.lines() {
         let Some((key, raw_value)) = line
@@ -4124,7 +4132,10 @@ fn parse_remote_monitor_snapshot(stdout: &[u8]) -> Result<RemoteMonitorSnapshot,
         match key {
             "hostname" => hostname = bounded_monitor_text(value),
             "kernel" => kernel = bounded_monitor_text(value),
-            "uptime_seconds" => uptime_seconds = value.parse().ok(),
+            // Linux reports hundredths of a second too.
+            "uptime_seconds" => {
+                uptime_seconds = value.split('.').next().and_then(|whole| whole.parse().ok());
+            }
             "load" => {
                 let values = value
                     .split(',')
@@ -4155,9 +4166,34 @@ fn parse_remote_monitor_snapshot(stdout: &[u8]) -> Result<RemoteMonitorSnapshot,
                 root_disk_used_percent = value.parse::<u8>().ok().filter(|percent| *percent <= 100);
             }
             "process_count" => process_count = value.parse().ok(),
+            "cpu_before" => cpu_before = parse_cpu_ticks(value),
+            "cpu_after" => cpu_after = parse_cpu_ticks(value),
+            "cpu_processes" => cpu_processes = value.parse().ok(),
+            "cpu_cores" => cpu_cores = value.parse().ok(),
+            "tool" => {
+                if let Some(tool) = bounded_monitor_text(value)
+                    && monitoring_tools.len() < 16
+                    && !monitoring_tools.contains(&tool)
+                {
+                    monitoring_tools.push(tool);
+                }
+            }
             _ => {}
         }
     }
+
+    let cpu_used_percent = match (cpu_before, cpu_after, cpu_processes, cpu_cores) {
+        (Some((busy_before, total_before)), Some((busy_after, total_after)), ..)
+            if total_after > total_before && busy_after >= busy_before =>
+        {
+            Some((busy_after - busy_before) as f64 * 100.0 / (total_after - total_before) as f64)
+        }
+        // Without /proc/stat, processes report a share of one core each.
+        (_, _, Some(sum), Some(cores)) if cores >= 1.0 => Some(sum / cores),
+        _ => None,
+    }
+    .filter(|percent| percent.is_finite())
+    .map(|percent| percent.clamp(0.0, 100.0));
 
     let mut supported_metrics = Vec::new();
     if hostname.is_some() {
@@ -4184,6 +4220,9 @@ fn parse_remote_monitor_snapshot(stdout: &[u8]) -> Result<RemoteMonitorSnapshot,
     if process_count.is_some() {
         supported_metrics.push("processes".to_owned());
     }
+    if cpu_used_percent.is_some() {
+        supported_metrics.push("cpu".to_owned());
+    }
     if supported_metrics.is_empty() {
         return Err(SshError::RemoteMonitorUnsupported);
     }
@@ -4197,8 +4236,25 @@ fn parse_remote_monitor_snapshot(stdout: &[u8]) -> Result<RemoteMonitorSnapshot,
         memory_available_bytes,
         root_disk_used_percent,
         process_count,
+        cpu_used_percent,
+        monitoring_tools,
         supported_metrics,
     })
+}
+
+/// Busy and total ticks from the first line of `/proc/stat`.
+fn parse_cpu_ticks(value: &str) -> Option<(u64, u64)> {
+    // Guest time, after the eighth column, is already counted in user time.
+    let ticks = value
+        .split_whitespace()
+        .take(8)
+        .map(|tick| tick.parse::<u64>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    let total = ticks
+        .iter()
+        .try_fold(0_u64, |sum, tick| sum.checked_add(*tick))?;
+    let idle = ticks.get(3)?.saturating_add(*ticks.get(4).unwrap_or(&0));
+    Some((total.saturating_sub(idle), total))
 }
 
 fn bounded_monitor_text(value: &str) -> Option<String> {
@@ -5134,7 +5190,7 @@ mod tests {
     #[test]
     fn remote_monitor_parser_keeps_optional_metrics_and_converts_memory() {
         let snapshot = parse_remote_monitor_snapshot(
-            b"noise from a login banner\n__MOBARUST__hostname=fixture-sshd\n__MOBARUST__kernel=Linux 6.1\n__MOBARUST__uptime_seconds=42\n__MOBARUST__load=0.10,0.20,0.30\n__MOBARUST__mem_total_kib=2048\n__MOBARUST__mem_available_kib=1024\n__MOBARUST__disk_root_used_percent=37\n__MOBARUST__process_count=9\n",
+            b"noise from a login banner\n__MOBARUST__hostname=fixture-sshd\n__MOBARUST__kernel=Linux 6.1\n__MOBARUST__uptime_seconds=42.17\n__MOBARUST__load=0.10,0.20,0.30\n__MOBARUST__mem_total_kib=2048\n__MOBARUST__mem_available_kib=1024\n__MOBARUST__disk_root_used_percent=37\n__MOBARUST__process_count=9\n",
         )
         .unwrap();
 
@@ -5146,6 +5202,29 @@ mod tests {
         assert_eq!(snapshot.process_count, Some(9));
         assert_eq!(snapshot.load_average, Some([0.10, 0.20, 0.30]));
         assert!(snapshot.supported_metrics.contains(&"memory".to_owned()));
+    }
+
+    #[test]
+    fn remote_monitor_parser_measures_cpu_and_lists_monitoring_tools_once() {
+        let linux = parse_remote_monitor_snapshot(
+            b"__MOBARUST__cpu_before=100 0 100 700 100 0 0 0 50 0\n__MOBARUST__tool=Nagios\n__MOBARUST__tool=Nagios\n__MOBARUST__tool=Zabbix\n__MOBARUST__cpu_after=130 0 120 740 110 0 0 0 60 0\n",
+        )
+        .unwrap();
+        assert_eq!(linux.cpu_used_percent, Some(50.0));
+        assert_eq!(linux.monitoring_tools, ["Nagios", "Zabbix"]);
+
+        let bsd = parse_remote_monitor_snapshot(
+            b"__MOBARUST__cpu_processes=120.5\n__MOBARUST__cpu_cores=4\n",
+        )
+        .unwrap();
+        assert_eq!(bsd.cpu_used_percent, Some(30.125));
+
+        // A counter reset between the two readings is not a measurement.
+        let reset = parse_remote_monitor_snapshot(
+            b"__MOBARUST__hostname=fixture\n__MOBARUST__cpu_before=9 9 9 9\n__MOBARUST__cpu_after=1 1 1 1\n",
+        )
+        .unwrap();
+        assert_eq!(reset.cpu_used_percent, None);
     }
 
     #[test]

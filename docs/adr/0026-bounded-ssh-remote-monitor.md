@@ -9,8 +9,13 @@ Accepted and implemented for the one-shot SSH monitor surface.
 MobaRust collects a remote system snapshot only through a fixed, native-owned
 read-only query. The frontend sends a terminal identifier, never shell text.
 The query emits a small set of tagged fields for hostname, kernel, uptime,
-load, memory, root filesystem usage, and process count where the host exposes
-the required standard capability.
+load, CPU use, memory, root filesystem usage, and process count where the host
+exposes the required standard capability. It also tests a fixed list of paths
+and names the monitoring tools it finds, such as Nagios, Icinga, Zabbix or
+Netdata. It does not read their data.
+
+CPU use compares two readings of `/proc/stat` taken one second apart. Hosts
+without it use the process total from `ps` divided by the number of cores.
 
 The native SSH layer bounds combined stdout and stderr to 64 KiB and bounds the
 whole operation to six seconds. A non-zero command status is reported as a
@@ -20,8 +25,13 @@ The UI requests one snapshot when opened and refreshes only on an explicit
 button press by default. An operator may explicitly enable live refresh at a
 bounded 15-, 30-, or 60-second interval. The scheduler waits for each native
 request to finish before scheduling the next one, so requests cannot overlap;
-leaving the monitor view or changing sessions cancels the next scheduled
-refresh.
+leaving the monitor view cancels the next scheduled refresh.
+
+The view compares every open SSH connection, as a table or as gauges, or shows
+the selected one alone. It reads at most four connections at the same time.
+Readings live only while the view is open. Selecting a value opens the terminal
+it belongs to. A reading always describes the server the tab is connected to:
+an `ssh` started inside that terminal is not followed.
 
 ## Why
 

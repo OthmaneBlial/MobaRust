@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from "react";
+import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import { readClipboardText, terminalRightClick } from "./clipboard";
+import { DETACHED_INIT, DETACHED_MESSAGE, DETACHED_OPTIONS, DETACHED_OUTPUT, type DetachedInit, type DetachedMessage, type DetachedOptions } from "./detached-windows";
+import { matchesShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
+import { createOrderedSender, listenTerminalInput } from "./terminal-input";
+import { createTerminalHttpLinkProvider } from "./terminal-links";
+import { shouldConfirmTerminalPaste } from "./terminal-paste";
+import { createWheelZoom } from "./terminal-zoom";
+import { confirmAction } from "./text-prompt";
+
+/** The whole content of a window that shows one terminal of the main window. */
+export function DetachedTerminal({ id }: { id: string }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [options, setOptions] = useState<DetachedOptions | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let disposed = false;
+    let current: DetachedOptions | null = null;
+    const stops: UnlistenFn[] = [];
+    const mac = usesMacShortcuts();
+    const send = (message: DetachedMessage) => emitTo("main", DETACHED_MESSAGE, { ...message, id });
+    const terminal = new Terminal({ allowProposedApi: true, cursorStyle: "bar", lineHeight: 1.35 });
+    const fitAddon = new FitAddon();
+    terminal.loadAddon(fitAddon);
+    terminal.open(host);
+
+    const apply = (next: DetachedOptions) => {
+      current = next;
+      terminal.options = next.terminal;
+      document.documentElement.dataset.theme = next.colorTheme;
+      document.documentElement.style.colorScheme = next.colorTheme;
+      setOptions(next);
+    };
+    const fit = () => {
+      if (!current || !host.clientWidth || !host.clientHeight) return;
+      fitAddon.fit();
+      void send({ kind: "resize", cols: terminal.cols, rows: terminal.rows });
+    };
+    const observer = new ResizeObserver(fit);
+    const type = createOrderedSender((data) => send({ kind: "input", data }));
+    // The main window answers what programs ask the terminal; only typing is sent from here.
+    const input = listenTerminalInput(terminal, (data, fromUser) => { if (fromUser !== false) type(data); });
+
+    const paste = async (read: () => string | Promise<string>) => {
+      try {
+        const text = await read();
+        if (!text || disposed) return;
+        if (shouldConfirmTerminalPaste(text, current?.confirmMultilinePaste ?? true)
+          && !await confirmAction("This paste contains multiple lines. The receiving shell may execute them. Send it?")) return;
+        await send({ kind: "paste", text });
+        setError(null);
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        terminal.focus();
+      }
+    };
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(terminal.getSelection());
+        setError(null);
+      } catch {
+        setError("The selection could not be copied.");
+      }
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void paste(() => event.clipboardData?.getData("text/plain") ?? "");
+    };
+    const onContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!current?.rightClickPaste) return;
+      if (terminalRightClick(terminal, current.copyOnSelect) === "paste") void paste(readClipboardText);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Reloading would drop the copied screen. The shell still gets the key.
+      if (event.key === "F5" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "r")) event.preventDefault();
+      if (!mac && matchesShortcut(event, "Ctrl+Shift+C")) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (terminal.hasSelection()) void copy();
+        return;
+      }
+      const zooms = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      const action = !zooms || event.altKey ? null : event.key === "=" || event.key === "+" ? "increase" : event.key === "-" ? "decrease" : event.key === "0" ? "reset" : null;
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void send({ kind: "zoom", action });
+    };
+    const onWheel = createWheelZoom(mac, (action) => void send({ kind: "zoom", action }));
+    const selectionCopy = terminal.onSelectionChange(() => { if (current?.copyOnSelect && terminal.hasSelection()) void copy(); });
+    const links = terminal.registerLinkProvider(createTerminalHttpLinkProvider(
+      (line) => terminal.buffer.active.getLine(line),
+      async (url) => { if (await confirmAction(`Open this external URL?\n\n${url}`) && !disposed) window.open(url, "_blank", "noopener,noreferrer"); },
+    ));
+    host.addEventListener("paste", onPaste, true);
+    host.addEventListener("contextmenu", onContextMenu, true);
+    host.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    window.addEventListener("keydown", onKeyDown, true);
+
+    void (async () => {
+      try {
+        stops.push(
+          await listen<DetachedInit>(DETACHED_INIT, ({ payload }) => {
+            apply(payload.options);
+            terminal.reset();
+            // The copied screen was laid out at this size; resize only after it is drawn.
+            terminal.resize(payload.cols, payload.rows);
+            terminal.write(payload.screen, () => {
+              if (disposed) return;
+              observer.observe(host);
+              fit();
+              terminal.focus();
+            });
+          }),
+          await listen<string>(DETACHED_OUTPUT, ({ payload }) => terminal.write(payload)),
+          await listen<DetachedOptions>(DETACHED_OPTIONS, ({ payload }) => {
+            apply(payload);
+            window.requestAnimationFrame(fit);
+          }),
+        );
+        if (disposed) stops.forEach((stop) => stop());
+        else await send({ kind: "ready" });
+      } catch (reason) {
+        setError(String(reason));
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      stops.forEach((stop) => stop());
+      observer.disconnect();
+      input.dispose();
+      selectionCopy.dispose();
+      links.dispose();
+      host.removeEventListener("paste", onPaste, true);
+      host.removeEventListener("contextmenu", onContextMenu, true);
+      host.removeEventListener("wheel", onWheel, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      terminal.dispose();
+    };
+  }, [id]);
+
+  return <main className={`app-shell detached-window theme-${options?.colorTheme ?? "dark"}`}>
+    <header className="detached-bar">
+      <strong>{options?.label ?? "Terminal"}</strong>
+      {error && <span role="alert">{error}</span>}
+      <button type="button" className="outline-button" title="Return this terminal to the main window. The session keeps running." onClick={() => void emitTo("main", DETACHED_MESSAGE, { kind: "attach", id })}>Bring back</button>
+    </header>
+    <div className="detached-host" style={{ background: options?.terminal.theme?.background }} ref={hostRef} role="group" aria-label={`${options?.label ?? "Terminal"} terminal`} />
+  </main>;
+}

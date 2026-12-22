@@ -26,6 +26,15 @@ export function formatShortcut(shortcut: string): string {
   }).join(" ");
 }
 
+/** Settings show the real key name of this computer; `Mod` stays the stored form. */
+export function shortcutToText(shortcut: string): string {
+  return shortcut.replace(/\bMod\b/, usesMacShortcuts() ? "Cmd" : "Ctrl");
+}
+
+export function shortcutFromText(text: string): string {
+  return text.replace(usesMacShortcuts() ? /\b(?:Cmd|Command)\b/i : /\bCtrl\b/i, "Mod");
+}
+
 /** Inside a terminal on Windows and Linux, Ctrl+letter belongs to the shell, so
  * a Ctrl+letter app shortcut answers to Ctrl+Shift+letter there instead. */
 export function matchesTerminalShortcut(event: KeyboardEvent, shortcut: string): boolean {
@@ -46,6 +55,7 @@ export function fixedShortcuts(): Array<[string, string]> {
     ["Swap with next pane", formatShortcut("Mod+Shift+X")],
     ["Broadcast input", formatShortcut("Mod+Shift+D")],
     ["Focus mode", formatShortcut("Mod+Shift+Enter")],
+    ["Terminal text size", `${formatShortcut("Ctrl")} scroll, ${formatShortcut("Mod")} + / − / 0`],
     ...(mac ? [] : [["Copy / paste in terminal", "Ctrl Shift C / Ctrl Shift V"] as [string, string]]),
   ];
 }

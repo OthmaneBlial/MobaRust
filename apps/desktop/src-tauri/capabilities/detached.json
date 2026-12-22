@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "detached",
+  "description": "A window that shows one terminal: it only exchanges events with the main window",
+  "windows": [
+    "detached-*"
+  ],
+  "permissions": [
+    "core:event:default"
+  ]
+}

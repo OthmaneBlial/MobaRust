@@ -49,10 +49,11 @@ A file produced by MobaXterm itself still needs to be checked.
    tab also shows a resizable Files panel beside the terminal. The panel
    remembers its width and whether it is open.
 
-**Quick connect** accepts `user@host:port` and
-`user@[IPv6 address]:port`. Press Enter to fill in the form, check the
-authentication settings and choose **Connect SSH**. After connecting you can
-name the profile to save it.
+The box at the top of the window connects to `user@host:port` or
+`user@[IPv6 address]:port` without saving. **New connection** has all the
+options; give the connection a name there to save it. Right-click the server
+list to create folders, and drag sessions to arrange them. Right-click a tab to
+move its terminal to its own window.
 
 For a PuTTY key, choose **Private key
 path** and enter the path to the `.ppk`. PPK v2 and v3 are supported. MobaRust asks
@@ -88,7 +89,7 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
 ### Forward an X11 application over SSH
 
 Start an X server on your computer. On macOS, XQuartz provides one. Enable
-**SSH X11 forwarding** in **Quick connect** and enter the actual address your
+**SSH X11 forwarding** in **New connection** and enter the actual address your
 X server listens on. Use a numeric loopback address like
 `tcp://127.0.0.1:6000`, or an absolute `unix://` socket path on macOS and Linux.
 The terminal explains when the local display is unavailable.

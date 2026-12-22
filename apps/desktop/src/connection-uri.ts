@@ -1,5 +1,3 @@
-import { experimentalDesktopTargetError } from "./connection-safety.ts";
-
 export type QuickConnectUriProtocol = "ssh" | "telnet" | "rdp" | "vnc";
 
 export type QuickConnectUri = {
@@ -16,15 +14,18 @@ function containsControlCharacter(value: string): boolean {
   });
 }
 
-export function parseQuickConnectUri(value: string): QuickConnectUri {
+/** Reads a URI, `user@host:port`, or a plain host. Without a scheme it uses `defaultProtocol`. */
+export function parseQuickConnectUri(value: string, defaultProtocol: QuickConnectUriProtocol = "ssh"): QuickConnectUri {
   const input = value.trim();
-  if (!input) throw new Error("Enter user@host:port or an SSH, Telnet, RDP, or VNC URI.");
+  if (!input) throw new Error("Enter user@host, a host name, or an ssh://, telnet://, rdp:// or vnc:// address.");
   if (containsControlCharacter(input)) throw new Error("The connection address is invalid.");
   let parsed: URL;
   try {
-    parsed = new URL(!input.includes("://") && input.includes("@") ? `ssh://${input}` : input);
+    // A bare IPv6 address needs brackets before it can be read as a URL.
+    const address = input.replace(/^([^@]*@)?([0-9a-f]*:[0-9a-f:.]*:[0-9a-f:.]*)$/i, "$1[$2]");
+    parsed = new URL(input.includes("://") ? input : `${defaultProtocol}://${address}`);
   } catch {
-    throw new Error("The URI format is invalid.");
+    throw new Error("The connection address is invalid. Use user@host, host:port, or an ssh:// address.");
   }
   const protocol = parsed.protocol.slice(0, -1) as QuickConnectUriProtocol;
   if (!["ssh", "telnet", "rdp", "vnc"].includes(protocol)) {
@@ -48,8 +49,6 @@ export function parseQuickConnectUri(value: string): QuickConnectUri {
   if (!host || containsControlCharacter(host) || containsControlCharacter(username)) {
     throw new Error("The URI host or username is invalid.");
   }
-  const targetError = experimentalDesktopTargetError(protocol, host);
-  if (targetError) throw new Error(targetError);
   const port = parsed.port ? Number(parsed.port) : ({ ssh: 22, telnet: 23, rdp: 3389, vnc: 5900 }[protocol] ?? 0);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("The URI port must be between 1 and 65535.");

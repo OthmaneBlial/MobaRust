@@ -71,16 +71,19 @@ export function pushClosed<T>(stack: T[], item: T): T[] {
 
 export type FolderNode = { path: string; name: string; depth: number; total: number };
 
-/** Every folder path (including ancestors of "A/B/C") with its subtree size. */
-export function folderTree(folders: string[]): FolderNode[] {
+/** Every folder path (including ancestors of "A/B/C") with its subtree size.
+ * `created` lists folders to show even while they hold no session. */
+export function folderTree(folders: string[], created: string[] = []): FolderNode[] {
   const totals = new Map<string, number>();
-  for (const folder of folders) {
+  const count = (folder: string, sessions: number) => {
     const parts = folder.split("/").map((part) => part.trim()).filter(Boolean);
     for (let index = 1; index <= parts.length; index += 1) {
       const path = parts.slice(0, index).join("/");
-      totals.set(path, (totals.get(path) ?? 0) + 1);
+      totals.set(path, (totals.get(path) ?? 0) + sessions);
     }
-  }
+  };
+  for (const folder of folders) count(folder, 1);
+  for (const folder of created) count(folder, 0);
   return [...totals.entries()]
     .sort(([first], [second]) => first.localeCompare(second, undefined, { sensitivity: "base" }))
     .map(([path, total]) => {
@@ -96,6 +99,28 @@ export function normalizeFolder(folder: string | null | undefined, fallback: str
 
 export function inFolder(folder: string, path: string): boolean {
   return folder === path || folder.startsWith(`${path}/`);
+}
+
+/** The path a folder or anything below it gets when `from` becomes `to`. */
+export function movedFolder(folder: string, from: string, to: string): string {
+  return inFolder(folder, from) ? normalizeFolder(`${to}${folder.slice(from.length)}`, "") : folder;
+}
+
+/** Sessions the user placed by hand come first, in that order; the rest follow by name. */
+export function orderSessions<T extends { id?: string; name: string }>(rows: T[], order: string[]): T[] {
+  const places = new Map(order.map((id, index) => [id, index]));
+  const place = (row: T) => places.get(row.id ?? "") ?? Number.MAX_SAFE_INTEGER;
+  return [...rows].sort((first, second) => place(first) - place(second)
+    || first.name.localeCompare(second.name, undefined, { numeric: true, sensitivity: "base" }));
+}
+
+/** A new order that puts `id` before or after `target` among its visible siblings. */
+export function placeSession(order: string[], siblings: string[], id: string, target: string, after: boolean): string[] {
+  const placed = siblings.filter((sibling) => sibling !== id);
+  const index = placed.indexOf(target);
+  if (index < 0) return order;
+  placed.splice(index + (after ? 1 : 0), 0, id);
+  return [...order.filter((entry) => !placed.includes(entry)), ...placed];
 }
 
 export function sshSessionIdsByFolder(rows: { id?: string; type: string; folder?: string | null }[]): Map<string, string[]> {

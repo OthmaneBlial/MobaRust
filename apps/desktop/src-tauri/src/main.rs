@@ -240,7 +240,6 @@ struct RemoteDesktopClipboardRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PortableVaultStatus {
-    enabled: bool,
     unlocked: bool,
     exists: bool,
     path: String,
@@ -248,7 +247,6 @@ struct PortableVaultStatus {
 
 #[derive(Clone)]
 struct PortableVaultState {
-    enabled: bool,
     path: PathBuf,
     vault: Arc<Mutex<Option<PortableVault>>>,
 }
@@ -1065,7 +1063,6 @@ fn portable_vault_status_for(state: &PortableVaultState) -> Result<PortableVault
         .lock()
         .map_err(|_| "portable vault state lock poisoned".to_owned())?;
     Ok(PortableVaultStatus {
-        enabled: state.enabled,
         unlocked: vault.is_some(),
         exists: state.path.is_file(),
         path: state.path.display().to_string(),
@@ -1084,9 +1081,6 @@ fn portable_vault_create(
     state: State<'_, PortableVaultState>,
     payload: PortableVaultPassphraseRequest,
 ) -> Result<PortableVaultStatus, String> {
-    if !state.enabled {
-        return Err("portable mode is disabled; place portable.flag beside the executable".into());
-    }
     let passphrase = SecretMaterial::from_zeroizing(payload.passphrase);
     let vault =
         PortableVault::create(&state.path, &passphrase).map_err(|error| error.to_string())?;
@@ -1104,9 +1098,6 @@ fn portable_vault_unlock(
     state: State<'_, PortableVaultState>,
     payload: PortableVaultPassphraseRequest,
 ) -> Result<PortableVaultStatus, String> {
-    if !state.enabled {
-        return Err("portable mode is disabled; place portable.flag beside the executable".into());
-    }
     let passphrase = SecretMaterial::from_zeroizing(payload.passphrase);
     let vault = PortableVault::open(&state.path, &passphrase).map_err(|error| error.to_string())?;
     let mut current = state
@@ -2593,14 +2584,12 @@ fn main() {
                 }
             }
             let portable_dir = detect_portable_data_dir();
-            let (data_dir, portable_enabled) = match portable_dir {
-                Some(path) => (path, true),
-                None => (
-                    app.path()
-                        .app_local_data_dir()
-                        .map_err(|error| error.to_string())?,
-                    false,
-                ),
+            let data_dir = match portable_dir {
+                Some(path) => path,
+                None => app
+                    .path()
+                    .app_local_data_dir()
+                    .map_err(|error| error.to_string())?,
             };
             let platform_vault = PlatformVault::default();
             let portable_vault = Arc::new(Mutex::new(None));
@@ -2610,7 +2599,6 @@ fn main() {
                 portable: Arc::clone(&portable_vault),
             });
             app.manage(PortableVaultState {
-                enabled: portable_enabled,
                 path: data_dir.join("vault.bin"),
                 vault: portable_vault,
             });
@@ -2751,10 +2739,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building MobaRust");
     desktop.run(move |app, event| match event {
+        // A terminal in its own window closes alone; only the main window quits.
         RunEvent::WindowEvent {
+            label,
             event: WindowEvent::CloseRequested { api, .. },
             ..
-        } if !exit_ready.load(Ordering::Acquire) => {
+        } if label == "main" && !exit_ready.load(Ordering::Acquire) => {
             api.prevent_close();
             app.exit(0);
         }
