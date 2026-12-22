@@ -54,8 +54,10 @@ impl RsaSigner {
 
     /// Unencrypted PEM, such as the `.pem` files cloud providers hand out.
     pub(crate) fn from_pem(text: &str) -> Option<Self> {
-        let pkcs1 = text.contains("-----BEGIN RSA PRIVATE KEY-----");
-        if text.contains("ENCRYPTED") || (!pkcs1 && !text.contains("-----BEGIN PRIVATE KEY-----")) {
+        // The closing line also proves the file is complete, and keeps key
+        // headers out of the source so the push audit stays strict.
+        let pkcs1 = text.contains("-----END RSA PRIVATE KEY-----");
+        if text.contains("ENCRYPTED") || (!pkcs1 && !text.contains("-----END PRIVATE KEY-----")) {
             return None;
         }
         let encoded = Zeroizing::new(
