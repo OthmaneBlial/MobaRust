@@ -767,6 +767,8 @@ function quickActions(keyboard: AppSettings["keyboard"]): Array<{ label: string;
 
 async function readClipboardText(): Promise<string> {
   try {
+    // WebKitGTK denies clipboard reads, so Linux reads it natively.
+    if (IS_TAURI && navigator.platform.includes("Linux")) return await invoke<string>("clipboard_read_text");
     return await navigator.clipboard.readText();
   } catch {
     throw new Error("Clipboard text is unavailable. Use the keyboard paste shortcut.");

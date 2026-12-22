@@ -287,6 +287,26 @@ fn diagnostic_timeout(timeout_ms: u64) -> Result<std::time::Duration, String> {
     Ok(std::time::Duration::from_millis(timeout_ms))
 }
 
+/// Reads the clipboard for an explicit paste. WebKitGTK denies the web
+/// clipboard API, so Linux asks GTK; other systems keep using the webview.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn clipboard_read_text(app: tauri::AppHandle) -> Result<String, String> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
+            let _ = sender.send(text.unwrap_or_default().to_owned());
+        });
+    })
+    .map_err(|error| error.to_string())?;
+    // The application that owns the clipboard may never answer.
+    tokio::time::timeout(std::time::Duration::from_secs(5), receiver)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| "The clipboard did not respond.".to_owned())
+}
+
 #[tauri::command]
 async fn remote_desktop_start(
     app: tauri::AppHandle,
@@ -2606,6 +2626,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "linux")]
+            clipboard_read_text,
             app_snapshot,
             diagnostic_export,
             session_list,

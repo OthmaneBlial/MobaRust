@@ -2866,6 +2866,7 @@ name = "mobarust"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "gtk",
  "libc",
  "mobarust-core",
  "mobarust-network",
