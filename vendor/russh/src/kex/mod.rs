@@ -129,6 +129,8 @@ pub(crate) enum KexProgress<T> {
         /// anyone vouches for it. Collapsing them would leave the second
         /// question unasked.
         server_host_certificate: Option<Certificate>,
+        /// Raw host key blob and exchange-hash signature, as received (client only).
+        host_key_proof: Option<(bytes::Bytes, bytes::Bytes)>,
         newkeys: NewKeys,
     },
 }

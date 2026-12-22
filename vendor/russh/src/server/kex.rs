@@ -161,6 +161,7 @@ impl ServerKex {
 
                     return Ok(KexProgress::Done {
                         server_host_certificate: None,
+                    host_key_proof: None,
                         newkeys,
                         server_host_key: None,
                     });
@@ -397,6 +398,7 @@ impl ServerKex {
                 debug!("new keys received");
                 Ok(KexProgress::Done {
                     server_host_certificate: None,
+                    host_key_proof: None,
                     newkeys,
                     server_host_key: None,
                 })

@@ -39,6 +39,7 @@ enum ClientKexState {
     WaitingForNewKeys {
         server_host_key: PublicKey,
         server_host_certificate: Option<Certificate>,
+        host_key_proof: (Bytes, Bytes),
         newkeys: NewKeys,
     },
 }
@@ -171,6 +172,7 @@ impl ClientKex {
 
                     return Ok(KexProgress::Done {
                         server_host_certificate: None,
+                        host_key_proof: None,
                         newkeys,
                         server_host_key: None,
                     });
@@ -327,8 +329,8 @@ impl ClientKex {
                     }
                 })?;
 
-                let signature = Bytes::decode(r)?;
-                let mut signature_reader = &signature[..];
+                let signature_blob = Bytes::decode(r)?;
+                let mut signature_reader = &signature_blob[..];
                 let signature = Signature::decode(&mut signature_reader)?;
                 ensure_end(&signature_reader)?;
                 ensure_end(r)?;
@@ -358,6 +360,7 @@ impl ClientKex {
                 self.state = ClientKexState::WaitingForNewKeys {
                     server_host_key,
                     server_host_certificate,
+                    host_key_proof: (server_host_key_blob, signature_blob),
                     newkeys,
                 };
 
@@ -369,6 +372,7 @@ impl ClientKex {
             ClientKexState::WaitingForNewKeys {
                 server_host_key,
                 server_host_certificate,
+                host_key_proof,
                 newkeys,
             } => {
                 // At this point the exchange is complete
@@ -391,6 +395,7 @@ impl ClientKex {
 
                 Ok(KexProgress::Done {
                     server_host_certificate,
+                    host_key_proof: Some(host_key_proof),
                     newkeys,
                     server_host_key: Some(server_host_key),
                 })

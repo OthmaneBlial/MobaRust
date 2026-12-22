@@ -58,6 +58,12 @@ pub enum AuthMethod {
         credential_ref: Option<String>,
     },
     Agent,
+    /// One specific local agent: a Windows named pipe or a Unix socket.
+    AgentSocket {
+        path: String,
+        #[serde(rename = "requireBinding")]
+        require_binding: bool,
+    },
     KeyboardInteractivePrompt,
     KeyboardInteractive {
         #[serde(rename = "credentialRef", alias = "credential_ref")]
@@ -339,6 +345,10 @@ pub enum SessionValidationError {
     EmptyAuthReference,
     #[error("saved private-key reference is invalid")]
     InvalidKeyReference,
+    #[error(
+        "SSH agent address must be a local pipe (\\\\.\\pipe\\name) or an absolute socket path"
+    )]
+    InvalidAgentPath,
     #[error("serial profile is invalid")]
     InvalidSerialProfile,
     #[error("Telnet profile is invalid")]
@@ -559,10 +569,25 @@ pub fn validate_session_environment(
     Ok(())
 }
 
+/// Local agents only: a `\\server\pipe` address would leave this computer.
+pub fn validate_agent_path(path: &str) -> Result<(), SessionValidationError> {
+    let pipe = path
+        .get(..9)
+        .filter(|prefix| prefix.eq_ignore_ascii_case(r"\\.\pipe\"))
+        .is_some_and(|_| path.len() > 9);
+    let socket = path.starts_with('/') && !path.starts_with("//") || path.starts_with("~/");
+    if path.len() <= 1024 && !path.chars().any(char::is_control) && (pipe || socket) {
+        Ok(())
+    } else {
+        Err(SessionValidationError::InvalidAgentPath)
+    }
+}
+
 fn validate_auth_method(auth: &AuthMethod) -> Result<(), SessionValidationError> {
     let has_control = |value: &str| value.chars().any(char::is_control);
     match auth {
         AuthMethod::None | AuthMethod::Agent | AuthMethod::KeyboardInteractivePrompt => {}
+        AuthMethod::AgentSocket { path, .. } => validate_agent_path(path)?,
         AuthMethod::Password { credential_ref }
         | AuthMethod::KeyboardInteractive { credential_ref }
             if credential_ref.trim().is_empty() =>
@@ -597,6 +622,27 @@ fn validate_auth_method(auth: &AuthMethod) -> Result<(), SessionValidationError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_paths_stay_on_this_computer() {
+        for path in [
+            r"\\.\pipe\example-ssh-agent",
+            "/run/user/1000/agent.sock",
+            "~/.agent.sock",
+        ] {
+            assert!(validate_agent_path(path).is_ok(), "{path}");
+        }
+        for path in [
+            "",
+            r"\\.\pipe\",
+            r"\\server\pipe\agent",
+            "//server/agent",
+            "agent.sock",
+            "/a\nb",
+        ] {
+            assert!(validate_agent_path(path).is_err(), "{path}");
+        }
+    }
 
     #[test]
     fn local_terminal_has_no_secret_bearing_fields() {

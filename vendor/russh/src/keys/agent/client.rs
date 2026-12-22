@@ -557,17 +557,17 @@ impl<S: AgentStream + Unpin> AgentClient<S> {
         Ok(())
     }
 
-    /// Send a custom message to the agent.
-    pub async fn extension(&mut self, typ: &[u8], ext: &[u8]) -> Result<(), Error> {
+    /// Send an extension request with raw, extension-specific contents. Any
+    /// reply other than success is an error.
+    pub async fn extension(&mut self, typ: &[u8], contents: &[u8]) -> Result<(), Error> {
         self.buf.clear();
         self.buf.resize(4, 0);
         msg::EXTENSION.encode(&mut self.buf)?;
         typ.encode(&mut self.buf)?;
-        ext.encode(&mut self.buf)?;
+        self.buf.extend_from_slice(contents);
         let len = self.buf.len() - 4;
-        (len as u32).encode(&mut self.buf)?;
-        self.read_response().await?;
-        Ok(())
+        BigEndian::write_u32(&mut self.buf[..], len as u32);
+        self.read_success().await
     }
 
     /// Ask the agent what extensions about supported extensions.

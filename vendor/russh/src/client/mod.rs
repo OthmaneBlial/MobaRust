@@ -1893,6 +1893,7 @@ async fn reply<H: Handler>(
                 KexProgress::Done {
                     server_host_key,
                     server_host_certificate,
+                    host_key_proof,
                     newkeys,
                 } => {
                     debug!("kex impl has completed");
@@ -1939,6 +1940,11 @@ async fn reply<H: Handler>(
                             if !check {
                                 return Err(crate::Error::UnknownKey.into());
                             }
+                        }
+                        if let Some((host_key, signature)) = &host_key_proof {
+                            handler
+                                .host_key_accepted(host_key, &newkeys.session_id, signature)
+                                .await?;
                         }
 
                         session
@@ -2410,6 +2416,20 @@ pub trait Handler: Sized + Send {
         server_public_key: &PublicKeyOrCertificate,
     ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
         async { Ok(false) }
+    }
+
+    /// Called once per connection, after `check_server_key` accepted the key
+    /// from the initial key exchange. The arguments are the raw host key blob,
+    /// the session identifier and the raw signature the server made over it:
+    /// the inputs of OpenSSH's `session-bind@openssh.com` agent extension.
+    #[allow(unused_variables)]
+    fn host_key_accepted(
+        &mut self,
+        host_key: &[u8],
+        session_id: &[u8],
+        signature: &[u8],
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        async { Ok(()) }
     }
 
     /// Called when key exchange has completed.

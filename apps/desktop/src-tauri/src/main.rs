@@ -486,6 +486,7 @@ fn validate_session_credential_references(session: &SessionRecord) -> Result<(),
             } => vec![credential_ref.as_str()],
             AuthMethod::None
             | AuthMethod::Agent
+            | AuthMethod::AgentSocket { .. }
             | AuthMethod::KeyboardInteractivePrompt
             | AuthMethod::PrivateKey { .. } => Vec::new(),
         };
@@ -1276,6 +1277,13 @@ fn session_save_ssh(
     } = request;
     let auth = match request_auth {
         SshAuthRequest::Agent => AuthMethod::Agent,
+        SshAuthRequest::AgentSocket {
+            path,
+            require_binding,
+        } => AuthMethod::AgentSocket {
+            path,
+            require_binding,
+        },
         SshAuthRequest::KeyboardInteractivePrompt => AuthMethod::KeyboardInteractivePrompt,
         SshAuthRequest::Password { credential_id } if !credential_id.trim().is_empty() => {
             AuthMethod::Password {
@@ -1324,6 +1332,13 @@ fn session_save_ssh(
             .map(|jump| {
                 let auth = match jump.auth {
                     SshAuthRequest::Agent => Ok(AuthMethod::Agent),
+                    SshAuthRequest::AgentSocket {
+                        path,
+                        require_binding,
+                    } => Ok(AuthMethod::AgentSocket {
+                        path,
+                        require_binding,
+                    }),
                     SshAuthRequest::KeyboardInteractivePrompt => {
                         Ok(AuthMethod::KeyboardInteractivePrompt)
                     }

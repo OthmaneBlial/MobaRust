@@ -455,6 +455,7 @@ type SavedSession = {
 type SavedAuth =
   | { kind: "none" }
   | { kind: "agent" }
+  | { kind: "agentSocket"; path: string; requireBinding: boolean }
   | { kind: "password"; credentialRef: string }
   | { kind: "privateKey"; keyRef: string; credentialRef?: string | null }
   | { kind: "keyboardInteractive"; credentialRef: string }
@@ -516,6 +517,7 @@ function normalizeMacroRecord(record: MacroRecord): MacroRecord {
 
 type SshAuthRequest =
   | { method: "agent" }
+  | { method: "agentSocket"; path: string; requireBinding: boolean }
   | { method: "keyboardInteractivePrompt" }
   | { method: "privateKey"; path: string; passphraseCredentialId?: string }
   | { method: "password"; credentialId: string }
@@ -4974,6 +4976,7 @@ function App() {
 
 function requestFromSavedAuth(auth: SavedAuth): SshConnectRequest["auth"] | null {
   if (auth.kind === "agent") return { method: "agent" };
+  if (auth.kind === "agentSocket") return { method: "agentSocket", path: auth.path, requireBinding: auth.requireBinding };
   if (auth.kind === "keyboardInteractivePrompt") return { method: "keyboardInteractivePrompt" };
   if (auth.kind === "password" && auth.credentialRef.trim()) {
     return { method: "password", credentialId: auth.credentialRef };
@@ -6142,6 +6145,21 @@ function SnippetForm({ snippet, isNew, onSave, onDelete, onCopy }: { snippet: Sn
   </form>;
 }
 
+function AgentSocketFields({ path, requireBinding, onPath, onRequireBinding }: { path: string; requireBinding: boolean; onPath: (path: string) => void; onRequireBinding: (required: boolean) => void }) {
+  const windows = navigator.platform.includes("Win");
+  return <>
+    <label className="quick-connect-wide">
+      {windows ? "Agent pipe" : "Agent socket"}
+      <input required spellCheck={false} value={path} onChange={(event) => onPath(event.target.value)} placeholder={windows ? "\\\\.\\pipe\\example-ssh-agent" : "~/.ssh/agent.sock"} />
+      <small>Only this agent is used. MobaRust never forwards it to the server.</small>
+    </label>
+    <label className="quick-connect-wide quick-connect-check-row">
+      <input type="checkbox" checked={requireBinding} onChange={(event) => onRequireBinding(event.target.checked)} />
+      <span>Require session binding <small>proves the server's identity to the agent, and stops if the agent refuses</small></span>
+    </label>
+  </>;
+}
+
 function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
   const [name, setName] = useState(session.name);
   const [accent, setAccent] = useState(savedAccent);
@@ -6171,9 +6189,11 @@ function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, o
   const [allowInsecureVnc, setAllowInsecureVnc] = useState(session.remote_desktop_profile?.allow_insecure_vnc ?? false);
   const [desktopReconnectEnabled, setDesktopReconnectEnabled] = useState(session.remote_desktop_profile?.reconnect_enabled ?? true);
   const [desktopReconnectAttempts, setDesktopReconnectAttempts] = useState(String(session.remote_desktop_profile?.reconnect_attempts ?? 3));
-  const [authKind, setAuthKind] = useState<"agent" | "password" | "privateKey" | "keyboardInteractive" | "keyboardInteractivePrompt">(
+  const [authKind, setAuthKind] = useState<Exclude<SavedAuth["kind"], "none">>(
     session.auth.kind === "none" ? "agent" : session.auth.kind,
   );
+  const [agentPath, setAgentPath] = useState(session.auth.kind === "agentSocket" ? session.auth.path : "");
+  const [requireBinding, setRequireBinding] = useState(session.auth.kind !== "agentSocket" || session.auth.requireBinding);
   const [credentialRef, setCredentialRef] = useState(
     session.auth.kind === "password" || session.auth.kind === "keyboardInteractive" || session.auth.kind === "privateKey"
       ? session.auth.credentialRef ?? ""
@@ -6234,6 +6254,8 @@ function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, o
           return;
         }
         auth = { kind: "privateKey", keyRef, credentialRef: credentialRef.trim() || null };
+      } else if (authKind === "agentSocket") {
+        auth = { kind: "agentSocket", path: agentPath.trim(), requireBinding };
       } else {
         auth = { kind: authKind === "keyboardInteractivePrompt" ? "keyboardInteractivePrompt" : "agent" };
       }
@@ -6286,8 +6308,8 @@ function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, o
 
   const endpoint = session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
   const authLabel = isSsh
-    ? authKind === "keyboardInteractivePrompt" ? "Ask each SSH challenge" : authKind === "agent" ? "SSH agent" : authKind === "password" ? "Vault credential reference" : authKind === "keyboardInteractive" ? "Keyboard-interactive vault response" : "Private key reference"
-    : session.auth.kind === "keyboardInteractivePrompt" ? "Ask each SSH challenge" : session.auth.kind === "none" ? "No authentication" : session.auth.kind === "agent" ? "SSH agent" : session.auth.kind === "password" ? "Vault credential reference" : session.auth.kind === "keyboardInteractive" ? "Keyboard-interactive vault response" : "Private key reference";
+    ? authKind === "keyboardInteractivePrompt" ? "Ask each SSH challenge" : authKind === "agent" ? "SSH agent" : authKind === "agentSocket" ? "Specific SSH agent" : authKind === "password" ? "Vault credential reference" : authKind === "keyboardInteractive" ? "Keyboard-interactive vault response" : "Private key reference"
+    : session.auth.kind === "keyboardInteractivePrompt" ? "Ask each SSH challenge" : session.auth.kind === "none" ? "No authentication" : session.auth.kind === "agent" || session.auth.kind === "agentSocket" ? "SSH agent" : session.auth.kind === "password" ? "Vault credential reference" : session.auth.kind === "keyboardInteractive" ? "Keyboard-interactive vault response" : "Private key reference";
 
   return (
     <Modal label={`Edit ${session.name}`} onClose={() => { if (!saving) onClose(); }}>
@@ -6433,12 +6455,14 @@ function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, o
               Method
               <select value={authKind} onChange={(event) => { setAuthKind(event.target.value as typeof authKind); setAuthError(null); }}>
                 <option value="agent">Local SSH agent</option>
+                <option value="agentSocket">A specific SSH agent</option>
                 <option value="privateKey">Private key path</option>
                 <option value="password">Vault password reference</option>
                 <option value="keyboardInteractive">Keyboard-interactive vault response</option>
                 <option value="keyboardInteractivePrompt">Keyboard-interactive · ask each challenge</option>
               </select>
             </label>
+            {authKind === "agentSocket" && <AgentSocketFields path={agentPath} requireBinding={requireBinding} onPath={setAgentPath} onRequireBinding={setRequireBinding} />}
             {authKind === "privateKey" && <label className="quick-connect-wide">
               Private key path or reference
               <input value={keyRef} onChange={(event) => setKeyRef(event.target.value)} placeholder="path or approved key reference" />
@@ -6611,8 +6635,10 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
   const [port, setPort] = useState("22");
   const [username, setUsername] = useState("");
   const [protocol, setProtocol] = useState<"ssh" | "telnet" | "serial" | DesktopProtocol>("ssh");
-  const [method, setMethod] = useState<"agent" | "privateKey" | "password" | "keyboardInteractive" | "keyboardInteractivePrompt">(() => (["agent", "privateKey"] as const).find((value) => value === readUiPref("sshAuthMethod")) ?? "keyboardInteractivePrompt");
+  const [method, setMethod] = useState<SshAuthRequest["method"]>(() => (["agent", "privateKey"] as const).find((value) => value === readUiPref("sshAuthMethod")) ?? "keyboardInteractivePrompt");
   const [keyPath, setKeyPath] = useState("");
+  const [agentPath, setAgentPath] = useState("");
+  const [requireBinding, setRequireBinding] = useState(true);
   const [passphraseCredentialId, setPassphraseCredentialId] = useState("");
   const [credentialId, setCredentialId] = useState("");
   const [domain, setDomain] = useState("");
@@ -6757,6 +6783,8 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
       ? { method: "keyboardInteractivePrompt" as const }
       : method === "agent"
       ? { method: "agent" as const }
+      : method === "agentSocket"
+      ? { method: "agentSocket" as const, path: agentPath.trim(), requireBinding }
       : method === "privateKey"
         ? { method: "privateKey" as const, path: keyPath, passphraseCredentialId: passphraseCredentialId.trim() || undefined }
         : method === "keyboardInteractive"
@@ -6919,15 +6947,16 @@ function QuickConnectDialog({ error, onClose, onConnectSsh, onConnectTelnet, onC
                     </label>
                     <label className="quick-connect-wide">
                       Authentication
-                      <select value={method} onChange={(event) => setMethod(event.target.value as "agent" | "privateKey" | "password" | "keyboardInteractive" | "keyboardInteractivePrompt")}>
+                      <select value={method} onChange={(event) => setMethod(event.target.value as SshAuthRequest["method"])}>
                         <option value="keyboardInteractivePrompt">Password or one-time code</option>
                         <option value="privateKey">Private key file</option>
                         <option value="agent">SSH agent</option>
+                        <option value="agentSocket">A specific SSH agent</option>
                         <option value="password">Password saved in the vault</option>
                         <option value="keyboardInteractive">One-time response saved in the vault</option>
                       </select>
                     </label>
-                    {method === "privateKey" ? (
+                    {method === "agentSocket" ? <AgentSocketFields path={agentPath} requireBinding={requireBinding} onPath={setAgentPath} onRequireBinding={setRequireBinding} /> : method === "privateKey" ? (
                       <>
                         <label className="quick-connect-wide">
                           Private key path

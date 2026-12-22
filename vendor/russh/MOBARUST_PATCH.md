@@ -45,12 +45,20 @@ connection. Confirmed forwarding and explicit approval refusal preserve the
 transport. Loopback regression: `cargo test --locked -p mobarust-ssh --test forwarding`.
 No upstream equivalent or upstream test-suite result is claimed.
 
+`client::Handler::host_key_accepted` hands over the raw host key blob, session
+identifier and server signature of the initial key exchange, once the key is
+trusted. `AgentClient::extension` previously wrote its frame length after the
+body, wrapped the contents in an extra string and ignored the reply; it now
+sends a valid frame and fails unless the agent answers success. MobaRust uses
+both for `session-bind@openssh.com`. Regression: `chosen_agent_*` and
+`dedicated_agent_*` in `cargo test --locked -p mobarust-ssh --test local_sshd`.
+
 The workspace excludes this dependency from its own test targets, and its
 library test/doctest targets are disabled in the local manifest. Upstream
 examples, benchmarks, external tests, development dependencies, library/client
 test modules, key format fixtures, inline key fixtures and the key-bearing documentation
 example are omitted; production code is otherwise unchanged except for the
-client/packet-writer changes above. MobaRust generates test credentials in memory. Remaining
+client, agent and packet-writer changes above. MobaRust generates test credentials in memory. Remaining
 inline upstream tests are not executed as workspace tests.
 
 `src/keys/format/mod.rs` retains upstream PEM delimiter literals. Its exact

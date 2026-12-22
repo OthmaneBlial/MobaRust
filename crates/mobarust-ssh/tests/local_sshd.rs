@@ -868,6 +868,20 @@ fn dedicated_agent_rejects_empty_and_wrong_keys_then_authenticates() {
                 .disconnect()
                 .await
                 .expect("disconnect agent fixture");
+            // OpenSSH's agent verifies the host signature inside the binding.
+            let mut bound = fixture.options();
+            bound.credentials = SshCredentials::agent_socket(
+                fixture.username.clone(),
+                socket.to_string_lossy(),
+                true,
+            );
+            let connection = SshConnection::connect(bound)
+                .await
+                .expect("bind the session to the real OpenSSH agent");
+            connection
+                .disconnect()
+                .await
+                .expect("disconnect bound agent fixture");
         });
         return;
     }
@@ -903,6 +917,141 @@ fn dedicated_agent_rejects_empty_and_wrong_keys_then_authenticates() {
     let _ = agent.kill();
     let _ = agent.wait();
     assert!(status.expect("run isolated agent test").success());
+}
+
+/// Splits one length-prefixed SSH string off the front of `data`.
+fn take_string<'a>(data: &mut &'a [u8]) -> &'a [u8] {
+    let (length, rest) = data.split_at(4);
+    let (value, rest) = rest.split_at(u32::from_be_bytes(length.try_into().unwrap()) as usize);
+    *data = rest;
+    value
+}
+
+fn put_string(output: &mut Vec<u8>, value: &[u8]) {
+    output.extend((value.len() as u32).to_be_bytes());
+    output.extend(value);
+}
+
+/// Serves one agent connection and returns the session it was bound to and
+/// how many signatures it was asked for.
+async fn serve_mock_agent(
+    mut stream: UnixStream,
+    key: &russh::keys::PrivateKey,
+    accept_binding: bool,
+) -> (Option<Vec<u8>>, usize) {
+    use russh::keys::signature::{Signer, Verifier};
+    use russh::keys::ssh_key::{PublicKey, Signature};
+
+    let (mut session, mut signatures, mut first) = (None, 0, true);
+    while let Ok(length) = stream.read_u32().await {
+        let mut request = vec![0; length as usize];
+        stream.read_exact(&mut request).await.unwrap();
+        let mut body = &request[1..];
+        let mut reply = Vec::new();
+        match request[0] {
+            27 => {
+                assert!(first, "binding must be the first message");
+                assert_eq!(take_string(&mut body), b"session-bind@openssh.com");
+                let host_key = PublicKey::from_bytes(take_string(&mut body)).unwrap();
+                let id = take_string(&mut body);
+                let signature = Signature::try_from(take_string(&mut body)).unwrap();
+                assert_eq!(body, [0], "is_forwarding must be false");
+                Verifier::verify(&host_key, id, &signature).expect("host signature");
+                session = Some(id.to_vec());
+                reply.push(if accept_binding { 6 } else { 5 });
+            }
+            11 => {
+                reply.push(12);
+                reply.extend(1u32.to_be_bytes());
+                put_string(&mut reply, &key.public_key().to_bytes().unwrap());
+                put_string(&mut reply, b"mock");
+            }
+            13 => {
+                signatures += 1;
+                take_string(&mut body);
+                let data = take_string(&mut body);
+                assert_eq!(
+                    Some(take_string(&mut &data[..])),
+                    session.as_deref(),
+                    "the signature must be for the bound session"
+                );
+                let signature: Signature = Signer::sign(key, data);
+                reply.push(14);
+                put_string(&mut reply, &Vec::try_from(signature).unwrap());
+            }
+            other => panic!("unexpected agent request {other}"),
+        }
+        first = false;
+        stream.write_u32(reply.len() as u32).await.unwrap();
+        stream.write_all(&reply).await.unwrap();
+    }
+    (session, signatures)
+}
+
+#[test]
+fn chosen_agent_is_bound_to_each_session_or_authentication_stops() {
+    let _pty = lock_macos_pty_scenario();
+    let runtime = tokio::runtime::Runtime::new().expect("create agent test runtime");
+    runtime.block_on(async {
+        let fixture = LocalSshd::start().expect("start agent SSH fixture");
+        let key_path = fixture.directory.path().join("phone-key");
+        run_keygen(&key_path).expect("generate agent key");
+        fs::copy(
+            key_path.with_extension("pub"),
+            fixture.directory.path().join("authorized_keys"),
+        )
+        .expect("authorize agent key");
+        let key = russh::keys::load_secret_key(&key_path, None).unwrap();
+        let sockets = tempfile::Builder::new().prefix("moba-").tempdir().unwrap();
+        let socket = sockets.path().join("agent.sock");
+        let options = || {
+            let mut options = fixture.options();
+            options.credentials = SshCredentials::agent_socket(
+                fixture.username.clone(),
+                socket.to_string_lossy(),
+                true,
+            );
+            options
+        };
+
+        assert!(matches!(
+            SshConnection::connect(options()).await,
+            Err(SshError::AgentUnavailable)
+        ));
+
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let mut sessions = Vec::new();
+        for _ in 0..2 {
+            let (connection, (session, signatures)) =
+                tokio::join!(SshConnection::connect(options()), async {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    serve_mock_agent(stream, &key, true).await
+                });
+            let connection = connection.expect("authenticate with the bound agent");
+            assert_eq!(signatures, 1);
+            sessions.push(session.expect("binding received"));
+            let output =
+                shell_output(&connection, b"printf 'MOBARUST_%s\\n' 'BOUND_OK'; exit\n").await;
+            assert!(output.contains("MOBARUST_BOUND_OK"));
+            let sftp = connection.open_sftp().await.expect("open SFTP");
+            sftp.read_dir(".").await.expect("list with SFTP");
+            sftp.close().await.unwrap();
+            connection.disconnect().await.unwrap();
+        }
+        assert_ne!(
+            sessions[0], sessions[1],
+            "a reconnect needs a fresh binding"
+        );
+
+        let (refused, (session, signatures)) =
+            tokio::join!(SshConnection::connect(options()), async {
+                let (stream, _) = listener.accept().await.unwrap();
+                serve_mock_agent(stream, &key, false).await
+            });
+        assert!(matches!(refused, Err(SshError::AgentBinding)));
+        assert!(session.is_some());
+        assert_eq!(signatures, 0, "a refused binding must not be signed for");
+    });
 }
 
 #[test]

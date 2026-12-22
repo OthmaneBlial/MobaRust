@@ -163,6 +163,11 @@ pub struct SshJumpHostRequest {
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
 pub enum SshAuthRequest {
     Agent,
+    AgentSocket {
+        path: String,
+        #[serde(rename = "requireBinding")]
+        require_binding: bool,
+    },
     KeyboardInteractivePrompt,
     Password {
         #[serde(rename = "credentialId", alias = "credential_id")]
@@ -1965,6 +1970,18 @@ fn credentials_from_auth(
             ))
         }
         SshAuthRequest::Agent => Ok(SshCredentials::agent(username)),
+        SshAuthRequest::AgentSocket {
+            path,
+            require_binding,
+        } => {
+            mobarust_core::validate_agent_path(path)
+                .map_err(|error| SshManagerError::InvalidRequest(error.to_string()))?;
+            Ok(SshCredentials::agent_socket(
+                username,
+                expand_user_path(path).to_string_lossy(),
+                *require_binding,
+            ))
+        }
         SshAuthRequest::Password { credential_id } => {
             let id = CredentialId::new(credential_id.clone())?;
             let secret = vault.get(&id)?;
@@ -2117,7 +2134,10 @@ where
                 if matches!(
                     error,
                     SshManagerError::Transport(
-                        SshError::StartupInputTimeout | SshError::StartupInputFailed(_)
+                        SshError::StartupInputTimeout
+                            | SshError::StartupInputFailed(_)
+                            // The agent said no; asking again cannot help.
+                            | SshError::AgentBinding
                     )
                 ) {
                     return ReconnectOutcome::Failed {

@@ -41,6 +41,7 @@ const MAX_KEYBOARD_INTERACTIVE_TEXT_BYTES: usize = 4096;
 const FILE_OPERATION_TIMEOUT: Duration = Duration::from_secs(12);
 pub const MAX_KEYBOARD_INTERACTIVE_RESPONSE_BYTES: usize = 16 * 1024;
 const INTERACTIVE_AUTH_TIMEOUT: Duration = Duration::from_secs(120);
+const AGENT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PRIVATE_KEY_FILE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_QUEUED_FORWARDED_CHANNELS: usize = 16;
 const MAX_QUEUED_X11_CHANNELS: usize = 8;
@@ -85,6 +86,14 @@ pub enum SshError {
         "SSH agent authentication failed. Check that the agent is running and has the right key."
     )]
     Agent(String),
+    #[error(
+        "The selected SSH agent could not be reached. Check that it is running and that its pipe or socket path is right."
+    )]
+    AgentUnavailable,
+    #[error(
+        "The selected SSH agent refused to bind to this server's session. No signature was requested and no other sign-in was tried."
+    )]
+    AgentBinding,
     #[error("SSH keyboard-interactive authentication requires non-echo prompts")]
     KeyboardInteractiveEchoPrompt,
     #[error("SSH keyboard-interactive authentication requested too many prompts")]
@@ -574,6 +583,13 @@ pub enum SshCredentials {
     Agent {
         username: String,
     },
+    /// One specific local agent, never replaced by the default one.
+    AgentSocket {
+        username: String,
+        path: String,
+        /// Send `session-bind@openssh.com` first and stop if it is refused.
+        require_binding: bool,
+    },
     KeyboardInteractive {
         username: String,
         response: Secret,
@@ -659,6 +675,18 @@ impl SshCredentials {
         }
     }
 
+    pub fn agent_socket(
+        username: impl Into<String>,
+        path: impl Into<String>,
+        require_binding: bool,
+    ) -> Self {
+        Self::AgentSocket {
+            username: username.into(),
+            path: path.into(),
+            require_binding,
+        }
+    }
+
     pub fn keyboard_interactive(username: impl Into<String>, response: impl Into<String>) -> Self {
         Self::KeyboardInteractive {
             username: username.into(),
@@ -694,6 +722,7 @@ impl SshCredentials {
             Self::Password { username, .. }
             | Self::PrivateKey { username, .. }
             | Self::Agent { username }
+            | Self::AgentSocket { username, .. }
             | Self::KeyboardInteractive { username, .. }
             | Self::KeyboardInteractivePrompt { username, .. } => username,
         }
@@ -704,6 +733,7 @@ impl SshCredentials {
             Self::Password { .. } => "password",
             Self::PrivateKey { .. } => "private-key",
             Self::Agent { .. } => "agent",
+            Self::AgentSocket { .. } => "agent-socket",
             Self::KeyboardInteractive { .. } => "keyboard-interactive",
             Self::KeyboardInteractivePrompt { .. } => "keyboard-interactive-prompt",
         }
@@ -782,9 +812,15 @@ struct ClientHandler {
     forwarded_channels: mpsc::Sender<SshForwardedChannel>,
     x11_channels: mpsc::Sender<SshX11Channel>,
     x11_enabled: bool,
+    session_binding: SessionBinding,
 }
 
+/// `session-bind@openssh.com` contents for this connection, filled only once
+/// the server's host key is trusted.
+type SessionBinding = Arc<Mutex<Option<Vec<u8>>>>;
+
 struct ConnectionParts {
+    session_binding: SessionBinding,
     observed_fingerprint: Arc<Mutex<Option<String>>>,
     handler: ClientHandler,
     config: Arc<client::Config>,
@@ -828,6 +864,25 @@ impl client::Handler for ClientHandler {
             }
             HostKeyPolicy::RejectUnknown => Ok(false),
         }
+    }
+
+    async fn host_key_accepted(
+        &mut self,
+        host_key: &[u8],
+        session_id: &[u8],
+        signature: &[u8],
+    ) -> Result<(), Self::Error> {
+        let mut contents = Vec::new();
+        for field in [host_key, session_id, signature] {
+            contents.extend_from_slice(&u32::try_from(field.len())?.to_be_bytes());
+            contents.extend_from_slice(field);
+        }
+        contents.push(0); // is_forwarding = false
+        *self
+            .session_binding
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(contents);
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1185,6 +1240,7 @@ impl SshConnection {
             config,
             forwarded_channels,
             x11_channels,
+            session_binding,
         } = connection_parts(&options);
         let connect = tokio::time::timeout(
             options.timeout,
@@ -1192,7 +1248,15 @@ impl SshConnection {
         )
         .await;
         let handle = map_connect_result(connect, observed_fingerprint)?;
-        Self::finish_authenticated(options, handle, None, forwarded_channels, x11_channels).await
+        Self::finish_authenticated(
+            options,
+            handle,
+            None,
+            session_binding,
+            forwarded_channels,
+            x11_channels,
+        )
+        .await
     }
 
     /// Connects through one or more already described jump hosts. Every hop
@@ -1256,6 +1320,7 @@ impl SshConnection {
             config,
             forwarded_channels,
             x11_channels,
+            session_binding,
         } = connection_parts(&options);
         let connect = tokio::time::timeout(
             options.timeout,
@@ -1267,6 +1332,7 @@ impl SshConnection {
             options,
             handle,
             Some(upstream),
+            session_binding,
             forwarded_channels,
             x11_channels,
         )
@@ -1277,6 +1343,7 @@ impl SshConnection {
         options: SshConnectOptions,
         mut handle: client::Handle<ClientHandler>,
         parent: Option<Arc<SshConnection>>,
+        session_binding: SessionBinding,
         forwarded_channels: mpsc::Receiver<SshForwardedChannel>,
         x11_channels: mpsc::Receiver<SshX11Channel>,
     ) -> Result<Self, SshError> {
@@ -1286,7 +1353,8 @@ impl SshConnection {
         let startup_command = options.startup_command.clone();
         let authentication_timeout = if matches!(
             options.credentials,
-            SshCredentials::KeyboardInteractivePrompt { .. }
+            // A chosen agent may wait for approval on a phone or hardware key.
+            SshCredentials::KeyboardInteractivePrompt { .. } | SshCredentials::AgentSocket { .. }
         ) {
             INTERACTIVE_AUTH_TIMEOUT
         } else {
@@ -1300,7 +1368,7 @@ impl SshConnection {
         .map_err(|_| SshError::Timeout)??;
         let authentication = tokio::time::timeout(
             authentication_timeout,
-            authenticate(&mut handle, credentials),
+            authenticate(&mut handle, credentials, &session_binding),
         )
         .await
         .map_err(|_| SshError::Timeout)??;
@@ -2056,6 +2124,11 @@ fn validate_options(options: &SshConnectOptions) -> Result<(), SshError> {
             options.startup_command.as_deref(),
         )
         .is_err()
+        || matches!(
+            &options.credentials,
+            SshCredentials::AgentSocket { path, .. }
+                if mobarust_core::validate_agent_path(path).is_err()
+        )
     {
         return Err(SshError::InvalidOptions);
     }
@@ -2143,6 +2216,7 @@ fn connection_parts_for(
     x11_enabled: bool,
 ) -> ConnectionParts {
     let observed_fingerprint = Arc::new(Mutex::new(None));
+    let session_binding = SessionBinding::default();
     let (forwarded_sender, forwarded_receiver) = mpsc::channel(MAX_QUEUED_FORWARDED_CHANNELS);
     let (x11_sender, x11_receiver) = mpsc::channel(MAX_QUEUED_X11_CHANNELS);
     let handler = ClientHandler {
@@ -2154,6 +2228,7 @@ fn connection_parts_for(
         forwarded_channels: forwarded_sender,
         x11_channels: x11_sender,
         x11_enabled,
+        session_binding: Arc::clone(&session_binding),
     };
     let config = Arc::new(client::Config {
         // Setup deadlines are enforced around connect/auth/channel operations;
@@ -2162,6 +2237,7 @@ fn connection_parts_for(
         ..Default::default()
     });
     ConnectionParts {
+        session_binding,
         observed_fingerprint,
         handler,
         config,
@@ -2339,6 +2415,7 @@ fn validate_sftp_directory_batch(entry_count: usize) -> Result<(), SshError> {
 async fn authenticate(
     handle: &mut client::Handle<ClientHandler>,
     credentials: SshCredentials,
+    session_binding: &SessionBinding,
 ) -> Result<client::AuthResult, SshError> {
     match credentials {
         SshCredentials::Password { username, password } => handle
@@ -2374,7 +2451,36 @@ async fn authenticate(
                 .await
                 .map_err(SshError::Transport)
         }
-        SshCredentials::Agent { username } => authenticate_with_agent(handle, username).await,
+        SshCredentials::Agent { username } => {
+            let agent = connect_default_agent()
+                .await
+                .map_err(|error| SshError::Agent(error.to_string()))?;
+            authenticate_with_agent(handle, username, agent).await
+        }
+        SshCredentials::AgentSocket {
+            username,
+            path,
+            require_binding,
+        } => {
+            // A pipe that stays busy must not use up the approval deadline.
+            let mut agent =
+                tokio::time::timeout(AGENT_CONNECT_TIMEOUT, connect_agent_socket(&path))
+                    .await
+                    .map_err(|_| SshError::AgentUnavailable)?
+                    .map_err(|_| SshError::AgentUnavailable)?;
+            if require_binding {
+                let contents = session_binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+                    .ok_or(SshError::AgentBinding)?;
+                agent
+                    .extension(b"session-bind@openssh.com", &contents)
+                    .await
+                    .map_err(|_| SshError::AgentBinding)?;
+            }
+            authenticate_with_agent(handle, username, agent).await
+        }
         SshCredentials::KeyboardInteractive { username, response } => {
             authenticate_keyboard_interactive(handle, username, Some(response), None).await
         }
@@ -2630,56 +2736,35 @@ fn keyboard_interactive_responses(
         .collect())
 }
 
-#[cfg(unix)]
-async fn authenticate_with_agent(
-    handle: &mut client::Handle<ClientHandler>,
-    username: String,
-) -> Result<client::AuthResult, SshError> {
-    use russh::keys::agent::{AgentIdentity, client::AgentClient};
+type DynAgent = russh::keys::agent::client::AgentClient<
+    Box<dyn russh::keys::agent::client::AgentStream + Send + Unpin>,
+>;
 
-    let mut agent = AgentClient::connect_env()
-        .await
-        .map_err(|error| SshError::Agent(error.to_string()))?;
-    let identities = agent
-        .request_identities()
-        .await
-        .map_err(|error| SshError::Agent(error.to_string()))?;
-
-    for identity in identities {
-        let hash = match &identity {
-            AgentIdentity::PublicKey { key, .. } if key.algorithm().is_rsa() => {
-                rsa_hash(handle).await?
-            }
-            _ => None,
-        };
-        let authentication = match identity {
-            AgentIdentity::PublicKey { key, .. } => handle
-                .authenticate_publickey_with(username.clone(), key, hash, &mut agent)
-                .await
-                .map_err(|error| SshError::Agent(error.to_string()))?,
-            AgentIdentity::Certificate { certificate, .. } => handle
-                .authenticate_certificate_with(username.clone(), certificate, None, &mut agent)
-                .await
-                .map_err(|error| SshError::Agent(error.to_string()))?,
-        };
-        if authentication.success() {
-            return Ok(authentication);
-        }
-    }
-
-    Err(SshError::AuthenticationRejected)
+async fn connect_default_agent() -> Result<DynAgent, russh::keys::Error> {
+    use russh::keys::agent::client::AgentClient;
+    #[cfg(unix)]
+    let agent = AgentClient::connect_env().await?;
+    #[cfg(windows)]
+    let agent = AgentClient::connect_pageant().await?;
+    Ok(agent.dynamic())
 }
 
-#[cfg(windows)]
+async fn connect_agent_socket(path: &str) -> Result<DynAgent, russh::keys::Error> {
+    use russh::keys::agent::client::AgentClient;
+    #[cfg(unix)]
+    let agent = AgentClient::connect_uds(path).await?;
+    #[cfg(windows)]
+    let agent = AgentClient::connect_named_pipe(path).await?;
+    Ok(agent.dynamic())
+}
+
 async fn authenticate_with_agent(
     handle: &mut client::Handle<ClientHandler>,
     username: String,
+    mut agent: DynAgent,
 ) -> Result<client::AuthResult, SshError> {
-    use russh::keys::agent::{AgentIdentity, client::AgentClient};
+    use russh::keys::agent::AgentIdentity;
 
-    let mut agent = AgentClient::connect_pageant()
-        .await
-        .map_err(|error| SshError::Agent(error.to_string()))?;
     let identities = agent
         .request_identities()
         .await
