@@ -7,10 +7,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use mobarust_core::SignInStep;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{RwLock, mpsc, watch};
 
+use crate::sign_in::SignIn;
 use crate::zmodem::{
     self, CANCEL, Direction, Line, Order, OutgoingFile, Report, Scanner, Stop, Wire,
 };
@@ -78,6 +80,13 @@ struct TransferEvent<'a> {
     transfer: Option<&'a Transfer>,
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SignInEvent<'a> {
+    terminal_id: &'a str,
+    message: &'a str,
+}
+
 enum Phase {
     Idle,
     Asked {
@@ -93,6 +102,7 @@ enum Phase {
 }
 
 struct Status {
+    sign_in: Option<SignIn>,
     phase: Phase,
     scanner: Scanner,
     orders: mpsc::Sender<Order>,
@@ -118,6 +128,7 @@ impl Link {
         let link = Self {
             line,
             status: Mutex::new(Status {
+                sign_in: None,
                 phase: Phase::Idle,
                 scanner: Scanner::default(),
                 orders,
@@ -157,6 +168,15 @@ impl Link {
                 return Cow::Borrowed(&[]);
             }
             Phase::Idle | Phase::Asked { .. } => {}
+        }
+        if let Some(sign_in) = &mut status.sign_in {
+            let answer = sign_in.answer(bytes);
+            if sign_in.is_done() {
+                status.sign_in = None;
+            }
+            if let Some(answer) = answer {
+                let _ = status.orders.try_send(Order::Write(answer));
+            }
         }
         let mut scan = status.scanner.scan(bytes);
         if let Some((direction, greeting)) = scan.greeting {
@@ -203,6 +223,9 @@ impl Link {
     /// Whether typed input goes to the session. A transfer needs the line for
     /// itself, and Ctrl+C ends it.
     fn admits(&self, data: &str) -> Result<bool, String> {
+        if data == "\x03" {
+            self.lock().sign_in = None;
+        }
         let is_running = match self.lock().phase {
             Phase::Idle | Phase::Ending(_) => return Ok(true),
             Phase::Asked { .. } => false,
@@ -393,6 +416,8 @@ impl Work {
 /// The end of a link that a session holds. Its loop passes all output through
 /// `link` and does what `orders` ask.
 pub struct Tap {
+    /// What the terminal has to say before the first output.
+    pub notice: Option<String>,
     pub link: Arc<Link>,
     pub orders: mpsc::Receiver<Order>,
     transfers: Transfers,
@@ -400,8 +425,10 @@ pub struct Tap {
 }
 
 impl Tap {
-    pub fn open(app: &AppHandle, terminal_id: &str, line: Line) -> Self {
+    /// `steps` answer the first questions of the server.
+    pub fn open(app: &AppHandle, terminal_id: &str, line: Line, steps: &[SignInStep]) -> Self {
         let transfers = app.state::<Transfers>().inner().clone();
+        let app_handle = app;
         let (app, id) = (app.clone(), terminal_id.to_owned());
         let (link, orders) = Link::new(line, move |transfer| {
             let _ = app.emit(
@@ -415,7 +442,19 @@ impl Tap {
         transfers
             .links()
             .insert(terminal_id.to_owned(), Arc::clone(&link));
+        let vault = app_handle.state::<crate::CredentialResolver>();
+        let notice = match SignIn::new(steps, &*vault) {
+            Ok(sign_in) => {
+                if sign_in.is_some() {
+                    link.lock().sign_in = sign_in;
+                    watch_sign_in(app_handle, terminal_id, &link);
+                }
+                None
+            }
+            Err(error) => Some(format!("\r\nMobaRust: {error}\r\n")),
+        };
         Self {
+            notice,
             link,
             orders,
             transfers,
@@ -441,6 +480,33 @@ impl Drop for Tap {
             self.link.show(&mut status, None);
         }
     }
+}
+
+/// Stops the steps when the server does not ask what they wait for.
+fn watch_sign_in(app: &AppHandle, terminal_id: &str, link: &Arc<Link>) {
+    let (app, terminal_id, link) = (app.clone(), terminal_id.to_owned(), Arc::downgrade(link));
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let deadline = {
+                let Some(link) = link.upgrade() else { return };
+                let mut status = link.lock();
+                let Some(sign_in) = &status.sign_in else {
+                    return;
+                };
+                if Instant::now() >= sign_in.deadline {
+                    let event = SignInEvent {
+                        terminal_id: &terminal_id,
+                        message: &sign_in.stopped(),
+                    };
+                    let _ = app.emit("terminal://sign-in", event);
+                    status.sign_in = None;
+                    return;
+                }
+                sign_in.deadline
+            };
+            tokio::time::sleep_until(deadline.into()).await;
+        }
+    });
 }
 
 /// The links of all terminals.

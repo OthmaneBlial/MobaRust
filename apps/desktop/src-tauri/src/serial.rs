@@ -1,5 +1,5 @@
 use mobarust_core::{
-    ConnectionState, TerminalInputError, Utf8OutputDecoder, validate_terminal_input,
+    ConnectionState, SignInStep, TerminalInputError, Utf8OutputDecoder, validate_terminal_input,
 };
 use mobarust_serial::{
     SerialConnection, SerialDataBits, SerialFlowControl, SerialOptions, SerialParity,
@@ -35,6 +35,8 @@ pub struct SerialConnectRequest {
     pub flow_control: SerialFlowControl,
     #[serde(default)]
     pub line_ending: mobarust_serial::LineEnding,
+    #[serde(default)]
+    pub sign_in: Vec<SignInStep>,
 }
 
 #[derive(Debug, Serialize)]
@@ -138,6 +140,7 @@ impl SerialManager {
         request: SerialConnectRequest,
     ) -> Result<SerialConnectResponse, SerialManagerError> {
         let device = request.device.clone();
+        let steps = request.sign_in;
         let options = SerialOptions {
             device: request.device,
             baud_rate: request.baud_rate,
@@ -169,7 +172,7 @@ impl SerialManager {
         let manager = self.clone();
         let id_for_task = terminal_id.clone();
         tauri::async_runtime::spawn(async move {
-            run_serial_session(manager, app, id_for_task, connection, receiver).await;
+            run_serial_session(manager, app, id_for_task, connection, receiver, steps).await;
         });
 
         Ok(SerialConnectResponse {
@@ -313,6 +316,7 @@ async fn run_serial_session(
     terminal_id: String,
     connection: SerialConnection,
     mut commands: mpsc::Receiver<SerialCommand>,
+    steps: Vec<SignInStep>,
 ) {
     manager.emit_state(&app, &terminal_id, SerialSessionState::Connected, None);
     let mut output_decoder = Utf8OutputDecoder::default();
@@ -326,7 +330,11 @@ async fn run_serial_session(
             chunk: quarter.clamp(64, 4096),
             window: (quarter * 8 / 1024).clamp(1, 128),
         },
+        &steps,
     );
+    if let Some(notice) = tap.notice.take() {
+        manager.publish_output(&app, &terminal_id, notice);
+    }
     let link = Arc::clone(&tap.link);
     // A line can be slow. Output is read and commands are taken meanwhile.
     let mut waiting = Vec::new();

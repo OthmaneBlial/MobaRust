@@ -5,7 +5,20 @@ export type SshOptions = {
   compression?: boolean;
   old_algorithms?: Partial<Record<OldAlgorithm, boolean>>;
   x11_limited?: boolean;
+  start?: ShellStart;
 };
+
+export const SHELL_STARTS = {
+  shell: "Login shell, with the startup command typed in",
+  command: "Only the startup command",
+  command_then_shell: "The startup command, then the login shell",
+  su: "Root shell with su -",
+  sudo: "Root shell with sudo -i",
+};
+
+export type ShellStart = keyof typeof SHELL_STARTS;
+
+export const startsAsRoot = (options: SshOptions | undefined) => options?.start === "su" || options?.start === "sudo";
 
 export type X11Draft = { display: string; singleConnection: boolean; limited: boolean };
 

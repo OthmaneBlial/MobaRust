@@ -11,6 +11,7 @@ pub mod options;
 pub mod screen_text;
 pub mod session;
 pub mod settings;
+pub mod sign_in;
 pub mod snippet;
 pub mod ssh_options;
 pub mod terminal;
@@ -41,8 +42,11 @@ pub use settings::{
     MonitoringServerKind, NetworkSettings, SettingsValidationError, SshSettings, TerminalSettings,
     ThemePreference,
 };
+pub use sign_in::{MAX_SIGN_IN_STEPS, SignInStep, sign_in_steps_are_valid};
 pub use snippet::{SnippetRecord, SnippetValidationError};
-pub use ssh_options::{OldAlgorithms, Proxy, ProxyServer, SshOptions, split_simple_command};
+pub use ssh_options::{
+    OldAlgorithms, Proxy, ProxyServer, ShellStart, SshOptions, split_simple_command,
+};
 pub use terminal::{
     MAX_TERMINAL_INPUT_BYTES, OutputBatcher, OutputChunk, TerminalInputError, Utf8OutputDecoder,
     validate_terminal_input,

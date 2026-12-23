@@ -1,7 +1,7 @@
 use mobarust_core::{
-    MAX_SERVER_ALIVE_INTERVAL_SECONDS, MAX_SSH_JUMP_HOSTS, Proxy, ProxyServer, SshOptions,
-    TerminalInputError, TransferEvent, TransferLifecycle, TransferState, Utf8OutputDecoder,
-    validate_terminal_input,
+    MAX_SERVER_ALIVE_INTERVAL_SECONDS, MAX_SSH_JUMP_HOSTS, Proxy, ProxyServer, ShellStart,
+    SignInStep, SshOptions, TerminalInputError, TransferEvent, TransferLifecycle, TransferState,
+    Utf8OutputDecoder, validate_terminal_input,
 };
 use mobarust_ssh::{
     HostKeyPolicy, KeyboardInteractiveChallenge, MAX_KEYBOARD_INTERACTIVE_RESPONSE_BYTES,
@@ -91,6 +91,8 @@ pub struct SshConnectRequest {
     pub cols: u32,
     #[serde(default = "default_terminal_rows")]
     pub rows: u32,
+    #[serde(default)]
+    pub sign_in: Vec<SignInStep>,
 }
 
 fn default_ssh_reconnect_attempts() -> u8 {
@@ -1976,6 +1978,7 @@ async fn connect_transport(
             agent_forwarding: request.ssh.agent_forwarding,
             compression: request.ssh.compression,
             old_algorithms: request.ssh.old_algorithms,
+            start: request.ssh.start,
             ..Default::default()
         },
     };
@@ -2345,6 +2348,8 @@ async fn run_remote_session(
         mut size,
         auth_events,
     } = context;
+    let command_only =
+        request.ssh.start == ShellStart::Command && request.startup_command.is_some();
     let mut should_report_error = None;
     let mut connection_is_live = true;
     let mut shell_started_at = Instant::now();
@@ -2358,7 +2363,11 @@ async fn run_remote_session(
             chunk: 16 * 1024,
             window: 128,
         },
+        &request.sign_in,
     );
+    if let Some(notice) = tap.notice.take() {
+        manager.emit_output(&app, &terminal_id, notice.as_bytes());
+    }
 
     'session: loop {
         let shell_result = run_shell_once(
@@ -2401,9 +2410,15 @@ async fn run_remote_session(
                 let Some(next_count) = next_shell_reconnect_count(
                     reconnects_since_stable_shell,
                     shell_started_at.elapsed(),
-                    request.reconnect_attempts,
+                    if command_only {
+                        0
+                    } else {
+                        request.reconnect_attempts
+                    },
                 ) else {
-                    let reason = if request.reconnect_attempts == 0 {
+                    let reason = if command_only {
+                        "SSH connection lost; the startup command does not run again by itself"
+                    } else if request.reconnect_attempts == 0 {
                         "SSH connection lost; reconnect is disabled"
                     } else {
                         "SSH shell closed repeatedly shortly after reconnecting"

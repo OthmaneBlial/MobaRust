@@ -15,6 +15,7 @@ mod programs;
 mod remote_desktop;
 mod serial;
 mod session_log;
+mod sign_in;
 mod ssh;
 mod ssh_keys;
 mod telnet;
@@ -1636,7 +1637,10 @@ fn session_save_serial(
         }),
         telnet_profile: None,
         remote_desktop_profile: None,
-        options: Default::default(),
+        options: SessionOptions {
+            sign_in: request.sign_in,
+            ..Default::default()
+        },
     };
     store
         .lock()
@@ -1658,6 +1662,7 @@ fn session_save_telnet(
         encoding,
         columns,
         rows,
+        sign_in,
     } = request;
     let encoding = match encoding {
         mobarust_telnet::TelnetEncoding::Utf8 => "utf-8",
@@ -1694,7 +1699,10 @@ fn session_save_telnet(
             rows,
         }),
         remote_desktop_profile: None,
-        options: Default::default(),
+        options: SessionOptions {
+            sign_in,
+            ..Default::default()
+        },
     };
     store
         .lock()

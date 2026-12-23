@@ -1,5 +1,5 @@
 use mobarust_core::{
-    ConnectionState, TerminalInputError, Utf8OutputDecoder, validate_terminal_input,
+    ConnectionState, SignInStep, TerminalInputError, Utf8OutputDecoder, validate_terminal_input,
 };
 use mobarust_telnet::{TelnetConnection, TelnetEncoding, TelnetError, TelnetOptions};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,8 @@ pub struct TelnetConnectRequest {
     pub columns: u16,
     #[serde(default = "default_rows")]
     pub rows: u16,
+    #[serde(default)]
+    pub sign_in: Vec<SignInStep>,
 }
 
 #[derive(Debug, Serialize)]
@@ -109,6 +111,7 @@ impl TelnetManager {
         request: TelnetConnectRequest,
     ) -> Result<TelnetConnectResponse, TelnetManagerError> {
         let host = request.host.clone();
+        let steps = request.sign_in;
         let options = TelnetOptions {
             host: request.host,
             port: request.port,
@@ -139,7 +142,7 @@ impl TelnetManager {
         let manager = self.clone();
         let id_for_task = terminal_id.clone();
         tauri::async_runtime::spawn(async move {
-            run_telnet_session(manager, app, id_for_task, connection, receiver).await;
+            run_telnet_session(manager, app, id_for_task, connection, receiver, steps).await;
         });
 
         Ok(TelnetConnectResponse { terminal_id, host })
@@ -273,6 +276,7 @@ async fn run_telnet_session(
     terminal_id: String,
     mut connection: TelnetConnection,
     mut commands: mpsc::Receiver<TelnetCommand>,
+    steps: Vec<SignInStep>,
 ) {
     manager.emit_state(&app, &terminal_id, TelnetSessionState::Connected, None);
     let mut output_decoder = Utf8OutputDecoder::default();
@@ -285,7 +289,11 @@ async fn run_telnet_session(
             chunk: 16 * 1024,
             window: 128,
         },
+        &steps,
     );
+    if let Some(notice) = tap.notice.take() {
+        manager.publish_output(&app, &terminal_id, notice);
+    }
     let link = Arc::clone(&tap.link);
     let reason = 'session: loop {
         if connection.state() != ConnectionState::Connected {

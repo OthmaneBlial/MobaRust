@@ -1,7 +1,8 @@
 import type { QuickConnectUri } from "./connection-uri";
 import { resolveSavedJumpAlias } from "./saved-jump-alias";
 import type { SavedAuth, SavedSession } from "./saved-session";
-import type { SshOptions } from "./ssh-options";
+import type { SignInStep } from "./sign-in";
+import { type SshOptions, startsAsRoot } from "./ssh-options";
 
 export type DesktopProtocol = "rdp" | "vnc";
 
@@ -50,6 +51,7 @@ export type SshConnectRequest = {
   environment?: Array<[string, string]>;
   startupDirectory?: string;
   startupCommand?: string;
+  signIn?: SignInStep[];
   ssh?: SshOptions;
   reconnectAttempts?: number;
   connectTimeoutMs?: number;
@@ -75,6 +77,7 @@ export type TelnetConnectRequest = {
   encoding: "utf-8" | "windows-1252";
   columns: number;
   rows: number;
+  signIn?: SignInStep[];
 };
 
 export type SerialConnectRequest = {
@@ -85,6 +88,7 @@ export type SerialConnectRequest = {
   parity: "none" | "odd" | "even";
   flowControl: "none" | "software" | "hardware";
   lineEnding: "none" | "cr-lf" | "cr" | "lf";
+  signIn?: SignInStep[];
 };
 
 export type ConnectionTarget =
@@ -175,8 +179,9 @@ export function requestFromSavedSession(session: SavedSession, catalog: SavedSes
     serverAliveInterval: session.server_alive_interval ?? undefined,
     environment: session.environment ?? [],
     startupDirectory: session.startup_directory ?? undefined,
-    startupCommand: session.startup_command ?? undefined,
+    startupCommand: startsAsRoot(session.options?.ssh) ? undefined : session.startup_command ?? undefined,
     ssh: session.options?.ssh,
+    signIn: session.options?.sign_in,
     jumpHosts: jumpHosts.length > 0 ? jumpHosts : undefined,
     cols: 120,
     rows: 32,

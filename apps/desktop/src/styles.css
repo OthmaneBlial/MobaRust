@@ -1030,3 +1030,10 @@ label small { font-size: 11px; }
 .old-devices > summary { padding: 4px 0; color: var(--muted); font-size: 12px; cursor: pointer; }
 .old-devices > p { margin: 4px 0 8px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .old-devices > label { padding: 4px 0; }
+
+.sign-in-steps { margin: 14px 0 0; padding: 12px; border: 1px solid var(--line); min-width: 0; }
+.sign-in-steps > legend { padding: 0 6px; font-size: 12px; }
+.sign-in-steps > p { margin: 0 0 10px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.sign-in-steps > div { display: grid; grid-template-columns: 1fr 120px 1fr auto; gap: 8px; align-items: end; margin-bottom: 10px; }
+.sign-in-steps > button + p { margin: 10px 0 0; }
+@media (max-width: 760px) { .sign-in-steps > div { grid-template-columns: 1fr 1fr; } }

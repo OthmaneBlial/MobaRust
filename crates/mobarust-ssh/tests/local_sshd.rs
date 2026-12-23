@@ -1182,6 +1182,40 @@ async fn counting_relay(target: u16) -> (u16, Arc<std::sync::atomic::AtomicUsize
 }
 
 #[test]
+fn a_command_runs_instead_of_the_shell_or_before_it() {
+    use mobarust_core::ShellStart;
+    let _pty = lock_macos_pty_scenario();
+    let runtime = tokio::runtime::Runtime::new().expect("create command test runtime");
+    runtime.block_on(async {
+        let fixture = LocalSshd::start().unwrap();
+        let folder = fixture.directory.path().join("it's here");
+        fs::create_dir(&folder).unwrap();
+        for (start, shell_after) in [
+            (ShellStart::Command, false),
+            (ShellStart::CommandThenShell, true),
+        ] {
+            let mut options = fixture.options();
+            options.extras.start = start;
+            options.startup_directory = Some(folder.display().to_string());
+            // A comment at the end must not swallow the shell that follows.
+            options.startup_command =
+                Some("printf 'RAN_%s_%s\\n' \"$(basename \"$PWD\")\" $((2 + 3)) # end".into());
+            let connection = SshConnection::connect(options).await.unwrap();
+            // Input is only read when a shell follows the command.
+            let output =
+                shell_output(&connection, b"printf 'SHELL_%s\\n' $((40 + 2)); exit\n").await;
+            assert!(output.contains("RAN_it's here_5"), "{start:?}: {output}");
+            assert_eq!(
+                output.contains("SHELL_42"),
+                shell_after,
+                "{start:?}: {output}"
+            );
+            connection.disconnect().await.unwrap();
+        }
+    });
+}
+
+#[test]
 fn old_devices_connect_only_with_their_switches_and_modern_ones_never_use_them() {
     use mobarust_core::OldAlgorithms;
     let _pty = lock_macos_pty_scenario();

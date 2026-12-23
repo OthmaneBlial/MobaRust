@@ -13,9 +13,10 @@ import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, type SessionOptions } from "./saved-session";
 import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
 import { CertificateNote } from "./CertificateNote";
+import { SignInSteps } from "./SignInSteps";
 import { SshSwitches } from "./SshSwitches";
 import { X11Fields } from "./X11Fields";
-import { proxyDraft, proxyFromDraft, x11Draft } from "./ssh-options";
+import { proxyDraft, proxyFromDraft, SHELL_STARTS, type ShellStart, startsAsRoot, x11Draft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 
@@ -207,6 +208,12 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
     </label>
   </div>;
 
+  const start = options.ssh?.start ?? "shell";
+  const asRoot = isSsh && startsAsRoot(options.ssh);
+  const runsAlone = isSsh && start.startsWith("command");
+
+  const steps = <SignInSteps steps={options.sign_in ?? []} onChange={(sign_in) => changeOptions({ sign_in })} />;
+
   const signIn = <>
     <div className="session-editor-grid">
       <label className="quick-connect-wide">
@@ -235,6 +242,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
       {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <div className="quick-connect-wide"><BitwardenPicker onPick={(item) => setCredentialRef(item.credentialId)} /></div>}
     </div>
     <div className="credential-modal-note"><ShieldCheck size={14} /><span>No password, passphrase, private-key bytes, or agent material is displayed or persisted here.</span></div>
+    {steps}
   </>;
 
   const terminal = <div className="session-editor-grid">
@@ -244,12 +252,19 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
         <input value={startupDirectory} onChange={(event) => setStartupDirectory(event.target.value)} placeholder={isLocal ? "~ (home folder)" : "Home folder"} />
       </label>
       <label>
-        Startup command <span className="optional">optional</span>
-        <input value={startupCommand} onChange={(event) => setStartupCommand(event.target.value)} placeholder="htop" />
-        <small>{runWithoutAsking ? "Runs as soon as this session opens." : "Runs when this session opens, after you confirm it."}</small>
+        Startup command {!runsAlone && <span className="optional">optional</span>}
+        <input value={startupCommand} required={runsAlone} disabled={asRoot} onChange={(event) => setStartupCommand(event.target.value)} placeholder="htop" />
+        <small>{asRoot ? "Not used with a root shell." : runWithoutAsking ? "Runs as soon as this session opens." : "Runs when this session opens, after you confirm it."}</small>
       </label>
+      {isSsh && <label className="quick-connect-wide">
+        After sign-in
+        <select value={start} onChange={(event) => { const choice = event.target.value as ShellStart; changeOptions({ ssh: { ...options.ssh, start: choice === "shell" ? undefined : choice } }); }}>
+          {Object.entries(SHELL_STARTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+        <small>{asRoot ? "You type the password into the terminal. MobaRust does not see or keep it. Leaving the root shell goes back to your own." : start === "command" ? "The session ends with the command. After a lost connection it does not run again by itself." : "What the server starts in the terminal"}</small>
+      </label>}
       <label className="quick-connect-wide quick-connect-check-row">
-        <input type="checkbox" checked={runWithoutAsking} disabled={!startupCommand.trim()} onChange={(event) => setRunWithoutAsking(event.target.checked)} />
+        <input type="checkbox" checked={runWithoutAsking} disabled={!startupCommand.trim() || asRoot} onChange={(event) => setRunWithoutAsking(event.target.checked)} />
         <span>Run the startup command without asking <small>on this computer, until the command changes</small></span>
       </label>
       <label className="quick-connect-wide">
@@ -361,7 +376,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
         {copyResult && <div className={copyResult.error ? "connect-error-inline" : "workspace-notice"} role={copyResult.error ? "alert" : "status"}>{copyResult.message}</div>}
         <DialogSections label="Session pages" sections={[
           { id: "general", label: "General", content: general },
-          ...(isSsh ? [{ id: "sign-in", label: "Sign-in", content: signIn }] : []),
+          ...(isSsh || session.protocol === "TELNET" || session.protocol === "SERIAL" ? [{ id: "sign-in", label: "Sign-in", content: isSsh ? signIn : steps }] : []),
           ...(usesTerminal ? [{ id: "terminal", label: "Terminal", content: terminal }] : []),
           ...(isSsh ? [{ id: "connection", label: "Connection", content: connection }] : []),
           ...(isRemoteDesktop ? [{ id: "desktop", label: "Remote desktop", content: desktop }] : []),

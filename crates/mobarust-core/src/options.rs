@@ -1,6 +1,6 @@
 //! Choices one saved session makes for itself.
 
-use crate::{HighlightSet, LogFormat, SshOptions};
+use crate::{HighlightSet, LogFormat, SignInStep, SshOptions};
 use serde::{Deserialize, Serialize};
 
 /// Every field is left out of the file while it has its default, so sessions
@@ -20,6 +20,8 @@ pub struct SessionOptions {
     pub color_scheme: Option<String>,
     #[serde(skip_serializing_if = "SshOptions::is_default")]
     pub ssh: SshOptions,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sign_in: Vec<SignInStep>,
 }
 
 impl SessionOptions {
@@ -31,5 +33,6 @@ impl SessionOptions {
         self.color_scheme
             .as_deref()
             .is_none_or(|id| id.len() <= 100 && !id.chars().any(char::is_control))
+            && crate::sign_in_steps_are_valid(&self.sign_in)
     }
 }

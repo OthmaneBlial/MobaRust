@@ -24,6 +24,29 @@ pub struct SshOptions {
     /// this choice existed keep full access.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub x11_limited: bool,
+    #[serde(skip_serializing_if = "ShellStart::is_default")]
+    pub start: ShellStart,
+}
+
+/// What runs in the terminal after the sign-in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellStart {
+    /// The login shell. A startup command is typed into it.
+    #[default]
+    Shell,
+    /// Only the startup command. The session ends with it.
+    Command,
+    CommandThenShell,
+    /// A root shell. The user types the password into the terminal.
+    Su,
+    Sudo,
+}
+
+impl ShellStart {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Weak algorithms that an old device still needs. All off by default, and only

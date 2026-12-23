@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use encoding_rs::WINDOWS_1252;
-use mobarust_core::{ConnectionEvent, ConnectionLifecycle, ConnectionState, MAX_SSH_JUMP_HOSTS};
+use mobarust_core::{
+    ConnectionEvent, ConnectionLifecycle, ConnectionState, MAX_SSH_JUMP_HOSTS, ShellStart,
+};
 use russh::client;
 use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh::{
@@ -793,6 +795,7 @@ pub struct SshExtras {
     pub agent_forwarding: bool,
     pub compression: bool,
     pub old_algorithms: mobarust_core::OldAlgorithms,
+    pub start: ShellStart,
 }
 
 pub struct SshConnectOptions {
@@ -1043,6 +1046,7 @@ pub struct SshConnection {
     environment: Vec<(String, String)>,
     startup_directory: Option<String>,
     startup_command: Option<String>,
+    start: ShellStart,
     agent_forwarding: bool,
 }
 
@@ -1551,6 +1555,7 @@ impl SshConnection {
             startup_directory,
             startup_command,
             agent_forwarding: options.extras.agent_forwarding,
+            start: options.extras.start,
         })
     }
 
@@ -1578,6 +1583,7 @@ impl SshConnection {
         rows: u32,
         command: Option<&str>,
     ) -> Result<SshShell, SshError> {
+        let program = startup_program(self.start, self.startup_directory.as_deref(), command);
         let deadline = tokio::time::Instant::now() + self.connect_timeout;
         let mut channel = tokio::time::timeout_at(deadline, self.handle.channel_open_session())
             .await
@@ -1641,10 +1647,11 @@ impl SshConnection {
                     .await
                     .map_err(SshError::Channel)?;
             }
-            channel
-                .request_shell(true)
-                .await
-                .map_err(SshError::Channel)?;
+            match &program {
+                Some(program) => channel.exec(true, program.as_bytes()).await,
+                None => channel.request_shell(true).await,
+            }
+            .map_err(SshError::Channel)?;
             wait_for_channel_request(
                 &mut channel,
                 "shell",
@@ -1670,7 +1677,9 @@ impl SshConnection {
             finished: false,
         };
         let writer = SshShellWriter { channel: writer };
-        if let Some(startup) = build_startup_input(self.startup_directory.as_deref(), command) {
+        if program.is_none()
+            && let Some(startup) = build_startup_input(self.startup_directory.as_deref(), command)
+        {
             let write = tokio::time::timeout_at(
                 deadline,
                 write_shell_startup(&mut reader, &writer, startup, &mut buffered_bytes),
@@ -2405,6 +2414,31 @@ fn terminal_type(environment: &[(String, String)]) -> &str {
         .iter()
         .find(|(name, value)| name == "TERM" && !value.is_empty())
         .map_or("xterm-256color", |(_, value)| value)
+}
+
+/// What the server runs instead of the login shell. `$SHELL -l` after a line
+/// break works in sh, bash, zsh, fish and csh.
+fn startup_program(
+    start: ShellStart,
+    startup_directory: Option<&str>,
+    startup_command: Option<&str>,
+) -> Option<String> {
+    let then_shell = |command: &str| format!("{command}\nexec $SHELL -l");
+    match start {
+        // Leaving the root shell goes back to the user's own one.
+        ShellStart::Su => Some(then_shell("su -")),
+        ShellStart::Sudo => Some(then_shell("sudo -i")),
+        ShellStart::Shell => None,
+        ShellStart::Command | ShellStart::CommandThenShell => {
+            let input = build_startup_input(startup_directory, Some(startup_command?))?;
+            let command = String::from_utf8(input).ok()?;
+            let command = command.trim_end();
+            Some(match start {
+                ShellStart::Command => command.to_owned(),
+                _ => then_shell(command),
+            })
+        }
+    }
 }
 
 fn build_startup_input(

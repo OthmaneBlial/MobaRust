@@ -53,6 +53,7 @@ import desktopPackage from "../package.json";
 import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
 import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
 import { Modal } from "./Modal";
+import { approveSignIn } from "./sign-in-approval";
 import {
   preserveRemoteDesktopError,
   REMOTE_DESKTOP_FALLBACK_ERROR,
@@ -2187,6 +2188,7 @@ function App() {
         if (!await confirmSessionStartup(program, "", stillAllowed, `Run this program on your computer to connect to ${request.host}?`, "Review proxy command")) return { message: "The proxy command was not approved." };
         preapproveStartup(proxyApproval(origin.savedId), program);
       }
+      if (!await approveSignIn(origin?.savedId, request.signIn, request.host, stillAllowed)) return { message: "The sign-in steps were not approved." };
       const authEvents = new Channel<SshAuthEvent>();
       // Installed before IPC; this channel also owns this session's reconnect
       // prompts. A closed request cannot deliver answers to another attempt.
@@ -2258,6 +2260,7 @@ function App() {
       return false;
     }
     try {
+      if (!await approveSignIn(profileId, request.signIn, request.host)) return false;
       const response = await invoke<TelnetConnectResponse>("telnet_connect", { request });
       recordAudit("sessionOpened", "TELNET");
       const terminal = createWorkspaceTerminal({
@@ -2289,6 +2292,7 @@ function App() {
       return;
     }
     try {
+      if (!await approveSignIn(profileId, request.signIn, request.device)) return;
       const response = await invoke<SerialConnectResponse>("serial_connect", { request });
       recordAudit("sessionOpened", "SERIAL");
       const terminal = createWorkspaceTerminal({
@@ -2562,6 +2566,7 @@ function App() {
         encoding: profile.encoding,
         columns: profile.columns,
         rows: profile.rows,
+        signIn: session.options?.sign_in,
       }, null, session.id);
       return;
     }
@@ -2579,6 +2584,7 @@ function App() {
         parity: profile.parity,
         flowControl: profile.flow_control,
         lineEnding: profile.line_ending,
+        signIn: session.options?.sign_in,
       }, null, session.id);
     }
     if (session.protocol === "RDP" || session.protocol === "VNC") {

@@ -120,6 +120,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     let unlistenClosed: UnlistenFn | undefined;
     let unlistenState: UnlistenFn | undefined;
     let unlistenX11: UnlistenFn | undefined;
+    let unlistenSignIn: UnlistenFn | undefined;
     let hasReportedRemoteError = false;
     let terminalClosed = false;
     const releaseListeners = () => {
@@ -127,10 +128,12 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       unlistenClosed?.();
       unlistenState?.();
       unlistenX11?.();
+      unlistenSignIn?.();
       unlistenOutput = undefined;
       unlistenClosed = undefined;
       unlistenState = undefined;
       unlistenX11 = undefined;
+      unlistenSignIn = undefined;
     };
     const terminal = new Terminal({
       allowProposedApi: true,
@@ -250,6 +253,11 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
           if (error && !hasReportedRemoteError) terminal.writeln(`\r\n\x1b[38;5;203m${error}\x1b[0m`);
           onStatusChange(workspaceId, remoteSessionCloseStatus(remoteProtocol, event.payload.reason));
         });
+        if (remoteProtocol) {
+          unlistenSignIn = await listen<{ terminalId: string; message: string }>("terminal://sign-in", ({ payload }) => {
+            if (payload.terminalId === terminalIdRef.current) terminal.writeln(`\r\n\x1b[38;5;203m${sanitizeTerminalErrorDetail(payload.message) ?? ""}\x1b[0m`);
+          });
+        }
         if (remoteProtocol === "ssh") {
           unlistenState = await listen<SshSessionEvent>("ssh://state", (event) => {
             updateRemoteState(event.payload.terminalId, event.payload.state, event.payload.error);
