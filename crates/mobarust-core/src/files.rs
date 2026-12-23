@@ -24,6 +24,10 @@ pub struct FileSettings {
     /// Compare SHA-256 sums after copying when the server can.
     pub verify: bool,
     pub keep_attributes: bool,
+    /// The program or command that opens server files. `None` is a usual one.
+    pub editor: Option<String>,
+    /// A double click opens it instead of the built-in editor.
+    pub own_editor_first: bool,
     /// `None` keeps the panel as the user left it.
     pub panel: Option<FilesPanel>,
 }
@@ -36,6 +40,8 @@ impl Default for FileSettings {
             conflict: FileConflict::default(),
             verify: true,
             keep_attributes: true,
+            editor: None,
+            own_editor_first: false,
             panel: None,
         }
     }

@@ -54,6 +54,9 @@ import { RemoteFilesView, SftpDock } from "./RemoteFiles";
 import { TransferManagerView } from "./TransferPanel";
 import type { FileEntry, RemoteTextDocument, SshTransferEvent, TransferProtocol, TransferState } from "./remote-files";
 import { useFilesDock } from "./files-dock";
+import { ownDrop, useDragOut } from "./drag-out";
+import { useOwnEditor } from "./own-editor";
+import { OwnEdits } from "./OwnEdits";
 import { useTerminalFolder } from "./terminal-folder";
 import desktopPackage from "../package.json";
 import { broadcastTargetLabels, clampSidebarWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
@@ -3067,7 +3070,9 @@ function App() {
     report: setConnectionError,
     notify: setSessionNotice,
   });
-  const { upload: startUpload } = fileActions;
+  const { upload: startUpload, download: startDownload } = fileActions;
+  const ownEditor = useOwnEditor({ editor: settings.files.editor, report: setConnectionError, notify: setSessionNotice });
+  const dragOut = useDragOut({ sessionId: remoteSessionId, report: setConnectionError, notify: setSessionNotice });
   const goToTerminalFolder = useTerminalFolder({
     sessionId: remoteSessionId,
     terminalOf: activeTerminalInstance,
@@ -3091,6 +3096,7 @@ function App() {
 
     let disposed = false;
     let unlistenDragDrop: (() => void) | undefined;
+    let dragged: FileEntry[] | null = null;
     void getCurrentWebview().onDragDropEvent((event: TauriEvent<DragDropEvent>) => {
       if (disposed) return;
       if (event.payload.type === "leave") {
@@ -3099,13 +3105,19 @@ function App() {
       }
       const bounds = sftpDockRef.current?.getBoundingClientRect();
       const inside = activeView === "files" || !!bounds && dropHitsPanel(event.payload.position, bounds, window.devicePixelRatio, navigator.platform.includes("Win"));
+      const local = document.querySelector('[aria-label="Files on this computer"]')?.getBoundingClientRect();
+      const onThisComputer = !!local && dropHitsPanel(event.payload.position, local, window.devicePixelRatio, navigator.platform.includes("Win"));
+      if (event.payload.type !== "over") dragged = ownDrop(event.payload.paths);
       if (event.payload.type === "drop") {
         setLocalDropActive(false);
         if (!inside) return;
         if (!event.payload.paths.some((path) => path.trim())) return;
+        const folder = readUiPref("localFolder");
+        if (dragged && onThisComputer && folder) void startDownload(dragged, "sftp", { folder });
+        if (dragged || onThisComputer) return;
         void startUpload("sftp", "files", event.payload.paths);
       } else {
-        setLocalDropActive(inside);
+        setLocalDropActive(inside && !dragged && !onThisComputer);
       }
     }).then((unlisten) => {
       if (disposed) unlisten();
@@ -3119,7 +3131,7 @@ function App() {
       setLocalDropActive(false);
       unlistenDragDrop?.();
     };
-  }, [activeView, remoteFilesVisible, startUpload, terminalStatus]);
+  }, [activeView, remoteFilesVisible, startDownload, startUpload, terminalStatus]);
 
   const cancelTransfer = useCallback(async (transferId: string) => {
     try {
@@ -4088,6 +4100,10 @@ function App() {
     onSetPermissions={fileActions.setPermissions}
     onCopyPath={fileActions.copyPaths}
     onEdit={openRemoteTextFile}
+    ownEdits={<OwnEdits edits={ownEditor.edits.filter((edit) => edit.sessionId === remoteSessionId)} onUpload={(local) => void ownEditor.upload(local)} onAlways={ownEditor.setAlways} onFinish={(local) => void ownEditor.finish(local)} />}
+    ownEditorFirst={settings.files.ownEditorFirst}
+    onOwnEditor={(entry) => { if (remoteSessionId) void ownEditor.open(remoteSessionId, entry); }}
+    onDragOut={(entries) => void dragOut(entries)}
     onCancelTransfer={cancelTransfer}
     onRetryTransfer={fileActions.retry}
   />;

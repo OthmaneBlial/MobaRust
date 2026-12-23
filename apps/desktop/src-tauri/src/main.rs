@@ -15,6 +15,7 @@ mod macos_quit;
 mod monitoring_servers;
 mod network;
 mod password_managers;
+mod private_files;
 mod programs;
 mod remote_desktop;
 mod remote_files;
@@ -46,6 +47,7 @@ use mobarust_vault::{
 };
 use network::{NetworkManager, NetworkScanRequest};
 use password_managers::{ManagedItem, ManagerStatus, PasswordManagers};
+use private_files::PrivateFiles;
 use remote_desktop::{
     RemoteDesktopConnectRequest, RemoteDesktopConnectResponse, RemoteDesktopManager, helper_program,
 };
@@ -2081,6 +2083,18 @@ async fn ssh_open_shared(
 }
 
 #[tauri::command]
+async fn ssh_file_facts(
+    manager: State<'_, SshManager>,
+    terminal_id: String,
+    path: String,
+) -> Result<Option<mobarust_ssh::RemoteFacts>, String> {
+    manager
+        .file_facts(&terminal_id, &path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn ssh_terminal_folder(
     manager: State<'_, SshManager>,
     terminal_id: String,
@@ -2872,6 +2886,7 @@ async fn finish_native_shutdown(
     transfers: Transfers,
     local: impl std::future::Future<Output = Result<(), terminal::TerminalError>>,
     logs: SessionLogs,
+    private_files: PrivateFiles,
 ) {
     ssh.shutdown().await;
     transfers.shutdown().await;
@@ -2879,6 +2894,7 @@ async fn finish_native_shutdown(
         tracing::warn!(event = "local_terminal_shutdown_incomplete");
     }
     logs.shutdown();
+    private_files.clean();
 }
 
 #[derive(Clone, Copy, Default)]
@@ -3069,6 +3085,7 @@ fn main() {
                 portable: Arc::clone(&portable_vault),
             });
             app.manage(SessionLogs::new(&data_dir));
+            app.manage(PrivateFiles::new(&data_dir));
             app.manage(appearance::FontsFolder(data_dir.join("fonts")));
             app.manage(PortableVaultState {
                 path: data_dir.join("vault.bin"),
@@ -3199,6 +3216,16 @@ fn main() {
             ssh_connect,
             ssh_open_shared,
             ssh_terminal_folder,
+            ssh_file_facts,
+            private_files::private_folder_create,
+            private_files::private_folder_remove,
+            private_files::editor_open,
+            private_files::editor_state,
+            private_files::editor_synced,
+            private_files::editor_left_behind,
+            private_files::editor_show_left_behind,
+            private_files::local_pick_program,
+            private_files::drag_out,
             ssh_authentication_answer,
             ssh_write,
             ssh_resize,
@@ -3280,10 +3307,12 @@ fn main() {
                 let transfers = app.state::<Transfers>().inner().clone();
                 let local_cleanup = app.state::<TerminalManager>().shutdown();
                 let logs = app.state::<SessionLogs>().inner().clone();
+                let private_files = app.state::<PrivateFiles>().inner().clone();
                 let app = app.clone();
                 let exit_ready = Arc::clone(&exit_ready);
                 tauri::async_runtime::spawn(async move {
-                    finish_native_shutdown(manager, transfers, local_cleanup, logs).await;
+                    finish_native_shutdown(manager, transfers, local_cleanup, logs, private_files)
+                        .await;
                     exit_ready.store(true, Ordering::Release);
                     app.exit(code.unwrap_or(0));
                 });
@@ -3295,11 +3324,13 @@ fn main() {
             let transfers = app.state::<Transfers>().inner().clone();
             let local_cleanup = app.state::<TerminalManager>().shutdown();
             let logs = app.state::<SessionLogs>().inner().clone();
+            let private_files = app.state::<PrivateFiles>().inner().clone();
             tauri::async_runtime::block_on(finish_native_shutdown(
                 manager,
                 transfers,
                 local_cleanup,
                 logs,
+                private_files,
             ));
         }
         _ => {}

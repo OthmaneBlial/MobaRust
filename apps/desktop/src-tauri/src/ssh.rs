@@ -977,6 +977,20 @@ impl SshManager {
         Ok(SshConnectResponse { terminal_id, host })
     }
 
+    /// `None` when nothing is there.
+    pub async fn file_facts(
+        &self,
+        terminal_id: &str,
+        path: &str,
+    ) -> Result<Option<mobarust_ssh::RemoteFacts>, SshManagerError> {
+        let path = validate_remote_file_path(path)?;
+        let connection = self.session_connection(terminal_id)?;
+        let remote = RemoteFiles::open(connection, TransferProtocol::Sftp).await?;
+        let facts = remote.facts(&path, true).await;
+        remote.close().await;
+        Ok(facts?)
+    }
+
     pub async fn terminal_folder(
         &self,
         terminal_id: &str,

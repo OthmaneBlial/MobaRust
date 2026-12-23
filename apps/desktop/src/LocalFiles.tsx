@@ -88,7 +88,7 @@ export function LocalFiles({ sort, showHidden, copies, copyDisabled, onFolder, o
     <FileList label="Files on this computer" entries={entries} selection={selection} onSelect={setSelection}
       onOpen={(entry) => { if (entry.isDirectory || entry.isSymlink) void go(entry.path); else copy([entry]); }}
       onParent={() => { if (listing?.parent != null) void go(listing.parent); }} parentDisabled={listing?.parent == null}
-      onRename={(entry) => void rename(entry)} onCopy={copy} menu={menu}
+      onRename={(entry) => void rename(entry)} onCopy={copy} onDragOut={(files) => void invoke("drag_out", { paths: files.map((entry) => entry.path) }).catch((failure) => setError(String(failure)))} menu={menu}
       detail={(entry) => entry.isRegular && entry.size != null ? formatBytes(entry.size) : ""} hint={(entry) => `${entry.name} · ${entryDetails(entry)}`}>
       {listing && entries.length === 0 && <div className="remote-files-empty">Nothing to show in this folder.</div>}
     </FileList>

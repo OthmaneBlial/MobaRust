@@ -51,7 +51,7 @@ fn web_address(text: &str) -> Option<Url> {
     allowed.then_some(url)
 }
 
-fn start(program: &str, arguments: &[&OsStr]) -> io::Result<()> {
+pub(crate) fn start(program: impl AsRef<OsStr>, arguments: &[&OsStr]) -> io::Result<()> {
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())

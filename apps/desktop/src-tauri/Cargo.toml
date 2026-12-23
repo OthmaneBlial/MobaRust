@@ -24,6 +24,7 @@ portable-pty = "0.9"
 regex.workspace = true
 rfd = "0.15.4"
 serde.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.12.1", features = [] }
 tempfile = "3.23.0"
@@ -48,6 +49,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 # Web views write to the clipboard only after a click; GTK does this on Linux.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 arboard = { version = "3.6", default-features = false }
+# 2.2 brings a second GTK. Linux uses the GTK that Tauri links.
+drag = "2.1.1"
 
 # The version Tauri already links; WebKitGTK denies navigator.clipboard.readText().
 [target.'cfg(target_os = "linux")'.dependencies]

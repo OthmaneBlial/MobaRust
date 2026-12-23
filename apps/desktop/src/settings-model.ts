@@ -64,6 +64,9 @@ export type FileSettings = {
   conflict: "ask" | "overwrite" | "skip" | "rename" | "newer";
   verify: boolean;
   keepAttributes: boolean;
+  /** The program or command that opens server files. `null` is a usual one. */
+  editor: string | null;
+  ownEditorFirst: boolean;
   /** Files beside the terminal of a new session. `null` keeps the last choice. */
   panel: "always" | "never" | null;
 };
@@ -112,7 +115,7 @@ export const defaultSettings: AppSettings = {
   ssh: { reconnectEnabled: true, reconnectAttempts: 3, connectTimeoutMs: 12000 },
   network: { diagnosticTimeoutMs: 1500, scanConcurrency: 32 },
   logging: { enabled: false, format: "text", timestamps: "none", fileName: "{folder}/{session}_{date}_{time}", folder: null, append: false, header: true, rotateMb: 100, totalMb: 0 },
-  files: { downloadFolder: null, askDownloadFolder: true, conflict: "ask", verify: true, keepAttributes: true, panel: null },
+  files: { downloadFolder: null, askDownloadFolder: true, conflict: "ask", verify: true, keepAttributes: true, editor: null, ownEditorFirst: false, panel: null },
   highlight: { set: "off", rules: "" },
 };
 

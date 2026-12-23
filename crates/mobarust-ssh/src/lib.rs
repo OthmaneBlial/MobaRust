@@ -3307,7 +3307,8 @@ pub struct RemoteTextDocument {
     pub backup_cleanup_failed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum RemoteKind {
     File,
     Directory,
@@ -3315,7 +3316,7 @@ pub enum RemoteKind {
     Other,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct RemoteFacts {
     pub kind: RemoteKind,
     pub size: Option<u64>,

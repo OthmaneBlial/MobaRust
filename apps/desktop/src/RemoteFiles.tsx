@@ -82,11 +82,16 @@ export type FilesViewProps = {
   onSetPermissions: (entry: FileEntry) => void;
   onCopyPath: (entries: FileEntry[]) => void;
   onEdit: (entry: FileEntry, encoding: RemoteTextDocument["encoding"]) => void;
+  /** Files open in the user's own editor. */
+  ownEdits: ReactNode;
+  ownEditorFirst: boolean;
+  onOwnEditor: (entry: FileEntry) => void;
+  onDragOut: (entries: FileEntry[]) => void;
   onCancelTransfer: (transferId: string) => void;
   onRetryTransfer: (transfer: SshTransferEvent) => void;
 };
 
-export function RemoteFilesView({ docked, twoPanels: twoPanelsWanted, server, entries, path, withoutSftp, status, error, localDropActive, transfers, followsTerminal, onFollowTerminal, onTerminalFolder, onOpenTerminal, onTwoPanels, onSwitchView, onNavigate, onDownload, onUpload, onCreateDirectory, onRename, onDelete, onMove, onSetPermissions, onCopyPath, onEdit, onCancelTransfer, onRetryTransfer }: FilesViewProps) {
+export function RemoteFilesView({ docked, twoPanels: twoPanelsWanted, server, entries, path, withoutSftp, status, error, localDropActive, transfers, followsTerminal, onFollowTerminal, onTerminalFolder, onOpenTerminal, onTwoPanels, onSwitchView, onNavigate, onDownload, onUpload, onCreateDirectory, onRename, onDelete, onMove, onSetPermissions, onCopyPath, onEdit, ownEdits, ownEditorFirst, onOwnEditor, onDragOut, onCancelTransfer, onRetryTransfer }: FilesViewProps) {
   const [transferProtocol, setTransferProtocol] = useState<TransferProtocol>("sftp");
   const [openEncoding, setOpenEncoding] = useState<RemoteTextDocument["encoding"]>("utf-8");
   const [sort, setSort] = useState<FileSort>("name");
@@ -107,7 +112,8 @@ export function RemoteFilesView({ docked, twoPanels: twoPanelsWanted, server, en
     const single = files.length === 1 ? files[0] : null;
     return [
       ...(single?.isDirectory ? [{ label: "Open", hint: "Enter", onSelect: () => onNavigate(single.path) }, { label: "Open a terminal here", onSelect: () => onOpenTerminal(single.path) }] : []),
-      ...(single?.isRegular ? [{ label: "Edit", hint: "Enter", onSelect: () => onEdit(single, openEncoding) }] : []),
+      ...(single?.isRegular ? [{ label: "Edit", hint: ownEditorFirst ? undefined : "Enter", onSelect: () => onEdit(single, openEncoding) }] : []),
+      ...(single && !single.isDirectory ? [{ label: "Open in your editor", hint: ownEditorFirst ? "Enter" : undefined, onSelect: () => onOwnEditor(single) }] : []),
       { label: twoPanels ? "Copy to this computer" : "Download", hint: twoPanels ? "F5" : undefined, separated: true, onSelect: () => onDownload(files, transferProtocol, place) },
       { label: "Download to…", onSelect: () => onDownload(files, transferProtocol, "ask") },
       ...(single ? [{ label: "Rename…", hint: "F2", separated: true, onSelect: () => onRename(single) }] : []),
@@ -138,9 +144,9 @@ export function RemoteFilesView({ docked, twoPanels: twoPanelsWanted, server, en
     {localDropActive && <div className="remote-files-drop-zone" role="status"><Upload size={16} /><strong>Drop files or folders to upload them here</strong><span>You are asked first when a name is already in use.</span></div>}
     {error && <div className="remote-files-error" role="alert"><CircleX size={14} /><span>{error}</span></div>}
     <FileList label="Remote files" entries={visibleEntries} selection={selection} onSelect={setSelection}
-      onOpen={(entry) => { if (entry.isDirectory || entry.isSymlink) onNavigate(entry.path); else if (entry.isRegular) onEdit(entry, openEncoding); }}
+      onOpen={(entry) => { if (entry.isDirectory || entry.isSymlink) onNavigate(entry.path); else if (ownEditorFirst) onOwnEditor(entry); else if (entry.isRegular) onEdit(entry, openEncoding); }}
       onParent={() => { if (ready) onNavigate(remoteParentPath(path)); }} parentDisabled={!ready}
-      onDelete={onDelete} onRename={onRename} onCopy={twoPanels ? (files) => onDownload(files, transferProtocol, place) : undefined} menu={menu}
+      onDelete={onDelete} onRename={onRename} onDragOut={onDragOut} onCopy={twoPanels ? (files) => onDownload(files, transferProtocol, place) : undefined} menu={menu}
       detail={(entry) => compact ? (entry.isRegular && entry.size != null ? formatBytes(entry.size) : "") : entryDetails(entry)}
       hint={(entry) => `${entry.name} · ${entryDetails(entry)}`}
       actions={twoPanels ? undefined : (entry) => <div role="gridcell" className="remote-file-actions">
@@ -179,6 +185,7 @@ export function RemoteFilesView({ docked, twoPanels: twoPanelsWanted, server, en
       {twoPanels && <LocalFiles sort={sort} showHidden={showHidden} copies={downloads} copyDisabled={!ready} onFolder={setLocalFolder} onCopy={(paths) => onUpload(transferProtocol, "files", paths)} onCopyPath={onCopyPath} />}
       {list}
     </div>
+    {ownEdits}
     {transfers.length > 0 && <TransferPanel transfers={transfers} onCancelTransfer={onCancelTransfer} onRetryTransfer={onRetryTransfer} />}
     {!docked && <div className="remote-files-note">Files are copied under a temporary name, compared with the original and only then put in place, so a cancelled copy never looks complete.</div>}
   </section>;

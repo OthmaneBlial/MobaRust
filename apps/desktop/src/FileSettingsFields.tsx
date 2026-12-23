@@ -8,10 +8,10 @@ import type { FileSettings } from "./settings-model";
 export function FileSettingsFields({ value, onChange }: { value: FileSettings; onChange: (value: FileSettings) => void }) {
   const [error, setError] = useState<string | null>(null);
   const update = (change: Partial<FileSettings>) => onChange({ ...value, ...change });
-  const pickFolder = async () => {
+  const pick = async (command: string, args: Record<string, unknown>, change: (path: string) => Partial<FileSettings>) => {
     try {
-      const folder = await invoke<string | null>("local_pick_folder", { title: "Choose the folder for downloads" });
-      if (folder) update({ downloadFolder: folder });
+      const path = await invoke<string | null>(command, args);
+      if (path) update(change(path));
       setError(null);
     } catch (failure) {
       setError(String(failure));
@@ -21,7 +21,7 @@ export function FileSettingsFields({ value, onChange }: { value: FileSettings; o
     <div className="settings-grid">
       <label className="settings-check settings-wide"><input type="checkbox" checked={value.askDownloadFolder} onChange={(event) => update({ askDownloadFolder: event.target.checked })} /> Ask where to save each download</label>
       <label className="settings-wide">Download folder<span className="settings-input-row"><input spellCheck={false} disabled={value.askDownloadFolder} value={value.downloadFolder ?? ""} placeholder="The Downloads folder of this computer" onChange={(event) => update({ downloadFolder: event.target.value || null })} />
-        <button type="button" className="outline-button" disabled={!IS_TAURI || value.askDownloadFolder} onClick={() => void pickFolder()}><FolderOpen size={14} /> Browse…</button></span>
+        <button type="button" className="outline-button" disabled={!IS_TAURI || value.askDownloadFolder} onClick={() => void pick("local_pick_folder", { title: "Choose the folder for downloads" }, (downloadFolder) => ({ downloadFolder }))}><FolderOpen size={14} /> Browse…</button></span>
         {error && <small className="connect-error-inline" role="alert">{error}</small>}</label>
       <label className="settings-wide">When files with the same name exist<select value={value.conflict} onChange={(event) => update({ conflict: event.target.value as FileSettings["conflict"] })}>
         <option value="ask">Ask once for each copy</option>
@@ -29,6 +29,10 @@ export function FileSettingsFields({ value, onChange }: { value: FileSettings; o
       </select></label>
       <label className="settings-check settings-wide"><input type="checkbox" checked={value.verify} onChange={(event) => update({ verify: event.target.checked })} /> Compare SHA-256 sums after copying</label>
       <label className="settings-check settings-wide"><input type="checkbox" checked={value.keepAttributes} onChange={(event) => update({ keepAttributes: event.target.checked })} /> Keep the date and permissions of the original</label>
+      <label className="settings-wide">Your own editor<span className="settings-input-row"><input spellCheck={false} value={value.editor ?? ""} placeholder="The usual text editor of this computer" onChange={(event) => update({ editor: event.target.value || null })} />
+        <button type="button" className="outline-button" disabled={!IS_TAURI} onClick={() => void pick("local_pick_program", {}, (editor) => ({ editor }))}><FolderOpen size={14} /> Browse…</button></span>
+        <small>A program, or a command such as code --new-window. MobaRust opens a private copy and asks before it uploads what you saved.</small></label>
+      <label className="settings-check settings-wide"><input type="checkbox" checked={value.ownEditorFirst} onChange={(event) => update({ ownEditorFirst: event.target.checked })} /> A double click opens files in your own editor</label>
       <label className="settings-wide">Files beside an SSH terminal<select value={value.panel ?? ""} onChange={(event) => update({ panel: (event.target.value || null) as FileSettings["panel"] })}>
         <option value="">Open or closed, as you left them</option>
         <option value="always">Open with every session</option>
