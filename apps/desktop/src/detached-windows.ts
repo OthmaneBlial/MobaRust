@@ -2,6 +2,7 @@ import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import type { ITerminalOptions, Terminal } from "@xterm/xterm";
+import type { TerminalBehavior } from "./terminal-behavior.ts";
 import { createOrderedSender } from "./terminal-input.ts";
 
 // A detached terminal keeps its session, scrollback and safety checks in the
@@ -11,9 +12,7 @@ export type DetachedOptions = {
   label: string;
   colorTheme: "dark" | "light";
   terminal: Pick<ITerminalOptions, "fontSize" | "fontFamily" | "cursorBlink" | "scrollback" | "theme">;
-  copyOnSelect: boolean;
-  rightClickPaste: boolean;
-  confirmMultilinePaste: boolean;
+  behavior: TerminalBehavior;
 };
 export type DetachedInit = { options: DetachedOptions; screen: string; cols: number; rows: number };
 export type DetachedMessage =

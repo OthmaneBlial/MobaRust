@@ -75,6 +75,7 @@ import type { SavedAuth, SavedSession } from "./saved-session";
 import { SessionEditor } from "./SessionEditor";
 import { SettingsDialog } from "./SettingsDialog";
 import { type TerminalPasteSource, TerminalViewport } from "./TerminalView";
+import type { TerminalBehavior } from "./terminal-behavior";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { useSessionLogs } from "./session-logs";
@@ -1125,14 +1126,22 @@ function App() {
   const sftpDockVisible = hasSshSession && sftpDockOpen && activeView === "terminal" && !focusMode && !broadcastEnabled;
   const remoteFilesVisible = sftpDockVisible || (hasSshSession && activeView === "files");
 
-  const detachedOptions = useCallback((label: string): DetachedOptions => ({
-    label,
+  /** What the user chose for one terminal: in its menu, in its saved session, then in the settings. */
+  const behaviorOf = useCallback((terminal: WorkspaceTerminal): TerminalBehavior => {
+    const options = savedSessions.find((session) => session.id === (terminal.savedId ?? terminal.profileId))?.options;
+    return {
+      copyOnSelect: settings.terminal.copyOnSelect,
+      rightClickPaste: terminalAppearance.rightClickPaste,
+      confirmMultilinePaste: settings.general.confirmMultilinePaste,
+      highlighting: { set: terminal.highlight ?? options?.highlight ?? settings.highlight.set, rules: settings.highlight.rules },
+    };
+  }, [savedSessions, settings.general.confirmMultilinePaste, settings.highlight, settings.terminal.copyOnSelect, terminalAppearance.rightClickPaste]);
+  const detachedOptions = useCallback((terminal: WorkspaceTerminal): DetachedOptions => ({
+    label: terminal.label,
     colorTheme,
     terminal: { fontSize: settings.appearance.fontSize, fontFamily: terminalFont, cursorBlink: settings.terminal.cursorBlink, scrollback: settings.terminal.scrollbackLines, theme: terminalTheme },
-    copyOnSelect: settings.terminal.copyOnSelect,
-    rightClickPaste: terminalAppearance.rightClickPaste,
-    confirmMultilinePaste: settings.general.confirmMultilinePaste,
-  }), [colorTheme, settings.appearance.fontSize, settings.general.confirmMultilinePaste, settings.terminal, terminalAppearance.rightClickPaste, terminalFont, terminalTheme]);
+    behavior: behaviorOf(terminal),
+  }), [behaviorOf, colorTheme, settings.appearance.fontSize, settings.terminal, terminalFont, terminalTheme]);
   const detachedWindowsRef = useRef<DetachedWindows | null>(null);
   const detachedActionsRef = useRef({ detachedOptions, onMessage: (() => undefined) as (id: string, message: DetachedMessage) => void });
   useEffect(() => {
@@ -1141,7 +1150,7 @@ function App() {
       source: (id) => {
         const instance = terminalInstancesRef.current.get(id);
         const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
-        return instance && tab ? { terminal: instance.terminal, options: detachedActionsRef.current.detachedOptions(tab.label) } : null;
+        return instance && tab ? { terminal: instance.terminal, options: detachedActionsRef.current.detachedOptions(tab) } : null;
       },
       onMessage: (id, message) => detachedActionsRef.current.onMessage(id, message),
       onAttach: (id) => {
@@ -1157,7 +1166,7 @@ function App() {
     const windows = detachedWindowsRef.current;
     if (!windows) return;
     windows.keepOnly(new Set(terminalTabs.map((terminal) => terminal.id)));
-    for (const terminal of terminalTabs) if (terminal.detached) windows.update(terminal.id, detachedOptions(terminal.label));
+    for (const terminal of terminalTabs) if (terminal.detached) windows.update(terminal.id, detachedOptions(terminal));
   }, [detachedOptions, terminalTabs]);
   const detachTerminal = useCallback((id: string) => {
     const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
@@ -1621,8 +1630,16 @@ function App() {
     const terminal = terminalInstancesRef.current.get(id)?.terminal;
     const nativeId = nativeTerminalIdsRef.current.get(id);
     const logging = nativeId !== undefined && sessionLogs.get(nativeId)?.open === true;
+    const tab = terminalTabs.find((item) => item.id === id);
+    const colored = tab !== undefined && behaviorOf(tab).highlighting.set !== "off";
     return [
-      { label: "Log this session to a file", checked: logging, separated: true, disabled: !terminal || !nativeId, onSelect: () => {
+      { label: "Color words in the output", checked: colored, separated: true, disabled: !terminal, onSelect: () => {
+        // Turning it on brings back the usual set, or the generic one if there is none.
+        const usual = tab && behaviorOf({ ...tab, highlight: undefined }).highlighting.set;
+        const highlight = colored ? "off" : usual && usual !== "off" ? undefined : "generic";
+        setTerminalTabs((tabs) => tabs.map((item) => item.id === id ? { ...item, highlight } : item));
+      } },
+      { label: "Log this session to a file", checked: logging, disabled: !terminal || !nativeId, onSelect: () => {
         if (!terminal || !nativeId) return;
         if (logging) stopSessionLog(nativeId);
         else void startSessionLog(id, nativeId, terminal, true);
@@ -4268,8 +4285,8 @@ function App() {
         <button type="button" className="primary-button" onClick={() => detachedWindowsRef.current?.close(terminal.id)}><PanelBottom size={14} /> Bring back</button>
         <button type="button" className="outline-button" onClick={() => detachTerminal(terminal.id)}><ExternalLink size={14} /> Show window</button>
       </div>
-    </div>}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={terminalTheme} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} copyOnSelect={settings.terminal.copyOnSelect} confirmMultilinePaste={settings.general.confirmMultilinePaste} rightClickPaste={terminalAppearance.rightClickPaste} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onSearchResults={handleSearchResults} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} /></>;
-  }, [startSessionLog, adjustTerminalFontSize, detachTerminal, terminalTheme, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleSearchResults, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.general.confirmMultilinePaste, settings.terminal.copyOnSelect, settings.terminal.cursorBlink, settings.terminal.scrollbackLines, terminalAppearance.rightClickPaste]);
+    </div>}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={terminalTheme} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onSearchResults={handleSearchResults} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} /></>;
+  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, terminalTheme, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleSearchResults, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
 
   if (closing) return <main className={`app-shell shutdown-state theme-${colorTheme}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>Closing MobaRust</h1><p>Closing local terminals and finishing SSH file cleanup before exiting.</p></section></main>;
 
@@ -4523,7 +4540,7 @@ function App() {
         { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), icon: RefreshCw, run: reopenClosedTerminal },
         ...(IS_TAURI && !isDesktopTab && activeTerminal ? [{ label: activeTerminal.detached ? "Bring terminal back to this window" : "Move terminal to its own window", hint: "", icon: ExternalLink, run: () => toggleDetached(selectedTerminalId) }] : []),
         ...(IS_TAURI ? [
-          ...(isDesktopTab ? [] : terminalOutputItems(selectedTerminalId).filter((item) => !item.disabled).map((item) => ({ label: item.checked ? "Stop logging this session" : item.label, hint: "", icon: FileText, run: item.onSelect }))),
+          ...(isDesktopTab ? [] : terminalOutputItems(selectedTerminalId).filter((item) => !item.disabled).map((item) => ({ label: item.checked ? `${item.label}: turn off` : item.label, hint: "", icon: FileText, run: item.onSelect }))),
           { label: "Open the session log folder", hint: "", icon: FolderOpen, run: () => openLogFolder() },
         ] : []),
         { label: "Broadcast input", hint: formatShortcut("Mod+Shift+D"), icon: Radio, run: () => { stopBroadcast(); setBroadcastOpen(true); } },
@@ -4535,7 +4552,7 @@ function App() {
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
       {editingSession && <SessionEditor session={editingSession} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} savedRunWithoutAsking={startupPreapproved(editingSession.id, editingSession.startup_command)} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
-      {settingsOpen && <SettingsDialog settings={settings} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
+      {settingsOpen && <SettingsDialog settings={settings} colorTheme={colorTheme} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
       {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
       {snippetsOpen && <SnippetsModal snippets={snippets} onClose={() => setSnippetsOpen(false)} onSave={saveSnippet} onDelete={deleteSnippet} onCopy={copySnippet} />}

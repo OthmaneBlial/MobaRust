@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { CheckCircle2, Copy, ShieldCheck, Star, X } from "lucide-react";
 import { BitwardenPicker } from "./Bitwarden";
 import { DialogSections } from "./DialogSections";
+import { SessionHighlightField } from "./HighlightSettings";
 import { SessionLogFields } from "./LogSettings";
 import { Modal } from "./Modal";
 import { parseRemoteDesktopProfile, supportsNativeRdpClipboard } from "./remote-desktop-profile";
@@ -236,6 +237,7 @@ export function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onC
         <small>{isSsh ? "Applied only to this SSH shell. " : "Applied only to this terminal. "}These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
       </label>
     </>}
+    <SessionHighlightField value={options.highlight} onChange={(highlight) => changeOptions({ highlight })} />
     <SessionLogFields options={options} onChange={changeOptions} />
   </div>;
 

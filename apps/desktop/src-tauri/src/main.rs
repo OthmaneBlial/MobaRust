@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bitwarden;
+mod highlight;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_quit;
@@ -2890,6 +2891,7 @@ fn main() {
         .manage(SerialManager::default())
         .manage(NetworkManager::default())
         .manage(TelnetManager::default())
+        .manage(highlight::Highlighter::default())
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             {
@@ -2981,6 +2983,8 @@ fn main() {
             session_log_start,
             session_log_stop,
             session_log_example,
+            highlight::highlight_lines,
+            highlight::highlight_check,
             session_log_open_folder,
             local_pick_folder,
             settings_get,

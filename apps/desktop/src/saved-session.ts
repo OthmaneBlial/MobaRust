@@ -1,4 +1,5 @@
 import type { LogFormat } from "./settings-model";
+import type { HighlightSet } from "./terminal-highlight";
 
 export type SavedSession = {
   id: string;
@@ -62,6 +63,7 @@ export type SavedSession = {
 export type SessionOptions = {
   log?: boolean | null;
   log_format?: LogFormat | null;
+  highlight?: HighlightSet | null;
 };
 
 export type SavedAuth =

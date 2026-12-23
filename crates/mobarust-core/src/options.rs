@@ -1,6 +1,6 @@
 //! Choices one saved session makes for itself.
 
-use crate::LogFormat;
+use crate::{HighlightSet, LogFormat};
 use serde::{Deserialize, Serialize};
 
 /// Every field is left out of the file while it has its default, so sessions
@@ -13,6 +13,8 @@ pub struct SessionOptions {
     pub log: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log_format: Option<LogFormat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<HighlightSet>,
 }
 
 impl SessionOptions {

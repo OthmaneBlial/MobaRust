@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::LoggingSettings;
+use crate::{HighlightSettings, LoggingSettings};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -181,6 +181,8 @@ pub struct AppSettings {
     pub monitoring_servers: Vec<MonitoringServer>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub logging: LoggingSettings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub highlight: HighlightSettings,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -239,6 +241,8 @@ pub enum SettingsValidationError {
     TooManyMonitoringServers,
     #[error("{0}")]
     InvalidLogging(&'static str),
+    #[error("the highlighting rules are too long")]
+    InvalidHighlighting,
     #[error("keyboard shortcut is invalid")]
     InvalidShortcut,
     #[error("keyboard shortcuts must not collide")]
@@ -274,6 +278,9 @@ impl AppSettings {
         self.logging
             .validate()
             .map_err(SettingsValidationError::InvalidLogging)?;
+        if self.highlight.rules.len() > HighlightSettings::MAX_RULES_BYTES {
+            return Err(SettingsValidationError::InvalidHighlighting);
+        }
         let shortcuts = [
             &self.keyboard.new_terminal,
             &self.keyboard.quick_connect,

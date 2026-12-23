@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MonitoringServer } from "./MonitoringServers";
+import type { Highlighting } from "./terminal-highlight";
 import type { TerminalAppearance } from "./theme";
 
 export type AppSettings = {
@@ -41,6 +42,7 @@ export type AppSettings = {
   };
   monitoringServers?: MonitoringServer[];
   logging: LoggingSettings;
+  highlight: Highlighting;
 };
 
 export type LogFormat = "text" | "raw" | "html";
@@ -87,6 +89,7 @@ export const defaultSettings: AppSettings = {
   ssh: { reconnectEnabled: true, reconnectAttempts: 3, connectTimeoutMs: 12000 },
   network: { diagnosticTimeoutMs: 1500, scanConcurrency: 32 },
   logging: { enabled: false, format: "text", timestamps: "none", fileName: "{folder}/{session}_{date}_{time}", folder: null, append: false, header: true, rotateMb: 100, totalMb: 0 },
+  highlight: { set: "off", rules: "" },
 };
 
 /** Runs a native settings command. Sections that still have their defaults are left out of its answer. */

@@ -5,7 +5,9 @@ import { Terminal } from "@xterm/xterm";
 import { readClipboardText, terminalRightClick } from "./clipboard";
 import { DETACHED_INIT, DETACHED_MESSAGE, DETACHED_OPTIONS, DETACHED_OUTPUT, type DetachedInit, type DetachedMessage, type DetachedOptions } from "./detached-windows";
 import { matchesShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
+import { matchHighlights } from "./terminal-behavior";
 import { keepFollowing } from "./terminal-follow";
+import { createHighlighter } from "./terminal-highlight";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
 import { createTerminalHttpLinkProvider } from "./terminal-links";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
@@ -31,10 +33,12 @@ export function DetachedTerminal({ id }: { id: string }) {
     terminal.loadAddon(fitAddon);
     terminal.open(host);
     const stopFollowing = keepFollowing(terminal);
+    const highlighter = createHighlighter(terminal, matchHighlights);
 
     const apply = (next: DetachedOptions) => {
       current = next;
       terminal.options = next.terminal;
+      highlighter.update(next.behavior.highlighting, next.terminal.theme ?? {});
       document.documentElement.dataset.theme = next.colorTheme;
       document.documentElement.style.colorScheme = next.colorTheme;
       setOptions(next);
@@ -53,7 +57,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       try {
         const text = await read();
         if (!text || disposed) return;
-        if (shouldConfirmTerminalPaste(text, current?.confirmMultilinePaste ?? true)
+        if (shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)
           && !await confirmAction("This paste contains multiple lines. The receiving shell may execute them. Send it?")) return;
         await send({ kind: "paste", text });
         setError(null);
@@ -79,8 +83,8 @@ export function DetachedTerminal({ id }: { id: string }) {
     const onContextMenu = (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
-      if (!current?.rightClickPaste) return;
-      if (terminalRightClick(terminal, current.copyOnSelect) === "paste") void paste(readClipboardText);
+      if (!current?.behavior.rightClickPaste) return;
+      if (terminalRightClick(terminal, current.behavior.copyOnSelect) === "paste") void paste(readClipboardText);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // Reloading would drop the copied screen. The shell still gets the key.
@@ -99,7 +103,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       void send({ kind: "zoom", action });
     };
     const onWheel = createWheelZoom(mac, (action) => void send({ kind: "zoom", action }));
-    const selectionCopy = terminal.onSelectionChange(() => { if (current?.copyOnSelect && terminal.hasSelection()) void copy(); });
+    const selectionCopy = terminal.onSelectionChange(() => { if (current?.behavior.copyOnSelect && terminal.hasSelection()) void copy(); });
     const links = terminal.registerLinkProvider(createTerminalHttpLinkProvider(
       (line) => terminal.buffer.active.getLine(line),
       async (url) => { if (await confirmAction(`Open this external URL?\n\n${url}`) && !disposed) window.open(url, "_blank", "noopener,noreferrer"); },
@@ -144,6 +148,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       input.dispose();
       selectionCopy.dispose();
       links.dispose();
+      highlighter.dispose();
       stopFollowing();
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("contextmenu", onContextMenu, true);

@@ -311,6 +311,10 @@ button:not(:disabled) { cursor: pointer; }
 .settings-wide { grid-column: 1 / -1; }
 .settings-input-row { display: flex; gap: 8px; }
 .settings-input-row input { flex: 1; min-width: 0; }
+.settings-grid textarea { min-height: 88px; padding: 8px 9px; resize: vertical; border: 1px solid var(--line); outline: 0; background: color-mix(in srgb, var(--shade) 52%, transparent); color: var(--text); font-family: var(--mono); font-size: 11px; line-height: 1.6; }
+.settings-grid textarea:focus { border-color: color-mix(in srgb, var(--amber) 60%, transparent); }
+.highlight-preview { margin: 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); font-size: 11.5px; line-height: 1.6; }
+.highlight-problems { margin: 0; padding: 0; list-style: none; color: var(--coral); font-size: 11.5px; line-height: 1.5; }
 .settings-grid .settings-example { overflow-wrap: anywhere; color: var(--muted); }
 .settings-grid .connect-error-inline { margin: 0; }
 .dialog-sections { display: grid; grid-template-columns: 138px minmax(0, 1fr); gap: 22px; height: clamp(230px, calc(100dvh - 270px), 470px); padding-top: 14px; }

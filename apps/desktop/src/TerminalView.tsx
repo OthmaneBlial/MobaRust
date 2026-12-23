@@ -8,7 +8,9 @@ import { readClipboardText, terminalRightClick } from "./clipboard";
 import type { DesktopProtocol, RemoteDesktopConnectRequest } from "./connection-requests";
 import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
+import { matchHighlights, type TerminalBehavior } from "./terminal-behavior";
 import { keepFollowing } from "./terminal-follow";
+import { createHighlighter, type Highlighter } from "./terminal-highlight";
 import { listenTerminalInput } from "./terminal-input";
 import { createTerminalHttpLinkProvider } from "./terminal-links";
 import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
@@ -66,9 +68,7 @@ type TerminalViewportProps = {
   fontFamily: string;
   scrollbackLines: number;
   cursorBlink: boolean;
-  copyOnSelect: boolean;
-  confirmMultilinePaste: boolean;
-  rightClickPaste: boolean;
+  behavior: TerminalBehavior;
   detachedSize?: DetachedSize;
   onZoom: (action: "increase" | "decrease") => void;
   onStatusChange: (workspaceId: string, status: TerminalStatus) => void;
@@ -84,17 +84,19 @@ type TerminalViewportProps = {
   onBell: (workspaceId: string) => void;
 };
 
-export function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, copyOnSelect, confirmMultilinePaste, rightClickPaste, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
+export function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, behavior, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalIdRef = useRef<string | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const terminalOptionsRef = useRef({ fontSize, fontFamily, scrollbackLines, cursorBlink, theme });
   const fitTerminalRef = useRef<(() => void) | null>(null);
-  const confirmMultilinePasteRef = useRef(confirmMultilinePaste);
-  const rightClickPasteRef = useRef(rightClickPaste);
-  const copyOnSelectRef = useRef(copyOnSelect);
+  const behaviorRef = useRef(behavior);
+  const highlighterRef = useRef<Highlighter | null>(null);
   const detachedSizeRef = useRef(detachedSize);
-  useEffect(() => { copyOnSelectRef.current = copyOnSelect; }, [copyOnSelect]);
+  useEffect(() => {
+    behaviorRef.current = behavior;
+    highlighterRef.current?.update(behavior.highlighting, theme);
+  }, [behavior, theme]);
   useEffect(() => {
     detachedSizeRef.current = detachedSize;
     fitTerminalRef.current?.();
@@ -112,11 +114,6 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
       }
     }
   }, [cursorBlink, fontFamily, fontSize, scrollbackLines, theme]);
-
-  useEffect(() => {
-    confirmMultilinePasteRef.current = confirmMultilinePaste;
-    rightClickPasteRef.current = rightClickPaste;
-  }, [confirmMultilinePaste, rightClickPaste]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -161,7 +158,7 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
     const bell = terminal.onBell(() => onBell(workspaceId));
     const selectionCopy = terminal.onSelectionChange(() => {
       const selection = terminal.getSelection();
-      if (copyOnSelectRef.current && selection) void navigator.clipboard?.writeText(selection).catch(() => undefined);
+      if (behaviorRef.current.copyOnSelect && selection) void navigator.clipboard?.writeText(selection).catch(() => undefined);
     });
     const searchResults = searchAddon.onDidChangeResults((event) => onSearchResults(workspaceId, event.resultIndex, event.resultCount));
     const terminalLinks = terminal.registerLinkProvider(createTerminalHttpLinkProvider(
@@ -170,6 +167,9 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
         if (await confirmAction(`Open this external URL?\n\n${url}`) && !disposed) window.open(url, "_blank", "noopener,noreferrer");
       },
     ));
+    const highlighter = IS_TAURI ? createHighlighter(terminal, matchHighlights) : null;
+    highlighterRef.current = highlighter;
+    highlighter?.update(behaviorRef.current.highlighting, terminalOptionsRef.current.theme);
     onTerminalReady(workspaceId, terminal, searchAddon);
 
     const fit = () => {
@@ -207,7 +207,7 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
       event.preventDefault();
       event.stopPropagation();
       const nativeId = terminalIdRef.current;
-      void onTerminalPaste(workspaceId, nativeId, data, confirmMultilinePasteRef.current).then((handled) => {
+      void onTerminalPaste(workspaceId, nativeId, data, behaviorRef.current.confirmMultilinePaste).then((handled) => {
         // Only the browser preview falls back to xterm paste. A native paste is
         // sent to the exact destinations pinned before asynchronous approval.
         if (!handled && !disposed && terminalIdRef.current === nativeId) terminal.paste(data);
@@ -217,11 +217,11 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
     };
     host.addEventListener("paste", onPaste, true);
     const onContextMenu = (event: MouseEvent) => {
-      if (!IS_TAURI || !rightClickPasteRef.current) return;
+      if (!IS_TAURI || !behaviorRef.current.rightClickPaste) return;
       event.preventDefault();
       event.stopPropagation();
-      if (terminalRightClick(terminal, copyOnSelectRef.current) === "copied") return;
-      void onTerminalPaste(workspaceId, terminalIdRef.current, readClipboardText, confirmMultilinePasteRef.current);
+      if (terminalRightClick(terminal, behaviorRef.current.copyOnSelect) === "copied") return;
+      void onTerminalPaste(workspaceId, terminalIdRef.current, readClipboardText, behaviorRef.current.confirmMultilinePaste);
     };
     host.addEventListener("contextmenu", onContextMenu, true);
     const onWheel = createWheelZoom(usesMacShortcuts(), onZoom);
@@ -356,6 +356,7 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
       selectionCopy.dispose();
       searchResults.dispose();
       terminalLinks.dispose();
+      highlighter?.dispose();
       stopFollowing();
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("contextmenu", onContextMenu, true);

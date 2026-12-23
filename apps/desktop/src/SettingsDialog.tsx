@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, Download, X } from "lucide-react";
 import { DialogSections, NumberInput } from "./DialogSections";
+import { HighlightSettingsFields } from "./HighlightSettings";
 import { shortcutFromText, shortcutToText, usesMacShortcuts } from "./keyboard-shortcuts";
 import { LogSettingsFields } from "./LogSettings";
 import { Modal } from "./Modal";
 import { defaultSettings, type AppSettings, type PortableVaultStatus, type TerminalPreferences } from "./settings-model";
-import { terminalFonts, terminalPaletteLabels, type TerminalAppearance } from "./theme";
+import { terminalFonts, terminalPaletteLabels, terminalThemes, type ColorTheme, type TerminalAppearance } from "./theme";
 
 const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["newTerminal", "New terminal"],
@@ -23,8 +24,9 @@ const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["emergencyBroadcastDisable", "Disable broadcast"],
 ];
 
-export function SettingsDialog({ settings, terminalAppearance, error, initialSection, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
+export function SettingsDialog({ settings, colorTheme, terminalAppearance, error, initialSection, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
   settings: AppSettings;
+  colorTheme: ColorTheme;
   terminalAppearance: TerminalPreferences;
   error: string | null;
   initialSection?: string;
@@ -139,6 +141,7 @@ export function SettingsDialog({ settings, terminalAppearance, error, initialSec
         <DialogSections label="Settings pages" initial={initialSection} sections={[
           { id: "general", label: "General", content: general },
           { id: "terminal", label: "Terminal", content: terminal },
+          { id: "highlight", label: "Highlighting", content: <HighlightSettingsFields value={draft.highlight} theme={terminalThemes[appearance.palette === "follow" ? colorTheme : appearance.palette]} onChange={(highlight) => setDraft((current) => ({ ...current, highlight }))} /> },
           { id: "logs", label: "Session logs", content: <LogSettingsFields value={draft.logging} onChange={(logging) => setDraft((current) => ({ ...current, logging }))} /> },
           { id: "keyboard", label: "Keyboard", content: keyboard },
           { id: "connections", label: "Connections", content: connections },

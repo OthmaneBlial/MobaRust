@@ -1,3 +1,4 @@
+import type { HighlightSet } from "./terminal-highlight";
 import type { ConnectionTarget, DesktopProtocol, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
 
 export type TerminalStatus = "starting" | "connected" | "reconnecting" | "closed" | "error";
@@ -39,6 +40,8 @@ export type WorkspaceTerminal = {
   savedId?: string;
   profileId?: string;
   detached?: DetachedSize;
+  // Chosen in the tab menu; wins over the saved session and the settings.
+  highlight?: HighlightSet;
   // How to save this connection, while it is not a saved session.
   unsaved?: ConnectionTarget;
   // Set when the user renamed the tab, so shell titles stop overwriting it.
