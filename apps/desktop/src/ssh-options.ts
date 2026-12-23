@@ -4,7 +4,14 @@ export type SshOptions = {
   agent_forwarding?: boolean;
   compression?: boolean;
   old_algorithms?: Partial<Record<OldAlgorithm, boolean>>;
+  x11_limited?: boolean;
 };
+
+export type X11Draft = { display: string; singleConnection: boolean; limited: boolean };
+
+export function x11Draft(session: { x11_display?: string | null; x11_single_connection?: boolean; options?: { ssh?: SshOptions } }): X11Draft | null {
+  return session.x11_display ? { display: session.x11_display, singleConnection: session.x11_single_connection ?? false, limited: session.options?.ssh?.x11_limited ?? false } : null;
+}
 
 /** The same names stand in the messages of `algorithms.rs`. */
 export const OLD_ALGORITHMS = [

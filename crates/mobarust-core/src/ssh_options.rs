@@ -20,6 +20,10 @@ pub struct SshOptions {
     pub compression: bool,
     #[serde(skip_serializing_if = "OldAlgorithms::is_default")]
     pub old_algorithms: OldAlgorithms,
+    /// Forwarded X11 programs cannot see other windows. Sessions from before
+    /// this choice existed keep full access.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub x11_limited: bool,
 }
 
 /// Weak algorithms that an old device still needs. All off by default, and only

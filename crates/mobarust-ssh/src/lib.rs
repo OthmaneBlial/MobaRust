@@ -37,6 +37,7 @@ mod key_files;
 mod known_hosts;
 mod proxy;
 mod rsa;
+mod x11;
 
 use agent_forwarding::ForwardedAgent;
 pub use certificates::{CertificateInfo, CertificateState, certificate_info};
@@ -47,6 +48,7 @@ pub use known_hosts::{
     KnownHost, KnownHostsError, KnownHostsPage, list_known_hosts, remove_known_hosts,
 };
 pub use proxy::{ProxyError, SshProxy, SshProxyServer};
+pub use x11::{X11Server, find_x11_servers, x11_hint};
 
 /// Keep a hostile keyboard-interactive server from multiplying a secret into
 /// an unbounded number of response allocations. The static-response path repeats
@@ -360,10 +362,11 @@ pub fn validate_forward_host(value: &str) -> Result<(), SshError> {
     Ok(())
 }
 
-/// An explicitly selected local X11 display. No environment variables or
-/// Xauthority files are consulted to construct this value.
+/// The local X11 display of a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum X11Display {
+    /// The X server of this desktop, looked up when a program opens a window.
+    Auto,
     Tcp(SocketAddr),
     Unix(PathBuf),
 }
@@ -389,9 +392,7 @@ pub enum X11DisplayError {
 }
 
 impl X11Display {
-    /// Parses only explicit TCP or Unix targets. In particular, `:0`,
-    /// `$DISPLAY`, and host-name discovery are rejected so a connection can
-    /// never silently select a developer's local display.
+    /// Parses `auto`, a loopback TCP address or a Unix socket.
     pub fn parse(input: &str) -> Result<Self, X11DisplayError> {
         let input = input.trim();
         if input.is_empty() {
@@ -415,6 +416,9 @@ impl X11Display {
             return Ok(Self::Unix(path));
         }
 
+        if input == "auto" {
+            return Ok(Self::Auto);
+        }
         let address = input.strip_prefix("tcp://").unwrap_or(input);
         let address =
             SocketAddr::from_str(address).map_err(|_| X11DisplayError::InvalidTcpAddress)?;
@@ -444,6 +448,8 @@ impl X11Display {
             }
             #[cfg(not(unix))]
             Self::Unix(_) => return Err(X11DisplayError::UnixNotSupported.into()),
+            // `x11::let_in` looks the real one up first.
+            Self::Auto => return Err(X11DisplayError::Empty.into()),
         };
         result.map_err(map_x11_connect_error)
     }
@@ -484,6 +490,8 @@ fn map_x11_io_error(error: std::io::Error) -> SshError {
 pub struct X11ForwardingOptions {
     pub display: X11Display,
     pub single_connection: bool,
+    /// Programs cannot see other windows or what is typed there.
+    pub limited: bool,
 }
 
 impl X11ForwardingOptions {
@@ -491,6 +499,7 @@ impl X11ForwardingOptions {
         Self {
             display,
             single_connection,
+            limited: false,
         }
     }
 
@@ -1030,6 +1039,7 @@ pub struct SshConnection {
     forwarded_channels: AsyncMutex<mpsc::Receiver<SshForwardedChannel>>,
     x11_channels: AsyncMutex<mpsc::Receiver<SshX11Channel>>,
     x11: Option<X11ForwardingOptions>,
+    x11_cookie: String,
     environment: Vec<(String, String)>,
     startup_directory: Option<String>,
     startup_command: Option<String>,
@@ -1536,6 +1546,7 @@ impl SshConnection {
             forwarded_channels: AsyncMutex::new(forwarded_channels),
             x11_channels: AsyncMutex::new(x11_channels),
             x11,
+            x11_cookie: Uuid::new_v4().simple().to_string(),
             environment,
             startup_directory,
             startup_command,
@@ -1590,8 +1601,9 @@ impl SshConnection {
             if let Some(options) = &self.x11 {
                 // RFC 4254 carries a temporary cookie in the request. The
                 // value is generated natively and is intentionally absent
-                // from all serde/debug/frontend-facing models.
-                let cookie = Uuid::new_v4().simple().to_string();
+                // from all serde/debug/frontend-facing models. Every program
+                // has to show it, see `x11.rs`.
+                let cookie = self.x11_cookie.clone();
                 channel
                     .request_x11(
                         true,
@@ -2178,8 +2190,12 @@ impl SshConnection {
                 "X11 forwarding is not enabled for this connection".into(),
             ));
         };
-        let mut local = options.display.connect().await?;
         let mut remote = channel.into_stream();
+        let key = x11::decode_hex(&self.x11_cookie).unwrap_or_default();
+        let (mut local, setup) = x11::let_in(options, &mut remote, &key).await?;
+        tokio::io::AsyncWriteExt::write_all(&mut local, &setup)
+            .await
+            .map_err(map_x11_io_error)?;
         copy_bidirectional(&mut remote, &mut local)
             .await
             .map_err(map_x11_io_error)?;

@@ -26,5 +26,5 @@ here). Tabby notes (Tabby 1.0.238, from its public docs) are in
 | Open selected sessions | Done (browser preview) | Group picker: tick sessions, open N, 4 at a time | P1 | — |
 | Workspace restore | Done (browser preview) | Opt-in from the tab menu; stores only saved-session ids and plain local shells | P2 | — |
 | Favorite (pinned) groups | Done (browser preview) | Star on a group pins it above the tree with Open all / choose; stored per device | P2 | — |
-| X server | X11 forwarding to an existing display | Quick Connect explains the local display address. The terminal gives a next step when the display is unavailable. | — | Loopback display fixture and real socket failure tests |
+| X server | X11 forwarding to an X server you install | Finds XQuartz, Xorg, XWayland, WSLg or VcXsrv. Limited or full access per session. The terminal gives a next step when there is none. | — | Loopback display fixture, Xvfb and socket failure tests |
 | Remote desktops | Experimental RDP and VNC | Quick Connect labels both protocols as experimental. RDP needs a separately supplied helper. | P2 | Helper and protocol fixtures. Connection to an installed RDP or VNC server remains open. |

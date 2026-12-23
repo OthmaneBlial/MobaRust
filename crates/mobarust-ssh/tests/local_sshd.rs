@@ -3425,14 +3425,15 @@ fn forwards_an_explicit_x11_channel_to_a_loopback_display_fixture() {
         let display_task = tokio::spawn(async move {
             let (mut stream, peer) = display.accept().await.expect("accept X11 display client");
             assert_eq!(peer.ip(), std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
-            let mut payload = [0_u8; 15];
+            // The key of the forwarding is checked and taken out: this display has none.
+            let mut setup = [0_u8; 12];
             stream
-                .read_exact(&mut payload)
+                .read_exact(&mut setup)
                 .await
-                .expect("read X11 fixture payload");
-            assert_eq!(&payload, b"MOBARUST_X11_OK");
+                .expect("read X11 fixture setup");
+            assert_eq!(&setup, b"l\0\x0b\0\0\0\0\0\0\0\0\0");
             stream
-                .write_all(&payload)
+                .write_all(b"MOBARUST_X11_OK")
                 .await
                 .expect("write X11 fixture response");
         });
@@ -3463,7 +3464,7 @@ fn forwards_an_explicit_x11_channel_to_a_loopback_display_fixture() {
         let (mut reader, writer) = shell.split();
         writer
             .write(
-            br#"python3 -c 'import os,socket; d=os.environ["DISPLAY"]; h,rest=d.rsplit(":",1); p=int(rest.split(".",1)[0])+6000; s=socket.create_connection((h,p),5); s.sendall(b"MOBARUST_X11_OK"); s.shutdown(socket.SHUT_WR); response=s.recv(15); assert response == b"MOBARUST_X11_OK"; s.close()'
+            br#"python3 -c 'import os,socket,subprocess; d=os.environ["DISPLAY"]; k=bytes.fromhex(subprocess.check_output(["xauth","list",d]).split()[2].decode()); n=b"MIT-MAGIC-COOKIE-1"; setup=b"l\x00\x0b\x00\x00\x00"+bytes([len(n),0,len(k),0,0,0])+n+b"\x00\x00"+k; h,rest=d.rsplit(":",1); p=int(rest.split(".",1)[0])+6000; s=socket.create_connection((h,p),5); s.sendall(setup); s.shutdown(socket.SHUT_WR); response=s.recv(15); assert response == b"MOBARUST_X11_OK"; s.close()'
 exit
 "#,
             )
@@ -3541,7 +3542,7 @@ fn forwards_x11_setup_to_a_disposable_xvfb_server_when_available() {
         let (mut reader, writer) = shell.split();
         writer
             .write(
-                br#"python3 -c 'import os,socket; d=os.environ["DISPLAY"]; h,rest=d.rsplit(":",1); p=int(rest.split(".",1)[0])+6000; s=socket.create_connection((h,p),5); s.sendall(b"l\x00\x0b\x00\x00\x00\x00\x00\x00\x00\x00\x00"); response=b"";
+                br#"python3 -c 'import os,socket,subprocess; d=os.environ["DISPLAY"]; k=bytes.fromhex(subprocess.check_output(["xauth","list",d]).split()[2].decode()); n=b"MIT-MAGIC-COOKIE-1"; setup=b"l\x00\x0b\x00\x00\x00"+bytes([len(n),0,len(k),0,0,0])+n+b"\x00\x00"+k; h,rest=d.rsplit(":",1); p=int(rest.split(".",1)[0])+6000; s=socket.create_connection((h,p),5); s.sendall(setup); response=b"";
 while len(response)<8:
     chunk=s.recv(8-len(response))
     if not chunk: raise EOFError("X11 setup reply ended early")

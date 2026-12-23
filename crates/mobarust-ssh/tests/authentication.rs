@@ -1425,6 +1425,7 @@ async fn shell_setup_requires_server_acceptance() {
         if x11 {
             options.x11 = Some(mobarust_ssh::X11ForwardingOptions {
                 display: mobarust_ssh::X11Display::parse("tcp://127.0.0.1:6000").unwrap(),
+                limited: false,
                 single_connection: false,
             });
         }

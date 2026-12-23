@@ -1815,6 +1815,20 @@ async fn network_check_tcp(
     .map_err(|error| error.to_string())
 }
 
+#[derive(Serialize)]
+struct X11Servers {
+    servers: Vec<mobarust_ssh::X11Server>,
+    hint: &'static str,
+}
+
+#[tauri::command]
+async fn x11_servers() -> X11Servers {
+    X11Servers {
+        servers: mobarust_ssh::find_x11_servers().await,
+        hint: mobarust_ssh::x11_hint(),
+    }
+}
+
 #[tauri::command]
 async fn ssh_inspect_host_key(
     request: SshFingerprintRequest,
@@ -3032,6 +3046,7 @@ fn main() {
             network_resolve_host,
             network_check_tcp,
             ssh_inspect_host_key,
+            x11_servers,
             network_ping_start,
             network_traceroute_start,
             network_diagnostic_cancel,

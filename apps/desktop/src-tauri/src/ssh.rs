@@ -132,8 +132,7 @@ pub(crate) fn validate_ssh_connection_policy(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SshX11Request {
-    /// Explicit local display target, for example tcp://127.0.0.1:6000 or
-    /// unix:///tmp/.X11-unix/X0. It is never inferred from the environment.
+    /// `auto`, tcp://127.0.0.1:6000 or unix:///tmp/.X11-unix/X0.
     pub display: String,
     #[serde(default)]
     pub single_connection: bool,
@@ -1940,7 +1939,12 @@ async fn connect_transport(
     let x11 = request
         .x11
         .as_ref()
-        .map(|x11| X11ForwardingOptions::parse(&x11.display, x11.single_connection))
+        .map(|x11| {
+            X11ForwardingOptions::parse(&x11.display, x11.single_connection).map(|mut options| {
+                options.limited = request.ssh.x11_limited;
+                options
+            })
+        })
         .transpose()
         .map_err(|error| SshManagerError::InvalidRequest(format!("X11: {error}")))?;
     let prompt_context = |host: &str, port, username: &str| AuthPromptContext {

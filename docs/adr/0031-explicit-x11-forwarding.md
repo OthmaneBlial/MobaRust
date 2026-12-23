@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted for the native SSH transport. An integrated X server is not part of
+Accepted for the native SSH transport. [ADR 0051](0051-x11-server-detection-and-access.md)
+changes how the display is found and how programs prove who they are. An integrated X server is not part of
 this decision and remains a separate cross-platform packaging project.
 
 ## Context

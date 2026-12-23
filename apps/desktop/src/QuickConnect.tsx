@@ -14,7 +14,8 @@ import { AgentSocketFields } from "./SessionEditor";
 import { parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
 import { CertificateNote } from "./CertificateNote";
 import { SshSwitches } from "./SshSwitches";
-import { type Proxy, proxyDraft, proxyFromDraft, type SshOptions } from "./ssh-options";
+import { X11Fields } from "./X11Fields";
+import { type Proxy, proxyDraft, proxyFromDraft, type SshOptions, type X11Draft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { readUiPref, writeUiPref } from "./workspace-layout";
 
@@ -68,9 +69,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
   const [desktopReconnectAttempts, setDesktopReconnectAttempts] = useState("3");
   const [knownHostsPath, setKnownHostsPath] = useState("");
   const [pinnedFingerprint, setPinnedFingerprint] = useState("");
-  const [x11Enabled, setX11Enabled] = useState(false);
-  const [x11Display, setX11Display] = useState("");
-  const [x11SingleConnection, setX11SingleConnection] = useState(false);
+  const [x11, setX11] = useState<X11Draft | null>(null);
   const [serverAliveInterval, setServerAliveInterval] = useState("");
   const [environmentText, setEnvironmentText] = useState("");
   const [sshOptions, setSshOptions] = useState<SshOptions>({});
@@ -228,10 +227,10 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
       auth,
       knownHostsPath: knownHostsPath.trim() || undefined,
       pinnedFingerprint: pinnedFingerprint.trim() || undefined,
-      x11: x11Enabled ? { display: x11Display.trim(), singleConnection: x11SingleConnection } : undefined,
+      x11: x11 ? { display: x11.display.trim(), singleConnection: x11.singleConnection } : undefined,
       serverAliveInterval: parsedServerAliveInterval,
       environment,
-      ssh: { ...sshOptions, proxy },
+      ssh: { ...sshOptions, proxy, x11_limited: x11?.limited || undefined },
       jumpHosts,
       cols: 120,
       rows: 32,
@@ -435,23 +434,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                       <small>Applied only to this SSH shell. These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
                     </label>
                     <TerminalTypeField className="quick-connect-wide" value={terminalTypeOf(environmentText)} onChange={(type) => setEnvironmentText(withTerminalType(environmentText, type))} />
-                    <label className="quick-connect-wide quick-connect-check-row">
-                      <input type="checkbox" checked={x11Enabled} onChange={(event) => setX11Enabled(event.target.checked)} />
-                      <span>Enable SSH X11 forwarding</span>
-                    </label>
-                    {x11Enabled && (
-                      <>
-                        <label className="quick-connect-wide">
-                          Local X11 display target
-                          <input required value={x11Display} onChange={(event) => setX11Display(event.target.value)} placeholder={navigator.platform.includes("Win") ? "tcp://127.0.0.1:6000" : "tcp://127.0.0.1:6000 or unix:///tmp/.X11-unix/X0"} />
-                          <small>Start a local X server{navigator.platform.includes("Mac") ? " such as XQuartz" : ""}. Enter the loopback address it listens on{navigator.platform.includes("Win") ? "." : " or its absolute Unix socket path."}</small>
-                        </label>
-                        <label className="quick-connect-wide quick-connect-check-row">
-                          <input type="checkbox" checked={x11SingleConnection} onChange={(event) => setX11SingleConnection(event.target.checked)} />
-                          <span>Allow one X11 connection only</span>
-                        </label>
-                      </>
-                    )}
+                    <X11Fields value={x11} onChange={setX11} />
                     </div></details>
                   </>
                 ) : protocol === "rdp" || protocol === "vnc" ? (

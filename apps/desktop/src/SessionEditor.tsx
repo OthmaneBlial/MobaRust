@@ -14,7 +14,8 @@ import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, t
 import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
 import { CertificateNote } from "./CertificateNote";
 import { SshSwitches } from "./SshSwitches";
-import { proxyDraft, proxyFromDraft } from "./ssh-options";
+import { X11Fields } from "./X11Fields";
+import { proxyDraft, proxyFromDraft, x11Draft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 
@@ -77,6 +78,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   const [options, setOptions] = useState<SessionOptions>(session.options ?? {});
   const changeOptions = (change: Partial<SessionOptions>) => setOptions((current) => ({ ...current, ...change }));
   const [proxy, setProxy] = useState(() => proxyDraft(session.options?.ssh?.proxy));
+  const [x11, setX11] = useState(() => x11Draft(session));
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -127,7 +129,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
     let ssh = options.ssh;
     if (isSsh) {
       try {
-        ssh = { ...ssh, proxy: proxyFromDraft(proxy) };
+        ssh = { ...ssh, proxy: proxyFromDraft(proxy), x11_limited: x11?.limited || undefined };
       } catch (error) {
         setFormError(error instanceof Error ? error.message : "The proxy is invalid.");
         return;
@@ -168,6 +170,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
       auth,
       remote_desktop_profile: remoteDesktopProfile,
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
+      ...(isSsh ? { x11_display: x11?.display.trim() || null, x11_single_connection: x11?.singleConnection ?? false } : {}),
       options: { ...options, ssh },
     };
     setSaving(true);
@@ -264,6 +267,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   const connection = <div className="session-editor-grid">
     <ProxyFields draft={proxy} onChange={setProxy} />
     <SshSwitches options={options.ssh ?? {}} onChange={(ssh) => changeOptions({ ssh })} />
+    <X11Fields value={x11} onChange={setX11} />
     <label className="quick-connect-wide">
       Keepalive interval <span className="optional">optional · seconds</span>
       <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
