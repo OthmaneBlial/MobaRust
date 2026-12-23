@@ -37,6 +37,11 @@ export function shortcutFromText(text: string): string {
   return text.replace(usesMacShortcuts() ? /\b(?:Cmd|Command)\b/i : /\bCtrl\b/i, "Mod");
 }
 
+/** The keys that copy (C) or paste (V) in a terminal. */
+export function clipboardShortcut(letter: "C" | "V"): string {
+  return formatShortcut(usesMacShortcuts() ? `Mod+${letter}` : `Ctrl+Shift+${letter}`);
+}
+
 /** Inside a terminal on Windows and Linux, Ctrl+letter belongs to the shell, so
  * a Ctrl+letter app shortcut answers to Ctrl+Shift+letter there instead. */
 export function matchesTerminalShortcut(event: KeyboardEvent, shortcut: string): boolean {
@@ -61,6 +66,6 @@ export function fixedShortcuts(): Array<[string, string]> {
     ["Terminal text size", `${formatShortcut("Ctrl")} scroll, ${formatShortcut("Mod")} + / − / 0`],
     ["Previous / next prompt", `${formatShortcut("Mod+ArrowUp")} / ↓`],
     ["Open a link in the terminal", `${formatShortcut("Mod")} click`],
-    ...(mac ? [] : [["Copy / paste in terminal", "Ctrl Shift C / Ctrl Shift V"] as [string, string]]),
+    ...(mac ? [] : [["Copy / paste in terminal", "Ctrl Shift C / V, Ctrl / Shift Insert"] as [string, string]]),
   ];
 }

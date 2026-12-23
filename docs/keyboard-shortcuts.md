@@ -39,12 +39,36 @@ These work everywhere, including at a terminal prompt, and are fixed:
 | Focus mode | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
 | Previous / next prompt ([shell setup](shell-integration.md)) | `Cmd+Up` / `Cmd+Down` | `Ctrl+Up` / `Ctrl+Down` |
 | Open a link in a terminal | `Cmd`+click | `Ctrl`+click |
-| Copy / paste in a terminal | `Cmd+C` / `Cmd+V` | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
+| Copy / paste in a terminal | `Cmd+C` / `Cmd+V` | `Ctrl+Shift+C` / `Ctrl+Shift+V`, or `Ctrl+Insert` / `Shift+Insert` |
 
 On Windows and Linux, plain `Ctrl+letter` keys typed at a prompt belong to the
 shell. Add Shift there to reach the app shortcut: `Ctrl+Shift+N` opens a
 terminal, `Ctrl+Shift+W` closes it, `Ctrl+Shift+K` opens a new connection and
 `Ctrl+Shift+F` searches.
+
+## Copy and paste
+
+**Settings → Terminal** has these choices for every terminal:
+
+- **Copy on select** copies text as soon as you select it in a terminal.
+- **Right-click paste** pastes with the right button. If text is selected and
+  copy on select is off, it copies that text instead. Without this choice a right
+  click opens the menu, which has Copy and Paste too. The menu key always opens it.
+- **Middle-click paste** is on for Linux, where it pastes the text you selected
+  last in any window. On macOS and Windows it is off and pastes the clipboard.
+- **Ctrl+C copies, Ctrl+V pastes** is for Windows and Linux and is off. `Ctrl+C`
+  still stops a program when no text is selected. `Ctrl+V` then no longer reaches
+  the shell.
+
+A program that uses the mouse, such as vim, tmux or mc, gets the right and middle
+clicks. Hold Shift to paste there. Text with several lines or hidden characters is
+shown before it is sent, whichever way you paste it.
+
+In text fields the menu of your system has Cut, Copy and Paste. On Windows and
+Linux `Ctrl+Insert`, `Shift+Insert` and `Shift+Delete` copy, paste and cut there.
+In a terminal `Shift+Delete` goes to the program.
+
+## Dialogs and text size
 
 In the broadcast dialog, the arrow keys move, Space chooses a terminal and
 Enter starts. The pane keys apply only while the view is split.

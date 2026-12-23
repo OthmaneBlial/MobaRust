@@ -41,6 +41,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Copy from a server** | Let vim or tmux on a server copy to your clipboard. Off until you allow it, and no program can read your clipboard. |
 | **Find your commands** | Jump from prompt to prompt, see which command failed and copy the output of the last one. Needs a few lines in your [shell setup](docs/shell-integration.md). |
 | **Open links** | Point at a link to see where it goes, Ctrl+click or Cmd+click to open it. MobaRust asks when the text names another site. |
+| **Copy and paste as you like** | With a right click, a middle click, or Ctrl+C and Ctrl+V. The menu has both too. |
 | **Paste safely** | See pasted lines before they are sent, with hidden characters named. Edit or remove lines first. |
 | **Keep a log** | Write every terminal, or only the servers you choose, to a text or HTML file. Off until you turn it on. |
 | **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. |

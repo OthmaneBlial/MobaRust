@@ -7,6 +7,7 @@ import { shortcutFromText, shortcutToText, usesMacShortcuts } from "./keyboard-s
 import { LogSettingsFields } from "./LogSettings";
 import { Modal } from "./Modal";
 import { defaultSettings, type AppSettings, type PortableVaultStatus, type TerminalPreferences } from "./settings-model";
+import { middleClickPastes } from "./terminal-behavior";
 import { terminalTheme, themeLabels, type Look, type ThemePreference } from "./theme";
 
 const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
@@ -80,18 +81,28 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
     </div>
   </div>;
 
-  const terminal = <div className="settings-section">
-    <div className="settings-grid">
-      <label>Scrollback lines<NumberInput min={100} max={100000} value={draft.terminal.scrollbackLines} onChange={(scrollbackLines) => update("terminal", { scrollbackLines })} /><small>100–100,000 lines.</small></label>
-      <label className="settings-check"><input type="checkbox" checked={draft.terminal.cursorBlink} onChange={(event) => update("terminal", { cursorBlink: event.target.checked })} /> Cursor blink</label>
-      <label className="settings-check"><input type="checkbox" checked={draft.terminal.copyOnSelect} onChange={(event) => update("terminal", { copyOnSelect: event.target.checked })} /> Copy on select</label>
-      <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste</label>
-      <label className="settings-check"><input type="checkbox" checked={draft.general.confirmMultilinePaste} onChange={(event) => update("general", { confirmMultilinePaste: event.target.checked })} /> Check pasted text first</label>
-      <label className="settings-check"><input type="checkbox" checked={draft.terminal.remoteCopy ?? false} onChange={(event) => update("terminal", { remoteCopy: event.target.checked })} /> Let programs copy to the clipboard</label>
+  const terminal = <>
+    <div className="settings-section">
+      <div className="settings-grid">
+        <label>Scrollback lines<NumberInput min={100} max={100000} value={draft.terminal.scrollbackLines} onChange={(scrollbackLines) => update("terminal", { scrollbackLines })} /><small>100–100,000 lines.</small></label>
+        <label className="settings-check"><input type="checkbox" checked={draft.terminal.cursorBlink} onChange={(event) => update("terminal", { cursorBlink: event.target.checked })} /> Cursor blink</label>
+      </div>
     </div>
-    <small className="settings-section-note">The check shows pasted text that has several lines or hidden characters before it is sent. With copy on select off, selecting text leaves the clipboard alone. Right-click paste then copies the selection if there is one, and pastes otherwise.</small>
-    <small className="settings-section-note">Programs such as vim and tmux can copy from a server to this computer (OSC 52) when you allow it. It only works within 5 seconds after you type in that terminal. No program can ever read your clipboard.</small>
-  </div>;
+    <div className="settings-section">
+      <span className="settings-section-label">Copy and paste</span>
+      <div className="settings-grid">
+        <label className="settings-check"><input type="checkbox" checked={draft.terminal.copyOnSelect} onChange={(event) => update("terminal", { copyOnSelect: event.target.checked })} /> Copy on select</label>
+        <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste</label>
+        <label className="settings-check"><input type="checkbox" checked={middleClickPastes(draft.terminal.middleClickPaste)} onChange={(event) => update("terminal", { middleClickPaste: event.target.checked })} /> Middle-click paste</label>
+        {!usesMacShortcuts() && <label className="settings-check"><input type="checkbox" checked={draft.terminal.ctrlCopyPaste ?? false} onChange={(event) => update("terminal", { ctrlCopyPaste: event.target.checked })} /> Ctrl+C copies, Ctrl+V pastes</label>}
+        <label className="settings-check"><input type="checkbox" checked={draft.general.confirmMultilinePaste} onChange={(event) => update("general", { confirmMultilinePaste: event.target.checked })} /> Check pasted text first</label>
+        <label className="settings-check"><input type="checkbox" checked={draft.terminal.remoteCopy ?? false} onChange={(event) => update("terminal", { remoteCopy: event.target.checked })} /> Let programs copy to the clipboard</label>
+      </div>
+      <small className="settings-section-note">A right click opens the menu. With right-click paste it pastes, or copies the selected text unless copy on select did that already. Programs that use the mouse, such as vim or tmux, get these clicks. Hold Shift to paste there.{!usesMacShortcuts() && " Ctrl+C still stops a program when no text is selected."}</small>
+      <small className="settings-section-note">The check shows pasted text that has several lines or hidden characters before it is sent.</small>
+      <small className="settings-section-note">Programs such as vim and tmux can copy from a server to this computer (OSC 52) when you allow it. It only works within 5 seconds after you type in that terminal. No program can ever read your clipboard.</small>
+    </div>
+  </>;
 
   const keyboard = <div className="settings-section">
     <div className="settings-grid">

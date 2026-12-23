@@ -1,21 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Terminal } from "@xterm/xterm";
 
-export async function readClipboardText(): Promise<string> {
+const native = () => "__TAURI_INTERNALS__" in window;
+
+/** Reads the clipboard after the user asked to paste. `selection` is what the middle button pastes on Linux. */
+export async function readClipboardText(selection = false): Promise<string> {
   try {
-    // WebKitGTK denies clipboard reads, so Linux reads it natively.
-    if ("__TAURI_INTERNALS__" in window && navigator.platform.includes("Linux")) return await invoke<string>("clipboard_read_text");
-    return await navigator.clipboard.readText();
+    return native() ? await invoke<string>("clipboard_read_text", { selection }) : await navigator.clipboard.readText();
   } catch {
     throw new Error("Clipboard text is unavailable. Use the keyboard paste shortcut.");
   }
 }
 
-/** With right-click paste on, a right click copies selected text and otherwise pastes.
- * With copy on select, the text is already copied, so a right click always pastes. */
-export function terminalRightClick(terminal: Terminal, copyOnSelect: boolean): "copied" | "paste" {
-  if (copyOnSelect || !terminal.hasSelection()) return "paste";
-  void navigator.clipboard.writeText(terminal.getSelection()).catch(() => undefined);
-  terminal.clearSelection();
-  return "copied";
+export async function copyText(text: string): Promise<void> {
+  if (native()) await invoke("clipboard_write_text", { text });
+  else await navigator.clipboard.writeText(text);
 }

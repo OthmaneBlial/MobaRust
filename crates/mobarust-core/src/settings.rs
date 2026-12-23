@@ -63,6 +63,13 @@ pub struct TerminalSettings {
     /// Programs in a terminal may put text on the clipboard, but never read it.
     #[serde(default, skip_serializing_if = "is_default")]
     pub remote_copy: bool,
+    /// Paste with the middle mouse button. Without a choice, Linux does and
+    /// other systems do not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub middle_click_paste: Option<bool>,
+    /// On Windows and Linux, Ctrl+C copies a selection and Ctrl+V pastes.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub ctrl_copy_paste: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +130,8 @@ impl Default for TerminalSettings {
             cursor_blink: true,
             copy_on_select: false,
             remote_copy: false,
+            middle_click_paste: None,
+            ctrl_copy_paste: false,
         }
     }
 }

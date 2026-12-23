@@ -18,6 +18,8 @@ export type AppSettings = {
     copyOnSelect: boolean;
     /** Left out of the file while it is off. */
     remoteCopy?: boolean;
+    middleClickPaste?: boolean;
+    ctrlCopyPaste?: boolean;
   };
   keyboard: {
     newTerminal: string;

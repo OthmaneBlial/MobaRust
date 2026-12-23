@@ -4,11 +4,11 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal, type ITheme } from "@xterm/xterm";
-import { readClipboardText, terminalRightClick } from "./clipboard";
 import type { DesktopProtocol, RemoteDesktopConnectRequest } from "./connection-requests";
 import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
 import { matchHighlights, type TerminalBehavior } from "./terminal-behavior";
+import { addCopyAndPaste, type TerminalPasteSource } from "./terminal-copy-paste";
 import { addTerminalFeatures } from "./terminal-features";
 import { createHighlighter, type Highlighter } from "./terminal-highlight";
 import { listenTerminalInput } from "./terminal-input";
@@ -50,8 +50,6 @@ type SerialSessionEvent = {
   state: "connected" | "reconnecting" | "disconnected" | "failed";
   error?: string | null;
 };
-
-export type TerminalPasteSource = string | (() => Promise<string>);
 
 type TerminalViewportProps = {
   label: string;
@@ -156,10 +154,6 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     const removeFeatures = addTerminalFeatures(terminal);
     const title = terminal.onTitleChange((value) => onTitleChange(workspaceId, value));
     const bell = terminal.onBell(() => onBell(workspaceId));
-    const selectionCopy = terminal.onSelectionChange(() => {
-      const selection = terminal.getSelection();
-      if (behaviorRef.current.copyOnSelect && selection) void navigator.clipboard?.writeText(selection).catch(() => undefined);
-    });
     const searchResults = searchAddon.onDidChangeResults((event) => onSearchResults(workspaceId, event.resultIndex, event.resultCount));
     const highlighter = IS_TAURI ? createHighlighter(terminal, matchHighlights) : null;
     highlighterRef.current = highlighter;
@@ -195,29 +189,19 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       onInput(workspaceId, terminalId ?? "", data, fromUser);
     });
 
-    const onPaste = (event: ClipboardEvent) => {
-      const data = event.clipboardData?.getData("text/plain");
-      if (data === undefined) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const nativeId = terminalIdRef.current;
-      void onTerminalPaste(workspaceId, nativeId, data, behaviorRef.current.confirmMultilinePaste).then((handled) => {
-        // Only the browser preview falls back to xterm paste. A native paste is
-        // sent to the exact destinations pinned before asynchronous approval.
-        if (!handled && !disposed && terminalIdRef.current === nativeId) terminal.paste(data);
-      }).catch(() => {
-        if (!disposed) terminal.writeln("\r\nPaste could not be completed. Check the terminal before retrying.");
-      });
-    };
-    host.addEventListener("paste", onPaste, true);
-    const onContextMenu = (event: MouseEvent) => {
-      if (!IS_TAURI || !behaviorRef.current.rightClickPaste) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (terminalRightClick(terminal, behaviorRef.current.copyOnSelect) === "copied") return;
-      void onTerminalPaste(workspaceId, terminalIdRef.current, readClipboardText, behaviorRef.current.confirmMultilinePaste);
-    };
-    host.addEventListener("contextmenu", onContextMenu, true);
+    const removeCopyAndPaste = addCopyAndPaste(terminal, host, {
+      behavior: () => behaviorRef.current,
+      paste: (source) => {
+        const nativeId = terminalIdRef.current;
+        void onTerminalPaste(workspaceId, nativeId, source, behaviorRef.current.confirmMultilinePaste).then((handled) => {
+          // Only the browser preview falls back to xterm paste. A native paste is
+          // sent to the exact destinations pinned before asynchronous approval.
+          if (!handled && typeof source === "string" && !disposed && terminalIdRef.current === nativeId) terminal.paste(source);
+        }).catch(() => {
+          if (!disposed) terminal.writeln("\r\nPaste could not be completed. Check the terminal before retrying.");
+        });
+      },
+    });
     const onWheel = createWheelZoom(usesMacShortcuts(), onZoom);
     host.addEventListener("wheel", onWheel, { capture: true, passive: false });
 
@@ -347,12 +331,10 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       input.dispose();
       title.dispose();
       bell.dispose();
-      selectionCopy.dispose();
       searchResults.dispose();
       removeFeatures();
+      removeCopyAndPaste();
       highlighter?.dispose();
-      host.removeEventListener("paste", onPaste, true);
-      host.removeEventListener("contextmenu", onContextMenu, true);
       host.removeEventListener("wheel", onWheel, true);
       resizeObserver.disconnect();
       fitTerminalRef.current = null;

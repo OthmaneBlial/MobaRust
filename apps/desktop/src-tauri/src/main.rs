@@ -2928,7 +2928,6 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            #[cfg(target_os = "linux")]
             clipboard::clipboard_read_text,
             app_snapshot,
             diagnostic_export,

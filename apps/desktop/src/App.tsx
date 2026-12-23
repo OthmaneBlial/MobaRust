@@ -25,7 +25,7 @@ import { NO_PROMPT_MARKS, promptMarks } from "./terminal-marks";
 import { terminalBufferText } from "./terminal-output";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
-import { formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut } from "./keyboard-shortcuts";
+import { clipboardShortcut, formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
 import { parseTunnelPort } from "./tunnel-port";
 import { retainOperationHistory } from "./operation-history";
@@ -41,7 +41,7 @@ import { showSavedPassword } from "./credentials";
 import { RemoteMonitorView, type MonitoredTerminal } from "./RemoteMonitor";
 import type { MonitoringServer } from "./MonitoringServers";
 import { formatBytes } from "./format";
-import { readClipboardText } from "./clipboard";
+import { copyText, readClipboardText } from "./clipboard";
 import { DetachedWindows, type DetachedMessage, type DetachedOptions } from "./detached-windows";
 import { remoteChildPath, remoteParentPath } from "./remote-path";
 import { quoteRemotePromptPath } from "./remote-prompt";
@@ -80,8 +80,9 @@ import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
 import { SessionEditor } from "./SessionEditor";
 import { SettingsDialog } from "./SettingsDialog";
-import { type TerminalPasteSource, TerminalViewport } from "./TerminalView";
-import type { TerminalBehavior } from "./terminal-behavior";
+import { TerminalViewport } from "./TerminalView";
+import { middleClickPastes, type TerminalBehavior } from "./terminal-behavior";
+import type { TerminalPasteSource } from "./terminal-copy-paste";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { useSessionLogs } from "./session-logs";
@@ -1116,11 +1117,13 @@ function App() {
     const options = savedSessions.find((session) => session.id === (terminal.savedId ?? terminal.profileId))?.options;
     return {
       copyOnSelect: settings.terminal.copyOnSelect,
-      rightClickPaste: terminalAppearance.rightClickPaste,
+      rightClickPaste: IS_TAURI && terminalAppearance.rightClickPaste,
+      middleClickPaste: IS_TAURI && middleClickPastes(settings.terminal.middleClickPaste),
+      ctrlCopyPaste: settings.terminal.ctrlCopyPaste ?? false,
       confirmMultilinePaste: settings.general.confirmMultilinePaste,
       highlighting: { set: terminal.highlight ?? options?.highlight ?? settings.highlight.set, rules: settings.highlight.rules },
     };
-  }, [savedSessions, settings.general.confirmMultilinePaste, settings.highlight, settings.terminal.copyOnSelect, terminalAppearance.rightClickPaste]);
+  }, [savedSessions, settings.general.confirmMultilinePaste, settings.highlight, settings.terminal, terminalAppearance.rightClickPaste]);
   const themeOf = useCallback((terminal: WorkspaceTerminal) => {
     const options = savedSessions.find((session) => session.id === (terminal.savedId ?? terminal.profileId))?.options;
     return terminalTheme([options?.color_scheme, terminalAppearance.palette], look, settings.colorSchemes);
@@ -1585,13 +1588,8 @@ function App() {
       return;
     }
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(selection);
-        setSessionNotice("Terminal selection copied explicitly.");
-      } else {
-        setSessionNotice(null);
-        await promptText("Copy this terminal selection", selection, { multiline: true, readOnly: true });
-      }
+      await copyText(selection);
+      setSessionNotice("Terminal selection copied.");
       setConnectionError(null);
     } catch (error) {
       setConnectionError(`Terminal selection could not be copied: ${String(error)}`);
@@ -1601,7 +1599,7 @@ function App() {
   const copyLastOutput = async (terminal: Terminal) => {
     const output = promptMarks(terminal)?.lastOutput();
     if (output == null) return setSessionNotice(NO_PROMPT_MARKS);
-    if (output) await navigator.clipboard.writeText(output).catch(() => promptText("Copy the output of the last command", output, { multiline: true, readOnly: true }));
+    if (output) await copyText(output).catch(() => promptText("Copy the output of the last command", output, { multiline: true, readOnly: true }));
     const lines = output.split("\n").length;
     setSessionNotice(output ? `Copied the output of the last command: ${lines} ${lines === 1 ? "line" : "lines"}.` : "The last command printed nothing.");
   };
@@ -4268,14 +4266,18 @@ function App() {
     onRetryTransfer={retryTransfer}
   />;
 
+  const pasteClipboard = (id: string) => {
+    requestTerminalFocus(id);
+    void handleTerminalPaste(id, nativeTerminalIdsRef.current.get(id) ?? null, readClipboardText, settings.general.confirmMultilinePaste);
+  };
+
   const tabMenuItems = (id: string, inTerminal?: boolean): MenuItem[] => {
     const terminal = terminalTabs.find((item) => item.id === id);
-    const nativeId = nativeTerminalIdsRef.current.get(id);
     const instance = terminalInstancesRef.current.get(id);
     return [
       ...(inTerminal ? [
-        { label: "Copy", disabled: !instance?.terminal.hasSelection(), onSelect: () => void copyTerminalSelection() },
-        { label: "Paste", onSelect: () => { requestTerminalFocus(id); void handleTerminalPaste(id, nativeId ?? null, readClipboardText, settings.general.confirmMultilinePaste); } },
+        { label: "Copy", hint: clipboardShortcut("C"), disabled: !instance?.terminal.hasSelection(), onSelect: () => void copyTerminalSelection() },
+        { label: "Paste", hint: clipboardShortcut("V"), onSelect: () => pasteClipboard(id) },
         { label: "Command history…", hint: formatShortcut("Mod+Shift+H"), onSelect: () => setHistoryOpen(true) },
       ] : []),
       { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), separated: true, onSelect: () => closeTerminal(id) },
@@ -4472,7 +4474,8 @@ function App() {
                     ...(IS_TAURI ? [{ label: activeTerminal?.detached ? "Bring back to this window" : "Move to its own window", disabled: isDesktopTab || !activeTerminal, onSelect: () => toggleDetached(selectedTerminalId) }] : []),
                     { label: "Find in terminal", hint: formatShortcut("Mod+F"), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
                     { label: "Command history…", hint: formatShortcut("Mod+Shift+H"), disabled: isDesktopTab, onSelect: () => setHistoryOpen(true) },
-                    { label: "Copy selection", disabled: isDesktopTab, onSelect: () => void copyTerminalSelection() },
+                    { label: "Copy selection", hint: clipboardShortcut("C"), disabled: isDesktopTab, onSelect: () => void copyTerminalSelection() },
+                    { label: "Paste", hint: clipboardShortcut("V"), disabled: isDesktopTab || !activeTerminal, onSelect: () => pasteClipboard(selectedTerminalId) },
                     { label: "Clear scrollback", disabled: isDesktopTab, onSelect: clearTerminalScrollback },
                     ...(IS_TAURI && !isDesktopTab ? terminalOutputItems(selectedTerminalId) : []),
                     { label: macroRecording ? "Stop macro recording" : "Record a macro", separated: true, disabled: isDesktopTab, onSelect: macroRecording ? stopMacroRecording : startMacroRecording },

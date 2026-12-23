@@ -6,6 +6,11 @@ import { Check } from "lucide-react";
 export type MenuItem = { label: string; hint?: string; disabled?: boolean; checked?: boolean; separated?: boolean; onSelect: () => void };
 
 export function MenuPopup({ label, items, x, y, trigger, onClose }: { label: string; items: MenuItem[]; x: number; y: number; trigger?: HTMLElement | null; onClose: (refocus: boolean) => void }) {
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const close = () => {
+    opener?.focus();
+    onClose(true);
+  };
   return createPortal(<div className="tab-context-menu" role="menu" aria-label={label} ref={(menu) => {
     if (!menu) return;
     menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
@@ -16,14 +21,14 @@ export function MenuPopup({ label, items, x, y, trigger, onClose }: { label: str
     onMouseDown={(event) => event.preventDefault()}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && (!trigger || event.relatedTarget !== trigger)) onClose(false); }}
     onKeyDown={(event) => {
-      if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); onClose(true); return; }
+      if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); close(); return; }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
       const enabled = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
       const index = enabled.indexOf(document.activeElement as HTMLButtonElement);
       enabled[(index + (event.key === "ArrowDown" ? 1 : enabled.length - 1)) % enabled.length]?.focus();
     }}>
-    {items.map((item, index) => <button key={item.label} type="button" className={item.separated && index > 0 ? "menu-separated" : undefined} role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} autoFocus={index === items.findIndex((entry) => !entry.disabled)} disabled={item.disabled} onClick={() => { onClose(true); item.onSelect(); }}><span>{item.checked && <Check size={13} />}{item.label}</span>{item.hint && <kbd>{item.hint}</kbd>}</button>)}
+    {items.map((item, index) => <button key={item.label} type="button" className={item.separated && index > 0 ? "menu-separated" : undefined} role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} autoFocus={index === items.findIndex((entry) => !entry.disabled)} disabled={item.disabled} onClick={() => { close(); item.onSelect(); }}><span>{item.checked && <Check size={13} />}{item.label}</span>{item.hint && <kbd>{item.hint}</kbd>}</button>)}
   </div>, document.querySelector(".app-shell") ?? document.body);
 }
 

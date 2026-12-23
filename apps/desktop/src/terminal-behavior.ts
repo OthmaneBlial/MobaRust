@@ -5,9 +5,14 @@ import type { Highlighting, HighlightSpan } from "./terminal-highlight";
 export type TerminalBehavior = {
   copyOnSelect: boolean;
   rightClickPaste: boolean;
+  middleClickPaste: boolean;
+  ctrlCopyPaste: boolean;
   confirmMultilinePaste: boolean;
   highlighting: Highlighting;
 };
+
+/** Without a choice, the middle button pastes on Linux only, as people expect there. */
+export const middleClickPastes = (choice: boolean | undefined) => choice ?? navigator.platform.includes("Linux");
 
 export const matchHighlights = (highlighting: Highlighting, lines: string[]) =>
   invoke<HighlightSpan[][]>("highlight_lines", { ...highlighting, lines });
