@@ -3037,6 +3037,7 @@ dependencies = [
  "base64 0.22.1",
  "encoding_rs",
  "hmac 0.13.0",
+ "md5",
  "mobarust-core",
  "mobarust-store",
  "num-bigint 0.4.8",

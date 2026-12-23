@@ -32,11 +32,15 @@ use zeroize::Zeroizing;
 
 mod agent_forwarding;
 mod certificates;
+mod key_files;
 mod proxy;
 mod rsa;
 
 use agent_forwarding::ForwardedAgent;
 pub use certificates::{CertificateInfo, CertificateState, certificate_info};
+pub use key_files::{
+    KeyFacts, KeyFile, KeyFileError, NewKeyKind, create_key_file, list_agent_keys, list_key_files,
+};
 pub use proxy::{ProxyError, SshProxy, SshProxyServer};
 
 /// Keep a hostile keyboard-interactive server from multiplying a secret into
@@ -48,6 +52,8 @@ const MAX_KEYBOARD_INTERACTIVE_TEXT_BYTES: usize = 4096;
 const FILE_OPERATION_TIMEOUT: Duration = Duration::from_secs(12);
 pub const MAX_KEYBOARD_INTERACTIVE_RESPONSE_BYTES: usize = 16 * 1024;
 const INTERACTIVE_AUTH_TIMEOUT: Duration = Duration::from_secs(120);
+const INSTALL_KEY_OUTPUT_LIMIT: usize = 64 * 1024;
+const INSTALL_KEY_TIMEOUT: Duration = Duration::from_secs(15);
 const AGENT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PRIVATE_KEY_FILE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_QUEUED_FORWARDED_CHANNELS: usize = 16;
@@ -95,6 +101,10 @@ pub enum SshError {
         "The server refused the key. The certificate next to it is out of date: sign the key again."
     )]
     CertificateOutdated,
+    #[error(
+        "The server did not confirm the new key. Its authorized_keys file may not be writable, or it is not a Unix server."
+    )]
+    InstallKey,
     #[error(
         "SSH agent authentication failed. Check that the agent is running and has the right key."
     )]
@@ -1716,6 +1726,36 @@ impl SshConnection {
             return Err(SshError::RemoteMonitorCommandFailed(status));
         }
         Ok(parse_monitoring_checks(&output.stdout))
+    }
+
+    /// Adds a public key to `authorized_keys` of the signed-in user. Returns
+    /// whether it was new. The file is only ever appended to.
+    pub async fn install_public_key(&self, key: &str) -> Result<bool, SshError> {
+        let key = russh::keys::PublicKey::from_openssh(key)
+            .map_err(|_| SshError::PrivateKey(russh::keys::Error::CouldNotReadKey))?;
+        let line = key
+            .to_openssh()
+            .map_err(|_| SshError::PrivateKey(russh::keys::Error::CouldNotReadKey))?;
+        let data = line.split(' ').nth(1).unwrap_or_default();
+        let script = include_str!("install_key.sh")
+            .replace("@DATA@", data)
+            .replace("'@KEY@'", &shell_quote(&line)?);
+        let output = self
+            .exec_bounded(
+                b"sh",
+                script.as_bytes(),
+                INSTALL_KEY_OUTPUT_LIMIT,
+                INSTALL_KEY_TIMEOUT,
+            )
+            .await?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        if text.contains("MOBARUST_KEY_ADDED") {
+            Ok(true)
+        } else if text.contains("MOBARUST_KEY_PRESENT") {
+            Ok(false)
+        } else {
+            Err(SshError::InstallKey)
+        }
     }
 
     async fn exec_bounded(

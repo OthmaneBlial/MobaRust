@@ -12,6 +12,7 @@ anyhow.workspace = true
 aws-lc-rs = "1.18"
 base64 = "0.22"
 encoding_rs.workspace = true
+md5 = "0.8"
 mobarust-core = { path = "../mobarust-core" }
 num-bigint = "0.4"
 russh.workspace = true

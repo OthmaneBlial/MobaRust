@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describeCertificate } from "../src/ssh-keys.ts";
+import { describeCertificate, freeKeyName } from "../src/ssh-keys.ts";
 
 const certificate = { keyId: "x", principals: ["ana", "root"], validFrom: 10, validUntil: 20, authority: "SHA256:x", state: "valid" };
 const text = (change) => describeCertificate({ ...certificate, ...change }, String);
@@ -8,3 +8,6 @@ assert.equal(text({ principals: [], validUntil: null }), "Certificate for every 
 assert.equal(text({ state: "expired" }), "Certificate for ana, root, expired on 20.");
 assert.equal(text({ state: "notYetValid" }), "Certificate for ana, root, valid from 10.");
 assert.match(text({ state: "otherKey" }), /not used/);
+
+assert.equal(freeKeyName("ed25519", []), "id_ed25519");
+assert.equal(freeKeyName("ecdsaP384", ["id_ecdsa.pub", "id_ecdsa_2", "id_rsa"]), "id_ecdsa_3");

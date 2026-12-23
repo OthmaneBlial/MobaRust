@@ -88,6 +88,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { TerminalViewport } from "./TerminalView";
 import { middleClickPastes, type TerminalBehavior } from "./terminal-behavior";
 import type { TerminalPasteSource } from "./terminal-copy-paste";
+import { KeyManager } from "./KeyManager";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
@@ -859,6 +860,7 @@ function App() {
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [macrosOpen, setMacrosOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [activeBroadcastTargets, setActiveBroadcastTargets] = useState<readonly string[] | null>(null);
@@ -4305,6 +4307,7 @@ function App() {
             { label: "Macros", hint: formatShortcut(settings.keyboard.openMacros), onSelect: () => setMacrosOpen(true) },
             { label: "Snippets", onSelect: () => setSnippetsOpen(true) },
             { label: "Credential vault", onSelect: () => setCredentialsOpen(true) },
+            { label: "SSH keys", onSelect: () => setKeysOpen(true) },
             { label: "Network diagnostics", onSelect: () => setActiveView("diagnostics") },
             { label: "Audit history", onSelect: () => setActiveView("audit") },
             { label: "Tips", onSelect: () => setTipsOpen(true) },
@@ -4529,6 +4532,7 @@ function App() {
         { label: "Rename tab", hint: formatShortcut("Mod+Shift+R"), icon: TerminalIcon, run: () => window.setTimeout(() => void renameTerminal(selectedTerminalId)) },
         { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), icon: X, run: () => closeTerminal(selectedTerminalId) },
         { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), icon: RefreshCw, run: reopenClosedTerminal },
+        { label: "SSH keys", hint: "", icon: KeyRound, run: () => setKeysOpen(true) },
         ...(IS_TAURI && !isDesktopTab && activeTerminal ? [{ label: activeTerminal.detached ? "Bring terminal back to this window" : "Move terminal to its own window", hint: "", icon: ExternalLink, run: () => toggleDetached(selectedTerminalId) }] : []),
         ...(IS_TAURI ? [
           ...(isDesktopTab ? [] : terminalOutputItems(selectedTerminalId).filter((item) => !item.disabled).map((item) => ({ label: item.checked ? `${item.label}: turn off` : item.label, hint: "", icon: FileText, run: item.onSelect }))),
@@ -4552,6 +4556,7 @@ function App() {
         requestTerminalFocus(selectedTerminalId);
         void handleTerminalPaste(selectedTerminalId, nativeTerminalIdsRef.current.get(selectedTerminalId) ?? null, text, settings.general.confirmMultilinePaste);
       }} />}
+      {keysOpen && <KeyManager servers={sshTerminals.filter(({ connected }) => connected)} onClose={() => setKeysOpen(false)} />}
       {snippetsOpen && <SnippetsModal snippets={snippets} onClose={() => setSnippetsOpen(false)} onSave={saveSnippet} onDelete={deleteSnippet} onCopy={copySnippet} />}
       {macrosOpen && <MacrosModal key={recordedMacroDraft?.id ?? "macros"} initialDraft={recordedMacroDraft ?? undefined} macros={macros} terminals={terminalTabs} savedSessions={savedSessions} onClose={() => { setMacrosOpen(false); setRecordedMacroDraft(null); }} onSave={saveMacro} onDelete={deleteMacro} onRun={runMacro} />}
       {treeMenu && <MenuPopup key={treeMenu.kind} label="Session list" items={treeMenuItems(treeMenu)} x={treeMenu.x} y={treeMenu.y} onClose={() => setTreeMenu(null)} />}

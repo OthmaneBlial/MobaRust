@@ -16,3 +16,29 @@ export function describeCertificate({ principals, validFrom, validUntil, state }
   if (state === "notYetValid" && validFrom !== null) return `Certificate ${names}, valid from ${date(validFrom)}.`;
   return `Certificate ${names}, ${validUntil === null ? "without an end date" : `valid until ${date(validUntil)}`}.`;
 }
+
+export type KeyFacts = { algorithm: string; bits: number | null; sha256: string; md5: string; comment: string; publicKey: string };
+
+export type KeyFile = { name: string; path: string; key: KeyFacts | null; encrypted: boolean | null; certificate: CertificateInfo | null };
+
+/** The kinds of new keys, the recommended one first, with the usual file name. */
+export const NEW_KEY_KINDS = [
+  { kind: "ed25519", label: "Ed25519 (recommended)", file: "id_ed25519" },
+  { kind: "ecdsaP256", label: "ECDSA, 256 bits", file: "id_ecdsa" },
+  { kind: "ecdsaP384", label: "ECDSA, 384 bits", file: "id_ecdsa" },
+  { kind: "ecdsaP521", label: "ECDSA, 521 bits", file: "id_ecdsa" },
+  { kind: "rsa3072", label: "RSA, 3072 bits, for older servers", file: "id_rsa" },
+  { kind: "rsa4096", label: "RSA, 4096 bits, for older servers", file: "id_rsa" },
+] as const;
+
+export type NewKeyKind = (typeof NEW_KEY_KINDS)[number]["kind"];
+
+/** `id_ed25519`, or `id_ed25519_2` when a key has that name. */
+export function freeKeyName(kind: NewKeyKind, taken: string[]): string {
+  const base = NEW_KEY_KINDS.find((entry) => entry.kind === kind)?.file ?? "id_key";
+  const used = new Set(taken.map((name) => name.replace(/\.pub$/, "")));
+  for (let number = 1; ; number += 1) {
+    const name = number === 1 ? base : `${base}_${number}`;
+    if (!used.has(name)) return name;
+  }
+}

@@ -50,6 +50,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Keep a log** | Write every terminal, or only the servers you choose, to a text or HTML file. Off until you turn it on. |
 | **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. |
 | **Connect through a proxy** | SOCKS5, HTTP, or a program such as `cloudflared`, also before a jump host. |
+| **SSH keys** | See, create and copy keys, and add one to a server you are connected to. |
 | **SSH certificates and agent** | Uses `<key>-cert.pub` next to a key and shows who it is for and until when. Can forward the agent to a server, off by default. |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |

@@ -1,0 +1,129 @@
+import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Copy, KeyRound, Lock, LockOpen, RefreshCw, X } from "lucide-react";
+import { copyText } from "./clipboard";
+import { DialogSections } from "./DialogSections";
+import { Modal } from "./Modal";
+import { describeCertificate, freeKeyName, type KeyFacts, type KeyFile, NEW_KEY_KINDS, type NewKeyKind } from "./ssh-keys";
+
+type Server = { label: string; sessionId: string };
+type Say = (text: string, failed?: boolean) => void;
+
+const kindOf = ({ algorithm, bits }: KeyFacts) => algorithm.startsWith("Ed25519") || bits === null ? algorithm : `${algorithm} ${bits}`;
+
+function KeyActions({ facts, servers, say }: { facts: KeyFacts; servers: Server[]; say: Say }) {
+  const [server, setServer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const target = servers.find(({ sessionId }) => sessionId === server) ?? servers[0];
+  const install = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const added = await invoke<boolean>("ssh_key_install", { terminalId: target.sessionId, publicKey: facts.publicKey });
+      say(added ? `The key is now on ${target.label}.` : `${target.label} already has this key.`);
+    } catch (reason) { say(String(reason), true); } finally { setBusy(false); }
+  };
+  return <div className="key-actions">
+    <button type="button" className="outline-button" onClick={() => void copyText(facts.publicKey).then(() => say("Public key copied."), (reason) => say(String(reason), true))}><Copy size={13} /> Copy public key</button>
+    {target ? <>
+      <label><span className="visually-hidden">Server</span><select value={target.sessionId} onChange={(event) => setServer(event.target.value)}>{servers.map(({ sessionId, label }) => <option key={sessionId} value={sessionId}>{label}</option>)}</select></label>
+      <button type="button" className="outline-button" disabled={busy} title="Adds one line to ~/.ssh/authorized_keys of the user who is signed in" onClick={() => void install()}><KeyRound size={13} /> {busy ? "Adding…" : "Add to this server"}</button>
+    </> : <small>Connect to a server to add the key there.</small>}
+  </div>;
+}
+
+function KeyRow({ name, facts, encrypted, certificate, servers, say }: { name: string; facts: KeyFacts | null; encrypted?: boolean | null; certificate?: KeyFile["certificate"]; servers: Server[]; say: Say }) {
+  return <li><details className="key-row">
+    <summary>
+      <strong>{name}</strong>
+      <span>{facts ? kindOf(facts) : "Unknown type"}</span>
+      {encrypted !== undefined && <span className="key-lock">{encrypted === null ? "public key only" : encrypted ? <><Lock size={11} /> passphrase</> : <><LockOpen size={11} /> no passphrase</>}</span>}
+      {facts?.comment && facts.comment !== name && <small>{facts.comment}</small>}
+    </summary>
+    {facts ? <>
+      <dl><dt>SHA-256</dt><dd>{facts.sha256.replace("SHA256:", "")}</dd><dt>MD5</dt><dd>{facts.md5.replace("MD5:", "")}</dd></dl>
+      {certificate && <p className={certificate.state === "valid" ? undefined : "key-problem"}>{describeCertificate(certificate)}</p>}
+      <KeyActions facts={facts} servers={servers} say={say} />
+    </> : <p>The passphrase hides the rest, and there is no .pub file next to this key.</p>}
+  </details></li>;
+}
+
+function NewKeyForm({ taken, folder, onCreated, say }: { taken: string[]; folder: string; onCreated: (key: KeyFile) => void; say: Say }) {
+  const [kind, setKind] = useState<NewKeyKind>("ed25519");
+  const [typedName, setTypedName] = useState<string>();
+  const [comment, setComment] = useState("");
+  const [passphrase, setPassphrase] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const name = typedName ?? freeKeyName(kind, taken);
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    if (passphrase !== again) { say("The two passphrases are not the same.", true); return; }
+    setBusy(true);
+    try {
+      const key = await invoke<KeyFile>("ssh_key_create", { payload: { name, kind, comment, passphrase } });
+      setTypedName(undefined);
+      onCreated(key);
+      say(`${key.name} is ready.`);
+    } catch (reason) { say(String(reason), true); } finally {
+      setPassphrase("");
+      setAgain("");
+      setBusy(false);
+    }
+  };
+  return <form className="session-editor-grid" onSubmit={(event) => void create(event)}>
+    <label className="quick-connect-wide">Type
+      <select value={kind} onChange={(event) => setKind(event.target.value as NewKeyKind)}>{NEW_KEY_KINDS.map((entry) => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}</select>
+    </label>
+    <label>File name
+      <input required maxLength={100} autoCapitalize="off" spellCheck={false} value={name} onChange={(event) => setTypedName(event.target.value)} />
+      <small>In {folder || "the .ssh folder"}. An existing file is never replaced.</small>
+    </label>
+    <label>Comment <span className="optional">optional</span>
+      <input maxLength={500} value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Laptop of Ana" />
+      <small>Tells you on the server whose key it is.</small>
+    </label>
+    <label>Passphrase
+      <input type="password" autoComplete="new-password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+      <small>{passphrase ? "MobaRust does not save it." : "Without one, anyone who copies the file can use the key."}</small>
+    </label>
+    <label>Repeat the passphrase
+      <input type="password" autoComplete="new-password" value={again} onChange={(event) => setAgain(event.target.value)} />
+    </label>
+    <div className="quick-connect-wide"><button type="submit" className="primary-button" disabled={busy}><KeyRound size={14} /> {busy ? "Creating…" : "Create key"}</button></div>
+  </form>;
+}
+
+export function KeyManager({ servers, onClose }: { servers: Server[]; onClose: () => void }) {
+  const [found, setFound] = useState<{ folder: string; keys: KeyFile[] }>();
+  const [agentKeys, setAgentKeys] = useState<KeyFacts[]>();
+  const [message, setMessage] = useState<{ text: string; failed: boolean }>();
+  const say: Say = (text, failed = false) => setMessage({ text, failed });
+  const load = useCallback(() => {
+    invoke<{ folder: string; keys: KeyFile[] }>("ssh_keys_list").then(setFound, (reason) => setMessage({ text: String(reason), failed: true }));
+  }, []);
+  useEffect(load, [load]);
+  const askAgent = () => {
+    setMessage(undefined);
+    invoke<KeyFacts[]>("ssh_agent_keys").then(setAgentKeys, (reason) => { setAgentKeys(undefined); say(String(reason), true); });
+  };
+
+  const keys = <section className="key-page">
+    <div className="key-page-heading"><p>{found ? `${found.keys.length || "No"} ${found.keys.length === 1 ? "key" : "keys"} in ${found.folder}` : "Reading…"}</p><button type="button" className="outline-button" onClick={load}><RefreshCw size={13} /> Refresh</button></div>
+    <ul>{found?.keys.map((file) => <KeyRow key={file.path} name={file.name} facts={file.key} encrypted={file.encrypted} certificate={file.certificate} servers={servers} say={say} />)}</ul>
+  </section>;
+  const agent = <section className="key-page">
+    <div className="key-page-heading"><p>{agentKeys ? `The agent holds ${agentKeys.length || "no"} ${agentKeys.length === 1 ? "key" : "keys"}.` : "MobaRust asks the SSH agent of this computer only when you press the button."}</p><button type="button" className="outline-button" onClick={askAgent}>{agentKeys ? <><RefreshCw size={13} /> Refresh</> : "Show agent keys"}</button></div>
+    <ul>{agentKeys?.map((facts) => <KeyRow key={facts.sha256} name={facts.comment || facts.sha256} facts={facts} servers={servers} say={say} />)}</ul>
+  </section>;
+
+  return <Modal labelledBy="keys-title" onClose={onClose}><section className="settings-modal key-manager">
+    <div className="session-editor-heading"><div><h2 id="keys-title">SSH keys</h2><p>Private keys stay on this computer and are never shown here.</p></div><button type="button" className="icon-button" aria-label="Close SSH keys" onClick={onClose}><X size={17} /></button></div>
+    {message && <div className={message.failed ? "connect-error-inline" : "key-message"} role={message.failed ? "alert" : "status"}>{message.text}</div>}
+    <DialogSections label="SSH key pages" sections={[
+      { id: "keys", label: "Keys", content: keys },
+      { id: "new", label: "New key", content: <NewKeyForm taken={found?.keys.map(({ name }) => name) ?? []} folder={found?.folder ?? ""} say={say} onCreated={load} /> },
+      { id: "agent", label: "SSH agent", content: agent },
+    ]} />
+  </section></Modal>;
+}

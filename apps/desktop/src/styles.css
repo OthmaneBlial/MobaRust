@@ -997,3 +997,25 @@ label small { font-size: 11px; }
 
 .quick-connect-grid .certificate-note, .session-editor-grid .certificate-note { color: var(--text); }
 .quick-connect-grid .certificate-note-problem, .session-editor-grid .certificate-note-problem { color: var(--coral); }
+
+.key-message { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 12px; }
+.key-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.key-page-heading p { min-width: 0; margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.key-page-heading button { flex: 0 0 auto; }
+.key-page ul { margin: 0; padding: 0; list-style: none; }
+.key-row { border-top: 1px solid var(--line); font-size: 12px; }
+.key-row summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 9px 4px; cursor: pointer; }
+.key-row summary::before { content: "▸"; color: var(--muted); }
+.key-row[open] summary::before { content: "▾"; }
+.key-row summary strong { min-width: 0; overflow-wrap: anywhere; }
+.key-row summary span, .key-row summary small { color: var(--muted); font-size: 11.5px; }
+.key-row summary small { flex-basis: 100%; padding-left: 21px; overflow-wrap: anywhere; }
+.key-lock { display: inline-flex; align-items: center; gap: 4px; }
+.key-row dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 2px 0 10px 21px; }
+.key-row dt { color: var(--muted); }
+.key-row dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.key-row p { margin: 0 0 10px 21px; }
+.key-problem { color: var(--coral); }
+.key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px 21px; }
+.key-actions select { max-width: 200px; min-height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--text); }
+.key-actions small { color: var(--muted); }

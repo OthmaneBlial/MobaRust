@@ -2957,6 +2957,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             clipboard::clipboard_read_text,
             ssh_keys::ssh_certificate_info,
+            ssh_keys::ssh_keys_list,
+            ssh_keys::ssh_key_create,
+            ssh_keys::ssh_agent_keys,
+            ssh_keys::ssh_key_install,
             app_snapshot,
             diagnostic_export,
             session_list,

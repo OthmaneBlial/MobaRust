@@ -1154,6 +1154,52 @@ fn certificates_next_to_a_key_sign_in_and_name_themselves_when_outdated() {
 }
 
 #[test]
+fn a_public_key_is_only_appended_to_authorized_keys() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    let new_key = folder.join("new-key");
+    run_keygen(&new_key).unwrap();
+    let line = fs::read_to_string(new_key.with_extension("pub")).unwrap();
+    let line = format!(
+        "{} it's `ana`",
+        line.split(' ').take(2).collect::<Vec<_>>().join(" ")
+    );
+    let script = include_str!("../src/install_key.sh");
+    let run = |home: &Path| {
+        // The same script in its own home folder, never the user's.
+        let script = script
+            .replace("@DATA@", line.split(' ').nth(1).unwrap())
+            .replace("'@KEY@'", &format!("'{}'", line.replace('\'', "'\\''")));
+        let mut shell = Command::new("sh")
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut shell.stdin.take().unwrap(), script.as_bytes()).unwrap();
+        String::from_utf8(shell.wait_with_output().unwrap().stdout).unwrap()
+    };
+    let home = folder.join("home");
+    fs::create_dir(&home).unwrap();
+    assert_eq!(run(&home), "MOBARUST_KEY_ADDED\n");
+    let file = home.join(".ssh/authorized_keys");
+    assert_eq!(fs::read_to_string(&file).unwrap(), format!("{line}\n"));
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&file), mode(&home.join(".ssh"))), (0o600, 0o700));
+    assert_eq!(run(&home), "MOBARUST_KEY_PRESENT\n");
+    // Other lines stay, also without a line end, and a disabled key is new.
+    let old = format!("# mine\r\n  #{line}\nssh-rsa AAAA old");
+    fs::write(&file, &old).unwrap();
+    assert_eq!(run(&home), "MOBARUST_KEY_ADDED\n");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{old}\n{line}\n")
+    );
+}
+
+#[test]
 fn encrypted_keys_authenticate_and_wrong_credentials_fail_closed() {
     let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");

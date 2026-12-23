@@ -377,6 +377,10 @@ enum SshCommand {
     CollectChecks {
         reply: oneshot::Sender<Result<Vec<mobarust_ssh::MonitoringSource>, String>>,
     },
+    InstallKey {
+        key: String,
+        reply: oneshot::Sender<Result<bool, String>>,
+    },
     SaveTextFile {
         path: String,
         expected_revision: String,
@@ -1140,6 +1144,21 @@ impl SshManager {
             .map_err(SshManagerError::InvalidRequest)
     }
 
+    /// Adds a public key for the user of this connection. Returns whether it was new.
+    pub async fn install_key(
+        &self,
+        terminal_id: &str,
+        key: String,
+    ) -> Result<bool, SshManagerError> {
+        let (reply, response) = oneshot::channel();
+        let sender = self.sender(terminal_id)?;
+        Self::reserve_command(&sender)?.send(SshCommand::InstallKey { key, reply });
+        response
+            .await
+            .map_err(|_| SshManagerError::Closed)?
+            .map_err(SshManagerError::InvalidRequest)
+    }
+
     pub async fn save_remote_text_file(
         &self,
         terminal_id: &str,
@@ -1689,6 +1708,7 @@ impl SshManager {
                     | SshCommand::OpenTextFile { .. }
                     | SshCommand::CollectMonitor { .. }
                     | SshCommand::CollectChecks { .. }
+                    | SshCommand::InstallKey { .. }
                     | SshCommand::SaveTextFile { .. }
                     | SshCommand::SaveTextFileAs { .. }
                     | SshCommand::FileOperation { .. }
@@ -1735,6 +1755,9 @@ impl SshManager {
                 let _ = reply.send(Err(reason.into()));
             }
             SshCommand::CollectChecks { reply } => {
+                let _ = reply.send(Err(reason.into()));
+            }
+            SshCommand::InstallKey { reply, .. } => {
                 let _ = reply.send(Err(reason.into()));
             }
             SshCommand::FileOperation { reply, .. } => {
@@ -2683,6 +2706,15 @@ fn spawn_session_operation(
             workers.spawn(async move {
                 let result = connection
                     .remote_monitor_snapshot()
+                    .await
+                    .map_err(|error| error.to_string());
+                let _ = reply.send(result);
+            });
+        }
+        SshCommand::InstallKey { key, reply } => {
+            workers.spawn(async move {
+                let result = connection
+                    .install_public_key(&key)
                     .await
                     .map_err(|error| error.to_string());
                 let _ = reply.send(result);
