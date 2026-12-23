@@ -57,7 +57,7 @@ export class DetachedWindows {
       void existing.window.setFocus().catch(() => undefined);
       return;
     }
-    const window = new WebviewWindow(LABEL_PREFIX + id, { url: `index.html?detached=${encodeURIComponent(id)}`, title, width: 900, height: 560, minWidth: 320, minHeight: 200 });
+    const window = new WebviewWindow(LABEL_PREFIX + id, { url: `index.html?detached=${encodeURIComponent(id)}`, title, width: 900, height: 560 });
     this.mirrors.set(id, { window });
     void window.once("tauri://destroyed", () => this.forget(id));
     void window.once<string>("tauri://error", ({ payload }) => {

@@ -50,7 +50,7 @@ dialog.palette-backdrop:not([open]) { display: none; }
 .quick-connect-form > .quick-connect-heading h2 { margin: 0; }
 .quick-connect-form > .connect-error { max-height: 8rem; overflow: auto; }
 .quick-connect-form-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-inline: 4px; margin-inline: -4px; }
-body { margin: 0; min-width: 1100px; min-height: 680px; background: var(--bg); }
+body { margin: 0; background: var(--bg); }
 button, input { font: inherit; }
 button { color: inherit; }
 button:not(:disabled) { cursor: pointer; }
@@ -403,7 +403,7 @@ button:not(:disabled) { cursor: pointer; }
 @media (max-width: 720px) { .audit-manager-heading, .audit-manager-meta { align-items: stretch; flex-direction: column; }.audit-manager-heading .outline-button { align-self: flex-start; } }
 
 @media (max-width: 720px) {
-  body { min-width: 0; min-height: 100vh; overflow-x: hidden; }
+  body { min-height: 100vh; overflow-x: hidden; }
   .topbar { height: 56px; padding: 0 12px; }
   .brand-lockup { width: auto; flex: 0 0 auto; }
   .brand-kicker { display: none; }
@@ -414,7 +414,8 @@ button:not(:disabled) { cursor: pointer; }
   .sidebar { position: absolute; z-index: 4; top: 0; bottom: 0; left: 0; width: min(247px, calc(100vw - 24px)); flex: 0 0 auto; transform: translateX(-105%); box-shadow: 18px 0 35px rgba(0, 0, 0, .28); transition: transform .2s ease; }
   .app-shell:not(.sidebar-collapsed) .sidebar { transform: translateX(0); }
   .workspace { width: 100%; padding: 26px 12px 14px; overflow-x: hidden; }
-  .floating-sidebar-button { top: 12px; right: 12px; left: auto; }
+  .floating-sidebar-button { top: 2px; right: 8px; left: auto; }
+  .sidebar-collapsed .view-tabs { padding-right: 44px; }
   .workspace-heading { align-items: stretch; flex-direction: column; gap: 14px; margin-bottom: 18px; }
   .workspace-heading h1 { max-width: 100%; font-size: clamp(24px, 8vw, 30px); overflow-wrap: anywhere; }
   .heading-actions { width: 100%; flex-wrap: wrap; gap: 7px; }
@@ -582,7 +583,6 @@ button:not(:disabled) { cursor: pointer; }
 @media (max-width: 720px) {
   .workspace { padding: 0; }
   .sidebar { flex-basis: auto; }
-  .topbar-command { display: none; }
   .rail-open .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .terminal-frame { height: auto; min-height: 200px; }
 }
@@ -784,7 +784,6 @@ label small { font-size: 11px; }
 .terminal-detached strong { color: var(--text); font-size: 14px; }
 .terminal-detached > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 .terminal-detached button { display: inline-flex; align-items: center; gap: 8px; }
-body:has(.detached-window) { min-width: 0; min-height: 0; }
 .app-shell.detached-window { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
 .detached-bar { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--strip-edge); background: linear-gradient(var(--strip-top), var(--strip-bottom)); font-size: 12px; }
 .detached-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -852,7 +851,15 @@ body:has(.detached-window) { min-width: 0; min-height: 0; }
 .tips-dialog footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; }
 .tips-dialog footer label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
 .tips-dialog footer > div { display: flex; gap: 8px; }
-@media (max-width: 720px) { .quick-connect-box { margin-left: 8px; } }
+/* Tiled windows can be any width: the top bar gives up text before buttons. */
+@media (max-width: 1040px) { .topbar-command kbd { display: none; } }
+@media (max-width: 900px) { .topbar-command { gap: 4px; padding: 0 8px; font-size: 0; } }
+@media (max-width: 720px) {
+  .quick-connect-box { margin-left: 8px; }
+  /* Here the sidebar lies over the terminal, so nothing may show through. */
+  .app-shell:not(.theme-light) .sidebar { background: color-mix(in srgb, var(--shade) 72%, var(--bg)); }
+}
+@media (max-width: 520px) { .brand-name { display: none; } .quick-connect-box { min-width: 50px; } }
 
 .monitoring-servers { padding: 14px 16px 16px; border-top: 1px solid var(--line); font-size: 12px; }
 .monitoring-servers > header, .monitoring-servers article > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
