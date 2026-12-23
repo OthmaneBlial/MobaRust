@@ -1,6 +1,7 @@
 import type { QuickConnectUri } from "./connection-uri";
 import { resolveSavedJumpAlias } from "./saved-jump-alias";
 import type { SavedAuth, SavedSession } from "./saved-session";
+import type { SshOptions } from "./ssh-options";
 
 export type DesktopProtocol = "rdp" | "vnc";
 
@@ -49,6 +50,7 @@ export type SshConnectRequest = {
   environment?: Array<[string, string]>;
   startupDirectory?: string;
   startupCommand?: string;
+  ssh?: SshOptions;
   reconnectAttempts?: number;
   connectTimeoutMs?: number;
   cols: number;
@@ -63,6 +65,7 @@ export type SshJumpHostRequest = {
   knownHostsPath?: string;
   pinnedFingerprint?: string;
   serverAliveInterval?: number;
+  ssh?: SshOptions;
 };
 
 export type TelnetConnectRequest = {
@@ -157,6 +160,7 @@ export function requestFromSavedSession(session: SavedSession, catalog: SavedSes
         knownHostsPath: jumpRequest.knownHostsPath,
         pinnedFingerprint: jumpRequest.pinnedFingerprint,
         serverAliveInterval: jumpRequest.serverAliveInterval,
+        ssh: jumpRequest.ssh,
       });
     }
   }
@@ -172,6 +176,7 @@ export function requestFromSavedSession(session: SavedSession, catalog: SavedSes
     environment: session.environment ?? [],
     startupDirectory: session.startup_directory ?? undefined,
     startupCommand: session.startup_command ?? undefined,
+    ssh: session.options?.ssh,
     jumpHosts: jumpHosts.length > 0 ? jumpHosts : undefined,
     cols: 120,
     rows: 32,

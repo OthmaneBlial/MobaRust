@@ -30,7 +30,10 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+mod proxy;
 mod rsa;
+
+pub use proxy::{ProxyError, SshProxy, SshProxyServer};
 
 /// Keep a hostile keyboard-interactive server from multiplying a secret into
 /// an unbounded number of response allocations. The static-response path repeats
@@ -68,6 +71,8 @@ pub enum SshError {
     InvalidOptions,
     #[error("SSH jump chain cannot exceed 8 hosts")]
     TooManyJumpHosts,
+    #[error(transparent)]
+    Proxy(#[from] ProxyError),
     #[error(
         "SSH host key rejected. Observed fingerprint {fingerprint}. Verify the server's key before retrying."
     )]
@@ -740,6 +745,14 @@ impl SshCredentials {
     }
 }
 
+/// What a connection asks for beyond the usual.
+#[derive(Default)]
+pub struct SshExtras {
+    /// How this connection leaves the computer. Hops after the first one travel
+    /// inside the hop before them and have none.
+    pub proxy: Option<SshProxy>,
+}
+
 pub struct SshConnectOptions {
     pub host: String,
     pub port: u16,
@@ -756,6 +769,7 @@ pub struct SshConnectOptions {
     /// included in Debug output or logs.
     pub startup_directory: Option<String>,
     pub startup_command: Option<String>,
+    pub extras: SshExtras,
 }
 
 /// A complete SSH connection description for one hop in a jump chain. The
@@ -799,6 +813,7 @@ impl fmt::Debug for SshConnectOptions {
                 "startup_command_configured",
                 &self.startup_command.is_some(),
             )
+            .field("proxy", &self.extras.proxy.is_some())
             .finish()
     }
 }
@@ -1284,7 +1299,7 @@ where
 }
 
 impl SshConnection {
-    pub async fn connect(options: SshConnectOptions) -> Result<Self, SshError> {
+    pub async fn connect(mut options: SshConnectOptions) -> Result<Self, SshError> {
         validate_options(&options)?;
         let ConnectionParts {
             observed_fingerprint,
@@ -1294,12 +1309,27 @@ impl SshConnection {
             x11_channels,
             session_binding,
         } = connection_parts(&options);
-        let connect = tokio::time::timeout(
-            options.timeout,
-            connect_to_host(config, &options.host, options.port, handler),
-        )
-        .await;
-        let handle = map_connect_result(connect, observed_fingerprint)?;
+        let handle = if let Some(proxy) = options.extras.proxy.take() {
+            let complaint = proxy::Complaint::default();
+            let (host, port) = (options.host.clone(), options.port);
+            let username = options.credentials.username().to_owned();
+            let connect = tokio::time::timeout(options.timeout, async {
+                let stream = proxy.open(&host, port, &username, &complaint).await?;
+                client::connect_stream(config, stream, handler).await
+            })
+            .await;
+            match map_connect_result(connect, observed_fingerprint) {
+                Ok(handle) => handle,
+                Err(error) => return Err(proxy.explain(error, &complaint).await),
+            }
+        } else {
+            let connect = tokio::time::timeout(
+                options.timeout,
+                connect_to_host(config, &options.host, options.port, handler),
+            )
+            .await;
+            map_connect_result(connect, observed_fingerprint)?
+        };
         Self::finish_authenticated(
             options,
             handle,
@@ -4692,6 +4722,7 @@ mod tests {
             environment: Vec::new(),
             startup_directory: None,
             startup_command: None,
+            extras: Default::default(),
         };
 
         let parts = connection_parts(&options);
@@ -4716,6 +4747,7 @@ mod tests {
             environment: Vec::new(),
             startup_directory: None,
             startup_command: None,
+            extras: Default::default(),
         };
         let jumps = (0..=MAX_SSH_JUMP_HOSTS).map(|_| options()).collect();
         assert!(matches!(
@@ -4772,6 +4804,7 @@ mod tests {
             environment: vec![("MOBARUST_FIXTURE".into(), "do-not-print-me".into())],
             startup_directory: Some("/srv/fixture-secret".into()),
             startup_command: Some("printf startup-secret".into()),
+            extras: Default::default(),
         };
         let debug = format!("{options:?}");
         assert!(debug.contains("environment_count: 1"));

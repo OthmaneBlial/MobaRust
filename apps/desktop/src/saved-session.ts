@@ -1,4 +1,5 @@
 import type { LogFormat } from "./settings-model";
+import type { SshOptions } from "./ssh-options";
 import type { HighlightSet } from "./terminal-highlight";
 
 export type SavedSession = {
@@ -65,6 +66,7 @@ export type SessionOptions = {
   log_format?: LogFormat | null;
   highlight?: HighlightSet | null;
   color_scheme?: string | null;
+  ssh?: SshOptions;
 };
 
 export type SavedAuth =

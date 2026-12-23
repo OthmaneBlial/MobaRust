@@ -11,12 +11,12 @@ export async function confirmAction(message: string, title?: string, accept?: st
 }
 
 /** Review configured shell input before opening a local or SSH session. */
-export function confirmSessionStartup(command: string | undefined, destination: string, stillAllowed: () => boolean = () => true): Promise<boolean> {
+export function confirmSessionStartup(command: string | undefined, destination: string, stillAllowed: () => boolean = () => true, question = `Send this profile's startup command to ${destination}?`, title?: string): Promise<boolean> {
   if (!command?.trim()) return Promise.resolve(stillAllowed());
   // Group opens connect several sessions at once: queue their reviews (each still
   // shown and approved on its own) instead of denying every one but the first.
   const ask = async () => stillAllowed()
-    && await openDialogue(`Send this profile's startup command to ${destination}?`, undefined, { reviewText: command }) !== null
+    && await openDialogue(question, undefined, { reviewText: command, title }) !== null
     && stillAllowed();
   const review = startupReviews > 0 ? startupQueue.then(ask) : ask();
   startupReviews += 1;
@@ -106,7 +106,7 @@ function openDialogue(message: string, initialValue: string | undefined, options
       label.tabIndex = 0;
     }
     if (options.reviewText !== undefined) {
-      dialog.querySelector("h2")!.textContent = "Review startup command";
+      dialog.querySelector("h2")!.textContent = options.title ?? "Review startup command";
       const review = document.createElement("pre");
       review.className = "text-prompt-review";
       review.textContent = options.reviewText;

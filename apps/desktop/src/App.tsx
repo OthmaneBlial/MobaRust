@@ -50,7 +50,7 @@ import { remoteChildPath, remoteParentPath } from "./remote-path";
 import { quoteRemotePromptPath } from "./remote-prompt";
 import { dropHitsPanel, MAX_DROPPED_UPLOADS, normalizeDroppedUploadPaths } from "./transfer-input";
 import desktopPackage from "../package.json";
-import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, startupPreapproved } from "./workspace-layout";
+import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
 import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
 import { Modal } from "./Modal";
 import {
@@ -83,6 +83,7 @@ import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
 import { SessionEditor } from "./SessionEditor";
+import { proxyProgram } from "./ssh-options";
 import { SettingsDialog } from "./SettingsDialog";
 import { TerminalViewport } from "./TerminalView";
 import { middleClickPastes, type TerminalBehavior } from "./terminal-behavior";
@@ -2178,6 +2179,12 @@ function App() {
       const stillAllowed = () => !macroAtApproval || (!macroCancelRef.current && macroRunRef.current === macroAtApproval);
       if (!startupPreapproved(origin?.savedId, request.startupCommand) && !await confirmSessionStartup(request.startupCommand, `SSH ${request.username}@${request.host}:${request.port}`, stillAllowed)) return { message: "Startup command was not approved." };
       if (!stillAllowed()) return { message: "Startup command was not approved." };
+      // An imported profile can name any program, so a saved one asks the first time.
+      const program = shareFrom ? undefined : proxyProgram(request);
+      if (program && origin?.savedId && !startupPreapproved(proxyApproval(origin.savedId), program)) {
+        if (!await confirmSessionStartup(program, "", stillAllowed, `Run this program on your computer to connect to ${request.host}?`, "Review proxy command")) return { message: "The proxy command was not approved." };
+        preapproveStartup(proxyApproval(origin.savedId), program);
+      }
       const authEvents = new Channel<SshAuthEvent>();
       // Installed before IPC; this channel also owns this session's reconnect
       // prompts. A closed request cannot deliver answers to another attempt.
@@ -2470,6 +2477,9 @@ function App() {
     await invoke<SavedSession>("session_save", { session, original });
     updateSessionAccent(session.id, accent);
     preapproveStartup(session.id, runWithoutAsking ? session.startup_command : null);
+    const program = proxyProgram({ ssh: session.options?.ssh });
+    // Whoever typed a new command here wants it to run.
+    if (program !== proxyProgram({ ssh: original.options?.ssh })) preapproveStartup(proxyApproval(session.id), program);
     setEditingSession(null);
     refreshSavedSessions();
     setSessionNotice(`Saved ${session.name}.`);

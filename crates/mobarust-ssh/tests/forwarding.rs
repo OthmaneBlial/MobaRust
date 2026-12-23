@@ -183,6 +183,7 @@ async fn fixture(
         environment: Vec::new(),
         startup_directory: None,
         startup_command: None,
+        extras: Default::default(),
     })
     .await
     .unwrap();

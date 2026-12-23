@@ -53,6 +53,9 @@ export function startupPreapproved(sessionId: string | undefined, command: strin
   return Boolean(sessionId && trimmed && startupApprovals()[sessionId] === trimmed);
 }
 
+/** A session's proxy command is approved apart from its startup command. */
+export const proxyApproval = (sessionId: string) => `${sessionId}:proxy`;
+
 export function preapproveStartup(sessionId: string, command: string | null | undefined): void {
   // JSON leaves out an undefined entry, which forgets the approval.
   writeUiPref("startupApprovals", JSON.stringify({ ...startupApprovals(), [sessionId]: command?.trim() || undefined }));

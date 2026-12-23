@@ -5,7 +5,6 @@
 
 use std::{
     collections::HashMap,
-    ffi::OsString,
     path::PathBuf,
     process::Stdio,
     sync::{Arc, Mutex},
@@ -16,6 +15,8 @@ use mobarust_vault::{CredentialId, SecretMaterial};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
+
+use crate::programs;
 
 const REFERENCE_PREFIX: &str = "bitwarden.";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
@@ -219,37 +220,8 @@ fn login_items(items: &[u8], folders: &[u8]) -> Result<Vec<BitwardenItem>, Strin
     Ok(items)
 }
 
-/// Desktop launchers start applications with a short PATH, so the usual
-/// install folders are searched too. npm installs of `bw` also need `node`.
-fn search_path() -> OsString {
-    let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default();
-    #[cfg(unix)]
-    {
-        folders.extend(["/opt/homebrew/bin", "/usr/local/bin", "/snap/bin"].map(PathBuf::from));
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            folders.extend([".local/bin", "bin", ".npm-global/bin"].map(|end| home.join(end)));
-        }
-    }
-    #[cfg(windows)]
-    if let Some(data) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        folders.push(data.join("npm"));
-    }
-    // An empty or relative entry would run `bw` from whatever folder this is.
-    folders.retain(|folder| folder.is_absolute());
-    std::env::join_paths(folders).unwrap_or_default()
-}
-
 fn find_program() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["bw.exe", "bw.cmd"]
-    } else {
-        &["bw"]
-    };
-    std::env::split_paths(&search_path())
-        .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
-        .find(|program| program.is_file())
+    programs::find("bw")
 }
 
 async fn run(
@@ -261,7 +233,7 @@ async fn run(
     command
         .args(arguments)
         .arg("--nointeraction")
-        .env("PATH", search_path())
+        .env("PATH", programs::search_path())
         .env_remove("BW_SESSION")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

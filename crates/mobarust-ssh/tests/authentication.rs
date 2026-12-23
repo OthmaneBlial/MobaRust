@@ -621,6 +621,7 @@ impl Fixture {
             environment: Vec::new(),
             startup_directory: None,
             startup_command: None,
+            extras: Default::default(),
         }
     }
 
@@ -1015,6 +1016,7 @@ fn native_fixture_options(metadata: &serde_json::Value) -> SshConnectOptions {
         environment: Vec::new(),
         startup_directory: None,
         startup_command: Some("fixture-startup-".repeat(512)),
+        extras: Default::default(),
     }
 }
 

@@ -1,12 +1,13 @@
 use mobarust_core::{
-    MAX_SERVER_ALIVE_INTERVAL_SECONDS, MAX_SSH_JUMP_HOSTS, TerminalInputError, TransferEvent,
-    TransferLifecycle, TransferState, Utf8OutputDecoder, validate_terminal_input,
+    MAX_SERVER_ALIVE_INTERVAL_SECONDS, MAX_SSH_JUMP_HOSTS, Proxy, ProxyServer, SshOptions,
+    TerminalInputError, TransferEvent, TransferLifecycle, TransferState, Utf8OutputDecoder,
+    validate_terminal_input,
 };
 use mobarust_ssh::{
     HostKeyPolicy, KeyboardInteractiveChallenge, MAX_KEYBOARD_INTERACTIVE_RESPONSE_BYTES,
     Secret as SshSecret, Socks5ReplyCode, SshConnectOptions, SshConnection, SshCredentials,
-    SshError, SshOutput, X11ForwardingOptions, negotiate_socks5, send_socks5_reply,
-    validate_forward_host,
+    SshError, SshExtras, SshOutput, SshProxy, SshProxyServer, X11ForwardingOptions,
+    negotiate_socks5, send_socks5_reply, validate_forward_host,
 };
 use mobarust_vault::{CredentialId, CredentialLookup, VaultError};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,8 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
+
+use crate::programs;
 use tokio::fs::{self, OpenOptions};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
@@ -78,6 +81,8 @@ pub struct SshConnectRequest {
     pub startup_directory: Option<String>,
     #[serde(default)]
     pub startup_command: Option<String>,
+    #[serde(default)]
+    pub ssh: SshOptions,
     #[serde(default = "default_ssh_reconnect_attempts")]
     pub reconnect_attempts: u8,
     #[serde(default = "default_ssh_connect_timeout_ms")]
@@ -108,6 +113,13 @@ pub(crate) fn validate_ssh_connection_policy(
         return Err(SshManagerError::InvalidRequest(
             "reconnect attempts must be between 0 and 10".into(),
         ));
+    }
+    for options in
+        std::iter::once(&request.ssh).chain(request.jump_hosts.iter().map(|jump| &jump.ssh))
+    {
+        options
+            .validate()
+            .map_err(|error| SshManagerError::InvalidRequest(error.into()))?;
     }
     if !(100..=60_000).contains(&request.connect_timeout_ms) {
         return Err(SshManagerError::InvalidRequest(
@@ -160,6 +172,8 @@ pub struct SshJumpHostRequest {
     /// Zero disables it.
     #[serde(default)]
     pub server_alive_interval: Option<u64>,
+    #[serde(default)]
+    pub ssh: SshOptions,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1920,7 +1934,7 @@ async fn connect_transport(
         prompt_context(&request.host, request.port, &request.username),
     )?;
     let host_key_policy = host_key_policy(request)?;
-    let options = SshConnectOptions {
+    let mut options = SshConnectOptions {
         host: request.host.clone(),
         port: request.port,
         host_key_policy,
@@ -1931,6 +1945,7 @@ async fn connect_transport(
         environment: request.environment.clone(),
         startup_directory: request.startup_directory.clone(),
         startup_command: request.startup_command.clone(),
+        extras: SshExtras::default(),
     };
     let mut jump_options = Vec::with_capacity(request.jump_hosts.len());
     for jump in &request.jump_hosts {
@@ -1954,13 +1969,67 @@ async fn connect_transport(
             environment: Vec::new(),
             startup_directory: None,
             startup_command: None,
+            extras: SshExtras::default(),
         });
     }
+    // The proxy of the session comes first, then the one of its first jump host.
+    let proxy = std::iter::once(&request.ssh)
+        .chain(request.jump_hosts.first().map(|jump| &jump.ssh))
+        .find_map(|options| options.proxy.as_ref())
+        .map(|proxy| native_proxy(vault, proxy))
+        .transpose()?;
+    jump_options
+        .first_mut()
+        .unwrap_or(&mut options)
+        .extras
+        .proxy = proxy;
     if jump_options.is_empty() {
         Ok(SshConnection::connect(options).await?)
     } else {
         Ok(SshConnection::connect_with_jump_chain(options, jump_options).await?)
     }
+}
+
+fn native_proxy(vault: &dyn CredentialLookup, proxy: &Proxy) -> Result<SshProxy, SshManagerError> {
+    let server = |server: &ProxyServer| {
+        let login = server
+            .username
+            .as_ref()
+            .map(|username| {
+                let secret = server
+                    .credential_ref
+                    .as_ref()
+                    .map(|reference| vault.get(&CredentialId::new(reference.clone())?))
+                    .transpose()?
+                    .map(|secret| SshSecret::from_zeroizing(secret.into_zeroizing()))
+                    .unwrap_or_else(|| SshSecret::new(""));
+                Ok::<_, SshManagerError>((username.clone(), secret))
+            })
+            .transpose()?;
+        Ok::<_, SshManagerError>(SshProxyServer {
+            host: server.host.clone(),
+            port: server.port,
+            login,
+        })
+    };
+    Ok(match proxy {
+        Proxy::Socks5(address) => SshProxy::Socks5(server(address)?),
+        Proxy::Http(address) => SshProxy::Http(server(address)?),
+        Proxy::Command { arguments } => {
+            let (program, arguments) = arguments.split_first().ok_or_else(|| {
+                SshManagerError::InvalidRequest("the proxy command is empty".into())
+            })?;
+            SshProxy::Command {
+                program: programs::resolve(program).ok_or_else(|| {
+                    SshManagerError::InvalidRequest(format!(
+                        "the program {program:?} of the proxy command was not found"
+                    ))
+                })?,
+                arguments: arguments.to_vec(),
+                path: Some(programs::search_path()),
+            }
+        }
+    })
 }
 
 fn server_alive_interval_duration(
@@ -2079,7 +2148,7 @@ fn host_key_policy_for(
     }
 }
 
-fn expand_user_path(path: &str) -> PathBuf {
+pub(crate) fn expand_user_path(path: &str) -> PathBuf {
     if path == "~" {
         return std::env::home_dir().unwrap_or_else(|| PathBuf::from(path));
     }

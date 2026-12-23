@@ -1,6 +1,6 @@
 //! Choices one saved session makes for itself.
 
-use crate::{HighlightSet, LogFormat};
+use crate::{HighlightSet, LogFormat, SshOptions};
 use serde::{Deserialize, Serialize};
 
 /// Every field is left out of the file while it has its default, so sessions
@@ -18,6 +18,8 @@ pub struct SessionOptions {
     /// The id of a built-in color scheme, or `my:` and the id of one the user has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_scheme: Option<String>,
+    #[serde(skip_serializing_if = "SshOptions::is_default")]
+    pub ssh: SshOptions,
 }
 
 impl SessionOptions {

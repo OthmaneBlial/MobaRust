@@ -55,6 +55,7 @@ This document describes the security boundary for the first vertical slice and t
 | IPC abuse | Use typed, narrow commands with validation. Do not expose `execute_anything(command: String)`. Native PTY/WSL, persistence, and vault errors keep underlying paths and raw OS/backend details out of their user-facing display text. |
 | Misclassified committed editor save | On main after v0.1.24, acknowledged promotion returns the written buffer/revision without rereading a later writer's file. Backup cleanup trouble is a successful result with an explicit inspection warning, preserving a usable revision for subsequent conflict checks. Fresh server mtime is unknown in this receipt. Lost promotion replies and final rename races still require recovery inspection; the v0.1.25 Mac previews include the correction, while native warning acceptance and Windows/Linux alignment remain pending. [Fault-injection evidence](../adr/0022-bounded-remote-text-editor.md#committed-save-receipt-regressions--2026-10-03). |
 | X11 display/cookie exposure | X11 is opt-in and requires an explicit TCP/Unix display target. Rust generates the temporary forwarding cookie, keeps display bytes native, caps channels, and never reads or exposes `DISPLAY`/`.Xauthority` automatically. |
+| An imported session names a program as its proxy | No shell, one list of arguments, no names that look like options, a question before the first run and after every change (ADR 0047) |
 
 ## Audit history boundary
 

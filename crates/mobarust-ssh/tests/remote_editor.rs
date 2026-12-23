@@ -478,6 +478,7 @@ impl Fixture {
             environment: Vec::new(),
             startup_directory: None,
             startup_command: None,
+            extras: Default::default(),
         };
         let connection = match SshConnection::connect(options).await {
             Ok(connection) => connection,

@@ -96,7 +96,7 @@ impl SessionLogs {
 
     pub fn folder(&self, settings: &LoggingSettings) -> PathBuf {
         match settings.folder.as_deref() {
-            Some(folder) => super::expand_user_path(folder.trim()),
+            Some(folder) => crate::ssh::expand_user_path(folder.trim()),
             None => self.0.default_folder.clone(),
         }
     }

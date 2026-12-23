@@ -12,6 +12,7 @@ pub mod screen_text;
 pub mod session;
 pub mod settings;
 pub mod snippet;
+pub mod ssh_options;
 pub mod terminal;
 pub mod transfer;
 
@@ -41,6 +42,7 @@ pub use settings::{
     ThemePreference,
 };
 pub use snippet::{SnippetRecord, SnippetValidationError};
+pub use ssh_options::{Proxy, ProxyServer, SshOptions, split_simple_command};
 pub use terminal::{
     MAX_TERMINAL_INPUT_BYTES, OutputBatcher, OutputChunk, TerminalInputError, Utf8OutputDecoder,
     validate_terminal_input,

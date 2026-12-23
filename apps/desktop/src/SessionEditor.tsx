@@ -7,10 +7,12 @@ import type { OwnColorScheme } from "./color-schemes";
 import { SessionHighlightField } from "./HighlightSettings";
 import { SessionLogFields } from "./LogSettings";
 import { Modal } from "./Modal";
+import { ProxyFields } from "./ProxyFields";
 import { parseRemoteDesktopProfile, supportsNativeRdpClipboard } from "./remote-desktop-profile";
 import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, type SessionOptions } from "./saved-session";
 import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
+import { proxyDraft, proxyFromDraft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 
@@ -72,6 +74,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   const [serverAliveInterval, setServerAliveInterval] = useState(session.server_alive_interval?.toString() ?? "");
   const [options, setOptions] = useState<SessionOptions>(session.options ?? {});
   const changeOptions = (change: Partial<SessionOptions>) => setOptions((current) => ({ ...current, ...change }));
+  const [proxy, setProxy] = useState(() => proxyDraft(session.options?.ssh?.proxy));
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -119,6 +122,15 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
         auth = { kind: authKind === "keyboardInteractivePrompt" ? "keyboardInteractivePrompt" : "agent" };
       }
     }
+    let ssh = options.ssh;
+    if (isSsh) {
+      try {
+        ssh = { ...ssh, proxy: proxyFromDraft(proxy) };
+      } catch (error) {
+        setFormError(error instanceof Error ? error.message : "The proxy is invalid.");
+        return;
+      }
+    }
     let remoteDesktopProfile = session.remote_desktop_profile;
     if (isRemoteDesktop) {
       const parsedProfile = parseRemoteDesktopProfile(session.protocol === "RDP" ? "RDP" : "VNC", {
@@ -154,7 +166,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
       auth,
       remote_desktop_profile: remoteDesktopProfile,
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
-      options,
+      options: { ...options, ssh },
     };
     setSaving(true);
     try {
@@ -247,6 +259,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   </div>;
 
   const connection = <div className="session-editor-grid">
+    <ProxyFields draft={proxy} onChange={setProxy} />
     <label className="quick-connect-wide">
       Keepalive interval <span className="optional">optional · seconds</span>
       <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />

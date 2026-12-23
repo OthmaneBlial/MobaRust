@@ -14,6 +14,7 @@ and parses it natively. It recognizes:
 - `HostName`, `User`, and `Port`;
 - the first `IdentityFile` as a private-key reference;
 - comma-separated `ProxyJump` entries as jump-host references;
+- `ProxyCommand` as a jump host or as a program without a shell (ADR 0047);
 - `ServerAliveInterval` as a bounded native SSH keepalive interval on the
   target and each saved jump hop; `0` or an invalid/out-of-range value
   disables application of the setting and remains visible in the import note.

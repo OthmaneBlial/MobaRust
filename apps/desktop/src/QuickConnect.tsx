@@ -6,11 +6,13 @@ import type { ConnectionTarget, DesktopProtocol, QuickConnectPreset, RemoteDeskt
 import { experimentalDesktopTargetError } from "./connection-safety";
 import { parseQuickConnectUri } from "./connection-uri";
 import { Modal } from "./Modal";
+import { ProxyFields } from "./ProxyFields";
 import { supportsNativeRdpClipboard } from "./remote-desktop-profile";
 import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS } from "./saved-session";
 import { AgentSocketFields } from "./SessionEditor";
 import { parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
+import { type Proxy, proxyDraft, proxyFromDraft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { readUiPref, writeUiPref } from "./workspace-layout";
 
@@ -69,6 +71,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
   const [x11SingleConnection, setX11SingleConnection] = useState(false);
   const [serverAliveInterval, setServerAliveInterval] = useState("");
   const [environmentText, setEnvironmentText] = useState("");
+  const [proxyForm, setProxyForm] = useState(() => proxyDraft(null));
   const [jumpHost, setJumpHost] = useState("");
   const [jumpPort, setJumpPort] = useState("22");
   const [jumpUsername, setJumpUsername] = useState("");
@@ -205,6 +208,13 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
       setValidationError(parseError instanceof Error ? parseError.message : "The session environment is invalid.");
       return;
     }
+    let proxy: Proxy | undefined;
+    try {
+      proxy = proxyFromDraft(proxyForm);
+    } catch (parseError) {
+      setValidationError(parseError instanceof Error ? parseError.message : "The proxy is invalid.");
+      return;
+    }
     const jumpHosts = jumpHost.trim() && Number.isInteger(parsedJumpPort) && parsedJumpPort > 0 && parsedJumpPort <= 65535
       ? [{ host: jumpHost.trim(), port: parsedJumpPort, username: jumpUsername.trim() || username.trim(), auth: { method: "agent" as const } }]
       : undefined;
@@ -218,6 +228,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
       x11: x11Enabled ? { display: x11Display.trim(), singleConnection: x11SingleConnection } : undefined,
       serverAliveInterval: parsedServerAliveInterval,
       environment,
+      ssh: proxy && { proxy },
       jumpHosts,
       cols: 120,
       rows: 32,
@@ -382,6 +393,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                       </div>
                     )}
                     <details className="quick-connect-wide quick-connect-advanced"><summary>Advanced options</summary><div className="quick-connect-grid">
+                    <ProxyFields draft={proxyForm} onChange={setProxyForm} />
                     <label className="quick-connect-wide">
                       Jump host <span className="optional">optional · SSH agent</span>
                       <input value={jumpHost} onChange={(event) => setJumpHost(event.target.value)} placeholder="bastion.internal.example" />

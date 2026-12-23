@@ -11,6 +11,7 @@ mod logging;
 mod macos_quit;
 mod monitoring_servers;
 mod network;
+mod programs;
 mod remote_desktop;
 mod serial;
 mod session_log;
@@ -23,8 +24,8 @@ mod zmodem;
 use bitwarden::{Bitwarden, BitwardenItem, BitwardenStatus};
 use mobarust_core::{
     AppSettings, AuditEvent, AuditEventKind, AuthMethod, JumpHostRecord, Protocol,
-    RdpGatewayProfile, RemoteDesktopProfile, SerialProfile, SessionId, SessionRecord,
-    TelnetProfile,
+    RdpGatewayProfile, RemoteDesktopProfile, SerialProfile, SessionId, SessionOptions,
+    SessionRecord, TelnetProfile,
 };
 use mobarust_network::{TcpCheckOptions, check_tcp, resolve_host};
 use mobarust_remote_desktop::HelperCommand;
@@ -788,7 +789,7 @@ fn session_import_openssh(
     let path = payload
         .path
         .filter(|path| !path.trim().is_empty())
-        .map(|path| expand_user_path(&path))
+        .map(|path| ssh::expand_user_path(&path))
         .ok_or_else(|| {
             "an explicit OpenSSH config path is required; MobaRust never reads ~/.ssh/config automatically".to_owned()
         })?;
@@ -1468,6 +1469,7 @@ fn session_save_ssh(
         environment,
         startup_directory,
         startup_command,
+        ssh,
         ..
     } = request;
     let auth = match request_auth {
@@ -1575,7 +1577,10 @@ fn session_save_ssh(
         serial_profile: None,
         telnet_profile: None,
         remote_desktop_profile: None,
-        options: Default::default(),
+        options: SessionOptions {
+            ssh,
+            ..Default::default()
+        },
     };
     store
         .lock()
@@ -1877,18 +1882,6 @@ fn network_scan_cancel(
     manager
         .cancel_scan(&scan_id)
         .map_err(|error| error.to_string())
-}
-
-fn expand_user_path(path: &str) -> PathBuf {
-    if path == "~" {
-        return std::env::home_dir().unwrap_or_else(|| PathBuf::from(path));
-    }
-    if let Some(relative) = path.strip_prefix("~/")
-        && let Some(home) = std::env::home_dir()
-    {
-        return home.join(relative);
-    }
-    PathBuf::from(path)
 }
 
 #[derive(Serialize)]

@@ -377,6 +377,8 @@ pub enum SessionValidationError {
     InvalidStartupCommand,
     #[error("the color scheme of the session is invalid")]
     InvalidColorScheme,
+    #[error("{0}")]
+    InvalidSshOptions(&'static str),
 }
 
 impl std::fmt::Debug for SessionRecord {
@@ -472,6 +474,10 @@ impl SessionRecord {
         if !self.options.is_valid() {
             return Err(SessionValidationError::InvalidColorScheme);
         }
+        self.options
+            .ssh
+            .validate()
+            .map_err(SessionValidationError::InvalidSshOptions)?;
         validate_auth_method(&self.auth)?;
         for jump_host in &self.jump_host_profiles {
             validate_auth_method(&jump_host.auth)?;

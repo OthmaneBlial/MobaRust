@@ -13,7 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mobarust_core::{
     AppSettings, AuditEvent, AuditEventKind, AuthMethod, MAX_SERVER_ALIVE_INTERVAL_SECONDS,
-    MAX_SSH_JUMP_HOSTS, MacroRecord, Protocol, SessionId, SessionRecord, SnippetRecord,
+    MAX_SSH_JUMP_HOSTS, MacroRecord, Protocol, Proxy, SessionId, SessionOptions, SessionRecord,
+    SnippetRecord, SshOptions, split_simple_command,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1117,7 +1118,7 @@ impl SessionStore {
                 .get("user")
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty());
-            let jump_hosts = options
+            let mut jump_hosts = options
                 .get("proxyjump")
                 .into_iter()
                 .flat_map(|value| value.split(','))
@@ -1128,6 +1129,22 @@ impl SessionStore {
             if jump_hosts.len() > MAX_SSH_JUMP_HOSTS {
                 skipped_hosts.push(format!("{alias} (too many ProxyJump hosts)"));
                 continue;
+            }
+            let mut proxy = None;
+            if let Some(command) = options
+                .get("proxycommand")
+                .filter(|command| !options.contains_key("proxyjump") && *command != "none")
+            {
+                match proxy_command(command, alias) {
+                    Some(ProxyCommand::Jump(jump)) => jump_hosts.push(jump),
+                    Some(ProxyCommand::Program(arguments)) => {
+                        proxy = Some(Proxy::Command { arguments });
+                    }
+                    None => {
+                        skipped_hosts.push(format!("{alias} (its ProxyCommand needs a shell)"));
+                        continue;
+                    }
+                }
             }
             let notes = options
                 .get("serveraliveinterval")
@@ -1165,7 +1182,10 @@ impl SessionStore {
                 serial_profile: None,
                 telnet_profile: None,
                 remote_desktop_profile: None,
-                options: Default::default(),
+                options: SessionOptions {
+                    ssh: SshOptions { proxy },
+                    ..Default::default()
+                },
             };
             if let Err(error) = session.validate() {
                 skipped_hosts.push(format!("{alias} ({error})"));
@@ -1470,17 +1490,85 @@ fn parse_openssh_config(contents: &str) -> (Vec<OpenSshHostBlock>, Vec<String>) 
             }
         } else if matches!(
             directive.as_str(),
-            "hostname" | "user" | "port" | "identityfile" | "proxyjump" | "serveraliveinterval"
+            "hostname"
+                | "user"
+                | "port"
+                | "identityfile"
+                | "proxyjump"
+                | "proxycommand"
+                | "serveraliveinterval"
         ) {
-            current
-                .options
-                .push((directive, strip_quotes(value).to_owned()));
+            // The quotes in a command belong to its words.
+            let value = if directive == "proxycommand" {
+                value
+            } else {
+                strip_quotes(value)
+            };
+            current.options.push((directive, value.to_owned()));
         } else if seen_unsupported.insert(directive.clone()) {
             unsupported.push(directive);
         }
     }
     blocks.push(current);
     (blocks, unsupported)
+}
+
+enum ProxyCommand {
+    /// The same as a `ProxyJump` entry.
+    Jump(String),
+    Program(Vec<String>),
+}
+
+/// `None` for a command that only a shell can run.
+fn proxy_command(command: &str, alias: &str) -> Option<ProxyCommand> {
+    let mut arguments = split_simple_command(command)?;
+    if let Some(jump) = ssh_forwarding_jump(&arguments) {
+        return Some(ProxyCommand::Jump(jump));
+    }
+    for argument in &mut arguments {
+        // `%n` is the alias, which a connection does not know any more.
+        *argument = argument.replace("%n", &alias.replace('%', "%%"));
+    }
+    Some(ProxyCommand::Program(arguments))
+}
+
+/// `ssh -W %h:%p jump`, the way to jump before `ProxyJump` existed. An option
+/// that would be lost, such as `-i`, keeps the command as it is.
+fn ssh_forwarding_jump(arguments: &[String]) -> Option<String> {
+    let (program, rest) = arguments.split_first()?;
+    let program = program.rsplit(['/', '\\']).next()?;
+    if program != "ssh" && !program.eq_ignore_ascii_case("ssh.exe") {
+        return None;
+    }
+    let (mut target, mut user, mut port, mut forwards) = (None, None, None, false);
+    let mut rest = rest.iter().map(String::as_str);
+    while let Some(argument) = rest.next() {
+        let mut value = |flag: &str| match argument.strip_prefix(flag) {
+            Some("") => rest.next(),
+            attached => attached,
+        };
+        match argument {
+            "-q" | "-T" | "-a" | "-x" => {}
+            _ if argument.starts_with("-W") => {
+                if !matches!(value("-W")?, "%h:%p" | "[%h]:%p") {
+                    return None;
+                }
+                forwards = true;
+            }
+            _ if argument.starts_with("-l") => user = Some(value("-l")?.to_owned()),
+            _ if argument.starts_with("-p") => port = Some(value("-p")?.parse::<u16>().ok()?),
+            _ if argument.starts_with('-') || target.is_some() => return None,
+            _ => target = Some(argument.to_owned()),
+        }
+    }
+    let mut jump = target.filter(|target| forwards && !target.contains('%'))?;
+    if let Some(user) = user.filter(|_| !jump.contains('@')) {
+        jump = format!("{user}@{jump}");
+    }
+    if let Some(port) = port {
+        jump = format!("{jump}:{port}");
+    }
+    Some(jump)
 }
 
 fn strip_openssh_comment(line: &str) -> &str {
@@ -3056,6 +3144,58 @@ mod tests {
         assert_eq!(report.imported.len(), 1);
         assert_eq!(report.imported[0].name, "valid");
         assert_eq!(SessionStore::open(store.path()).unwrap().list().len(), 1);
+    }
+
+    #[test]
+    fn proxy_commands_become_jump_hosts_or_programs_without_a_shell() {
+        let directory = tempdir().unwrap();
+        let config = directory.path().join("config");
+        fs::write(
+            &config,
+            "Host a\n  ProxyCommand ssh -q -W %h:%p ops@bastion -p 2200\n\
+             Host b\n  ProxyCommand cloudflared access ssh --hostname %h --id %n\n\
+             Host c\n  ProxyCommand nc %h %p 2>/dev/null\n\
+             Host d\n  ProxyCommand none\n\
+             Host e\n  ProxyJump first\n  ProxyCommand nc %h %p\n\
+             Host f\n  ProxyCommand ssh -i key -W %h:%p bastion\n",
+        )
+        .unwrap();
+        let mut store = SessionStore::open(directory.path().join("sessions.json")).unwrap();
+        let report = store.import_openssh_config(&config).unwrap();
+        assert_eq!(report.skipped_hosts, ["c (its ProxyCommand needs a shell)"]);
+        assert!(report.unsupported_directives.is_empty());
+        let found = |name: &str| {
+            let session = report.imported.iter().find(|session| session.name == name);
+            let session = session.unwrap();
+            (
+                session.jump_hosts.clone(),
+                session.options.ssh.proxy.clone(),
+            )
+        };
+        let program = |words: &[&str]| {
+            let arguments = words.iter().map(|word| (*word).to_owned()).collect();
+            (Vec::new(), Some(Proxy::Command { arguments }))
+        };
+        assert_eq!(found("a"), (vec!["ops@bastion:2200".into()], None));
+        assert_eq!(
+            found("b"),
+            program(&[
+                "cloudflared",
+                "access",
+                "ssh",
+                "--hostname",
+                "%h",
+                "--id",
+                "b"
+            ])
+        );
+        assert_eq!(found("d"), (Vec::new(), None));
+        assert_eq!(found("e"), (vec!["first".into()], None));
+        // Its key would be lost in a jump host.
+        assert_eq!(
+            found("f"),
+            program(&["ssh", "-i", "key", "-W", "%h:%p", "bastion"])
+        );
     }
 
     #[test]

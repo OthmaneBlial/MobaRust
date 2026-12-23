@@ -101,7 +101,8 @@ The terminal explains when the local display is unavailable.
 
 Choose **Import OpenSSH config** in the sidebar and enter an explicit config
 path. The importer supports host aliases, host names, users, ports, identity
-file references and keepalive intervals. A `ProxyJump` alias needs a matching
+file references and keepalive intervals. A `ProxyCommand` that needs no shell
+comes along too and asks before it runs. A `ProxyJump` alias needs a matching
 saved SSH profile for each hop. Review any skipped hosts and unsupported
 directives after import.
 
