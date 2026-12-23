@@ -1,5 +1,6 @@
-//! Finds the parts of terminal output that get a color. The interface only
-//! draws the color: the text, copies and logs stay as the program sent them.
+//! Finds the parts of terminal output that get a color, and what the user
+//! searches for. The interface only draws the color: the text, copies and logs
+//! stay as the program sent them.
 //!
 //! Patterns run here because this engine takes linear time, so a rule a user
 //! writes can be slow but can never freeze the window.
@@ -7,7 +8,7 @@
 use mobarust_core::{HighlightSet, HighlightSettings};
 use regex::{Regex, RegexBuilder};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use tauri::State;
@@ -19,8 +20,14 @@ const MAX_SPANS_PER_LINE: usize = 100;
 const MAX_PATTERN_BYTES: usize = 1 << 20;
 const COLORS: [&str; 7] = ["red", "yellow", "green", "cyan", "blue", "magenta", "gray"];
 
+/// A search keeps the newest matches. The interface knows the same number.
+const MAX_MATCHES: usize = 100_000;
+
 /// Start and end in UTF-16 units, as the interface counts, and a color.
 type Span = (usize, usize, String);
+
+/// The number of the line, then start and end in UTF-16 units.
+type Match = (usize, usize, usize);
 
 struct Rule {
     /// `None` claims a part so that later rules leave it alone.
@@ -67,6 +74,35 @@ pub async fn highlight_lines(
     }
     let rules = highlighter.rules(set, rules);
     Ok(lines.iter().map(|line| spans(&rules, line)).collect())
+}
+
+/// Finds an expression the user typed in the search bar of a terminal.
+#[tauri::command]
+pub async fn find_in_lines(
+    pattern: String,
+    case_sensitive: bool,
+    lines: Vec<String>,
+) -> Result<VecDeque<Match>, String> {
+    let pattern = RegexBuilder::new(&pattern)
+        .case_insensitive(!case_sensitive)
+        .size_limit(MAX_PATTERN_BYTES)
+        .build()
+        .map_err(problem)?;
+    let mut matches = VecDeque::new();
+    for (index, line) in lines.iter().enumerate() {
+        let (mut byte, mut unit) = (0, 0);
+        for found in pattern.find_iter(line).filter(|found| !found.is_empty()) {
+            unit += line[byte..found.start()].encode_utf16().count();
+            let start = unit;
+            unit += found.as_str().encode_utf16().count();
+            byte = found.end();
+            if matches.len() == MAX_MATCHES {
+                matches.pop_front();
+            }
+            matches.push_back((index, start, unit));
+        }
+    }
+    Ok(matches)
 }
 
 #[tauri::command]
@@ -122,20 +158,23 @@ fn user_rule(line: &str) -> Result<Rule, String> {
         .case_insensitive(true)
         .size_limit(MAX_PATTERN_BYTES)
         .build()
-        .map_err(|error| match error {
-            regex::Error::CompiledTooBig(_) => "this expression is too large".to_owned(),
-            // The engine draws the place over several lines; the reason comes last.
-            error => {
-                let text = error.to_string();
-                let reason = text.rsplit("error: ").next().unwrap_or(&text);
-                reason.trim().to_owned()
-            }
-        })?;
+        .map_err(problem)?;
     Ok(Rule {
         color: Some(color),
         pattern,
         accept: |_, _, _| true,
     })
+}
+
+/// What is wrong with an expression the user wrote, in a few words.
+fn problem(error: regex::Error) -> String {
+    if let regex::Error::CompiledTooBig(_) = error {
+        return "this expression is too large".into();
+    }
+    // The engine draws the place over several lines; the reason comes last.
+    let text = error.to_string();
+    let reason = text.rsplit("error: ").next().unwrap_or(&text);
+    reason.trim().to_owned()
 }
 
 fn spans(rules: &[Rule], line: &str) -> Vec<Span> {
@@ -477,5 +516,29 @@ mod tests {
                 .message
                 .contains("too large")
         );
+    }
+
+    #[test]
+    fn a_search_finds_each_match_once() {
+        let find = |pattern: &str, case_sensitive, lines: &[&str]| {
+            let lines = lines.iter().map(|line| line.to_string()).collect();
+            tauri::async_runtime::block_on(find_in_lines(pattern.into(), case_sensitive, lines))
+        };
+        assert_eq!(
+            find(r"\d+", false, &["2026-12-23", "", "é😀 7"]).unwrap(),
+            [(0, 0, 4), (0, 5, 7), (0, 8, 10), (2, 4, 5)]
+        );
+        // The start and end of a line, and no empty matches.
+        assert_eq!(
+            find(r"^\w|ok$|x*", false, &["one ok", "two"]).unwrap(),
+            [(0, 0, 1), (0, 4, 6), (1, 0, 1)]
+        );
+        assert_eq!(find("OK", true, &["ok OK"]).unwrap(), [(0, 3, 5)]);
+        assert_eq!(find("(", false, &[]).unwrap_err(), "unclosed group");
+        let started = Instant::now();
+        find("(a+)+$", false, &[&("a".repeat(100_000) + "!")]).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let newest = find(".", false, &["b", &"a".repeat(MAX_MATCHES)]).unwrap();
+        assert_eq!((newest.len(), newest[0]), (MAX_MATCHES, (1, 0, 1)));
     }
 }

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { copyText, readClipboardText } from "./clipboard";
 import { DETACHED_INIT, DETACHED_MESSAGE, DETACHED_OPTIONS, DETACHED_OUTPUT, type DetachedInit, type DetachedMessage, type DetachedOptions } from "./detached-windows";
-import { clipboardShortcut, matchesShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
+import { clipboardShortcut, formatShortcut, matchesShortcut, matchesTerminalShortcut, terminalShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
 import { MenuPopup, type MenuItem } from "./Menu";
 import { matchHighlights } from "./terminal-behavior";
 import { addCopyAndPaste, type TerminalPasteSource } from "./terminal-copy-paste";
@@ -14,15 +14,26 @@ import { createHighlighter } from "./terminal-highlight";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
 import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
+import type { SearchQuery } from "./terminal-search";
+import { TerminalSearchBar } from "./TerminalSearchBar";
 import { createWheelZoom } from "./terminal-zoom";
 import { lookClass, showLook, terminalPaneStyle } from "./theme";
 
 /** The whole content of a window that shows one terminal of the main window. */
 export function DetachedTerminal({ id }: { id: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<Terminal>(undefined);
   const [options, setOptions] = useState<DetachedOptions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState<SearchQuery>({ text: "", regex: false, caseSensitive: false });
+  const getTerminal = useCallback(() => terminalRef.current, []);
+  const closeSearch = () => {
+    setSearchOpen(false);
+    // Later, so that the terminal does not get the Escape key as well.
+    window.requestAnimationFrame(() => terminalRef.current?.focus());
+  };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -37,6 +48,7 @@ export function DetachedTerminal({ id }: { id: string }) {
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(host);
+    terminalRef.current = terminal;
     const removeFeatures = addTerminalFeatures(terminal);
     const highlighter = createHighlighter(terminal, matchHighlights);
 
@@ -88,10 +100,13 @@ export function DetachedTerminal({ id }: { id: string }) {
     };
     const removeCopyAndPaste = addCopyAndPaste(terminal, host, { behavior: () => current?.behavior, paste: (source) => void paste(source), copy: () => void copy() });
     const onContextMenu = (event: MouseEvent) => {
+      // The search field keeps the menu of a text field.
+      if (event.target instanceof HTMLInputElement) return;
       event.preventDefault();
       setMenu({ x: event.clientX, y: event.clientY, items: [
         { label: "Copy", hint: clipboardShortcut("C"), disabled: !terminal.hasSelection(), onSelect: () => void copy() },
         { label: "Paste", hint: clipboardShortcut("V"), onSelect: () => void paste(readClipboardText) },
+        { label: "Find in terminal", hint: formatShortcut(terminalShortcut(current?.findKeys ?? "")), onSelect: () => setSearchOpen(true) },
         { label: "Bring back to the main window", separated: true, onSelect: () => void send({ kind: "attach" }) },
       ] });
     };
@@ -102,6 +117,14 @@ export function DetachedTerminal({ id }: { id: string }) {
         event.preventDefault();
         event.stopPropagation();
         if (terminal.hasSelection()) void copy();
+        return;
+      }
+      const inTerminal = event.target instanceof Node && host.contains(event.target);
+      if (current && (matchesTerminalShortcut(event, current.findKeys) || (!inTerminal && matchesShortcut(event, current.findKeys)))) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSearchOpen(true);
+        document.querySelector<HTMLInputElement>(".terminal-search-bar input")?.focus();
         return;
       }
       const zooms = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -166,6 +189,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       {error && <span role="alert">{error}</span>}
       <button type="button" className="outline-button" title="Return this terminal to the main window. The session keeps running." onClick={() => void emitTo("main", DETACHED_MESSAGE, { kind: "attach", id })}>Bring back</button>
     </header>
+    {searchOpen && <TerminalSearchBar getTerminal={getTerminal} query={query} onQuery={setQuery} onClose={closeSearch} />}
     <div className="detached-host" style={terminalPaneStyle(options?.terminal.theme ?? {})} ref={hostRef} role="group" aria-label={`${options?.label ?? "Terminal"} terminal`} />
     {menu && <MenuPopup label="Terminal" {...menu} onClose={() => setMenu(null)} />}
   </main>;

@@ -81,6 +81,7 @@ button:not(:disabled) { cursor: pointer; }
 .terminal-search-bar input:not([type="checkbox"]) { min-width: 120px; flex: 1; height: 27px; padding: 0 8px; border: 1px solid var(--line); outline: 0; background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); font-family: var(--mono); font-size: 10.5px; }
 .terminal-search-bar input:not([type="checkbox"]):focus { border-color: color-mix(in srgb, var(--amber) 60%, transparent); }
 .terminal-search-bar > span { min-width: 55px; color: var(--faint); font-family: var(--mono); font-size: 11px; text-align: right; }
+.terminal-search-bar > .terminal-search-problem { max-width: 45%; overflow: hidden; color: var(--coral); text-overflow: ellipsis; white-space: nowrap; }
 .terminal-search-bar label { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); font-family: var(--mono); font-size: 11px; }
 .terminal-search-bar label input { width: 13px; height: 13px; margin: 0; accent-color: var(--amber); }
 .terminal-search-bar button { display: grid; place-items: center; width: 25px; height: 27px; border: 1px solid var(--line); background: transparent; color: var(--muted); }

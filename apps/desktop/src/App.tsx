@@ -4,7 +4,6 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { RemoteFramebufferQueue } from "./remote-desktop-framebuffer";
 import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
-import { SearchAddon } from "@xterm/addon-search";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { parseQuickConnectUri, type QuickConnectUri } from "./connection-uri";
 import { applyRemoteEditorInput, countTextMatches, highlightRemoteCode, remoteEditorLanguage, remoteEditorSaveNotice, reloadRemoteEditorDocument, replaceTextMatches } from "./remote-editor";
@@ -22,10 +21,12 @@ import { followTyping } from "./command-history";
 import { CommandHistory } from "./CommandHistory";
 import { addRemoteCopy, noteTyping } from "./terminal-clipboard";
 import { NO_PROMPT_MARKS, promptMarks } from "./terminal-marks";
+import type { SearchQuery } from "./terminal-search";
+import { TerminalSearchBar } from "./TerminalSearchBar";
 import { terminalBufferText } from "./terminal-output";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
-import { clipboardShortcut, formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut } from "./keyboard-shortcuts";
+import { clipboardShortcut, formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
 import { parseTunnelPort } from "./tunnel-port";
 import { retainOperationHistory } from "./operation-history";
@@ -849,9 +850,7 @@ function App() {
   const [activeTerminalId, setActiveTerminalId] = useState("");
   const [terminalLayout, setTerminalLayout] = useState<TerminalLayoutNode>({ kind: "pane", terminalId: "" });
   const [terminalSearchOpen, setTerminalSearchOpen] = useState(false);
-  const [terminalSearchQuery, setTerminalSearchQuery] = useState("");
-  const [terminalSearchCaseSensitive, setTerminalSearchCaseSensitive] = useState(false);
-  const [terminalSearchResult, setTerminalSearchResult] = useState({ resultIndex: -1, resultCount: 0 });
+  const [terminalSearchQuery, setTerminalSearchQuery] = useState<SearchQuery>({ text: "", regex: false, caseSensitive: false });
   const [search, setSearch] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickConnect, setQuickConnect] = useState<QuickConnectPreset | null>(null);
@@ -986,7 +985,7 @@ function App() {
   const networkDiagnosticRunRef = useRef<NetworkDiagnosticRun>({ generation: 0, currentId: null, finishedId: null, ignoredId: null, starting: false, cancelRequested: false });
   const nativeTerminalIdsRef = useRef(new Map<string, string>());
   const terminalInputQueueRef = useRef(new TerminalInputQueue());
-  const terminalInstancesRef = useRef(new Map<string, { terminal: Terminal; searchAddon: SearchAddon }>());
+  const terminalInstancesRef = useRef(new Map<string, { terminal: Terminal }>());
   const selectedTerminalIdRef = useRef("");
   const terminalTabsRef = useRef(terminalTabs);
   const terminalConnectedAtRef = useRef(new Map<string, number>());
@@ -1134,7 +1133,8 @@ function App() {
     font: terminalAppearance.font,
     terminal: { fontSize: settings.appearance.fontSize, fontFamily: terminalFont, cursorBlink: settings.terminal.cursorBlink, scrollback: settings.terminal.scrollbackLines, theme: themeOf(terminal), minimumContrastRatio },
     behavior: behaviorOf(terminal),
-  }), [behaviorOf, look, minimumContrastRatio, settings.appearance.fontSize, settings.terminal, terminalAppearance.font, terminalFont, themeOf]);
+    findKeys: settings.keyboard.searchTerminal,
+  }), [behaviorOf, look, minimumContrastRatio, settings.appearance.fontSize, settings.keyboard.searchTerminal, settings.terminal, terminalAppearance.font, terminalFont, themeOf]);
   const detachedWindowsRef = useRef<DetachedWindows | null>(null);
   const detachedActionsRef = useRef({ detachedOptions, onMessage: (() => undefined) as (id: string, message: DetachedMessage) => void });
   useEffect(() => {
@@ -1369,8 +1369,8 @@ function App() {
     }
   }, [remoteProtocol, remoteSessionId]);
 
-  const handleTerminalReady = useCallback((workspaceId: string, terminal: Terminal, searchAddon: SearchAddon) => {
-    terminalInstancesRef.current.set(workspaceId, { terminal, searchAddon });
+  const handleTerminalReady = useCallback((workspaceId: string, terminal: Terminal) => {
+    terminalInstancesRef.current.set(workspaceId, { terminal });
     addRemoteCopy(terminal, () => IS_TAURI && !!settingsRef.current.terminal.remoteCopy, (text) => invoke("clipboard_write_text", { text }), (reason) => {
       setSessionNotice(`A program in “${terminalTabsRef.current.find(({ id }) => id === workspaceId)?.label ?? "a terminal"}” tried to copy text. Nothing was copied. ${reason}`);
     });
@@ -1380,10 +1380,6 @@ function App() {
     terminalGenerationsRef.current.set(workspaceId, (terminalGenerationsRef.current.get(workspaceId) ?? 0) + 1);
     terminalInstancesRef.current.delete(workspaceId);
     terminalBellAtRef.current.delete(workspaceId);
-  }, []);
-
-  const handleSearchResults = useCallback((workspaceId: string, resultIndex: number, resultCount: number) => {
-    if (workspaceId === selectedTerminalIdRef.current) setTerminalSearchResult({ resultIndex, resultCount });
   }, []);
 
   const writeTerminalInput = useCallback((workspaceId: string, terminalId: string, data: string, beforeSend?: () => void, broadcast?: readonly string[]) => {
@@ -1547,39 +1543,11 @@ function App() {
   };
   useEffect(() => { detachedActionsRef.current = { detachedOptions, onMessage: handleDetachedMessage }; });
 
-  const findTerminalMatch = useCallback((direction: "next" | "previous", query = terminalSearchQuery) => {
-    const instance = terminalInstancesRef.current.get(selectedTerminalIdRef.current);
-    const term = query.trim();
-    if (!instance || !term) {
-      instance?.searchAddon.clearDecorations();
-      setTerminalSearchResult({ resultIndex: -1, resultCount: 0 });
-      return;
-    }
-    const options = {
-      caseSensitive: terminalSearchCaseSensitive,
-      decorations: {
-        matchBackground: "#3b5148",
-        matchBorder: "#7b987e",
-        matchOverviewRuler: "#7b987e",
-        activeMatchBackground: "#e8b45c",
-        activeMatchBorder: "#f5d28f",
-        activeMatchColorOverviewRuler: "#e8b45c",
-      },
-    };
-    if (direction === "previous") instance.searchAddon.findPrevious(term, options);
-    else instance.searchAddon.findNext(term, options);
-  }, [terminalSearchCaseSensitive, terminalSearchQuery]);
-
-  const updateTerminalSearch = useCallback((query: string) => {
-    setTerminalSearchQuery(query);
-    findTerminalMatch("next", query);
-  }, [findTerminalMatch]);
-
+  const selectedTerminal = useCallback(() => terminalInstancesRef.current.get(selectedTerminalIdRef.current)?.terminal, []);
   const closeTerminalSearch = useCallback(() => {
-    terminalInstancesRef.current.get(selectedTerminalIdRef.current)?.searchAddon.clearDecorations();
     setTerminalSearchOpen(false);
-    setTerminalSearchResult({ resultIndex: -1, resultCount: 0 });
-  }, []);
+    requestTerminalFocus(selectedTerminalIdRef.current);
+  }, [requestTerminalFocus]);
 
   const copyTerminalSelection = useCallback(async () => {
     const selection = terminalInstancesRef.current.get(selectedTerminalIdRef.current)?.terminal.getSelection() ?? "";
@@ -1661,17 +1629,12 @@ function App() {
   const clearTerminalScrollback = useCallback(() => {
     const instance = terminalInstancesRef.current.get(selectedTerminalIdRef.current);
     if (!instance) return;
-    instance.searchAddon.clearDecorations();
     instance.terminal.clearSelection();
     instance.terminal.clear();
-    setTerminalSearchResult({ resultIndex: -1, resultCount: 0 });
+    // Only new output tells the search and the colors that the text changed.
+    instance.terminal.write("");
     setSessionNotice("Cleared the active terminal scrollback. The process remains connected.");
   }, []);
-
-  useEffect(() => {
-    setTerminalSearchResult({ resultIndex: -1, resultCount: 0 });
-    if (terminalSearchOpen && terminalSearchQuery.trim()) findTerminalMatch("next");
-  }, [findTerminalMatch, selectedTerminalId, terminalSearchOpen, terminalSearchQuery]);
 
   const rememberClosed = useCallback((terminal: WorkspaceTerminal | undefined) => {
     if (!terminal) return;
@@ -3986,6 +3949,7 @@ function App() {
       if (matches(settings.keyboard.searchTerminal)) {
         event.preventDefault();
         setTerminalSearchOpen(true);
+        document.querySelector<HTMLInputElement>(".terminal-search-bar input")?.focus();
       }
     };
     // xterm swallows the keys it knows, so inside a terminal the app looks first.
@@ -4304,8 +4268,8 @@ function App() {
         <button type="button" className="primary-button" onClick={() => detachedWindowsRef.current?.close(terminal.id)}><PanelBottom size={14} /> Bring back</button>
         <button type="button" className="outline-button" onClick={() => detachTerminal(terminal.id)}><ExternalLink size={14} /> Show window</button>
       </div>
-    </div>}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onSearchResults={handleSearchResults} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} /></>;
-  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleSearchResults, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
+    </div>}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} /></>;
+  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
 
   if (closing) return <main className={`app-shell shutdown-state ${lookClass(look)}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>Closing MobaRust</h1><p>Closing local terminals and finishing SSH file cleanup before exiting.</p></section></main>;
 
@@ -4472,7 +4436,7 @@ function App() {
                     })}</div>
                   <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /> Files</button>}<button type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Broadcast: type in several terminals at once" title="Type in several terminals at once" onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? `${activeBroadcastTargets.length} targets` : "Broadcast"}</button><button type="button" className="terminal-new-tab" aria-label="New terminal tab" title="New terminal tab" onClick={() => startNewTerminal()}><Plus size={14} /></button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><MenuButton label="More terminal actions" items={[
                     ...(IS_TAURI ? [{ label: activeTerminal?.detached ? "Bring back to this window" : "Move to its own window", disabled: isDesktopTab || !activeTerminal, onSelect: () => toggleDetached(selectedTerminalId) }] : []),
-                    { label: "Find in terminal", hint: formatShortcut("Mod+F"), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
+                    { label: "Find in terminal", hint: formatShortcut(terminalShortcut(settings.keyboard.searchTerminal)), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
                     { label: "Command history…", hint: formatShortcut("Mod+Shift+H"), disabled: isDesktopTab, onSelect: () => setHistoryOpen(true) },
                     { label: "Copy selection", hint: clipboardShortcut("C"), disabled: isDesktopTab, onSelect: () => void copyTerminalSelection() },
                     { label: "Paste", hint: clipboardShortcut("V"), disabled: isDesktopTab || !activeTerminal, onSelect: () => pasteClipboard(selectedTerminalId) },
@@ -4484,7 +4448,7 @@ function App() {
                     { label: "Terminal settings…", onSelect: openSettings },
                   ]}><MoreHorizontal size={16} /></MenuButton></div>
                   </div>
-                  {terminalSearchOpen && <div className="terminal-search-bar" role="search"><Search size={14} /><input autoFocus value={terminalSearchQuery} onChange={(event) => updateTerminalSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeTerminalSearch(); } if (event.key === "Enter") { event.preventDefault(); findTerminalMatch(event.shiftKey ? "previous" : "next"); } }} placeholder="Find in terminal" aria-label="Find in terminal" /><span>{terminalSearchResult.resultCount > 0 ? `${terminalSearchResult.resultIndex + 1}/${terminalSearchResult.resultCount}` : terminalSearchQuery ? "No match" : "Search"}</span><label><input type="checkbox" checked={terminalSearchCaseSensitive} onChange={(event) => setTerminalSearchCaseSensitive(event.target.checked)} /> Aa</label><button type="button" aria-label="Previous terminal match" title="Previous match" onClick={() => findTerminalMatch("previous")} disabled={!terminalSearchQuery}><ArrowUpFromLine size={13} /></button><button type="button" aria-label="Next terminal match" title="Next match" onClick={() => findTerminalMatch("next")} disabled={!terminalSearchQuery}><ArrowDownToLine size={13} /></button><button type="button" aria-label="Close terminal search" title="Close search" onClick={closeTerminalSearch}><X size={14} /></button></div>}
+                  {terminalSearchOpen && !isDesktopTab && <TerminalSearchBar getTerminal={selectedTerminal} terminalKey={`${selectedTerminalId} ${activeTerminal?.status}`} query={terminalSearchQuery} onQuery={setTerminalSearchQuery} onClose={closeTerminalSearch} />}
                   {macroRecording && <div className="macro-recording-banner" role="alert"><Radio size={15} /><div><strong>RECORDING INPUT · {macroRecording.terminalLabel}</strong><span>Only terminal input is captured locally. Do not type passwords, tokens, or private keys.</span></div><button type="button" className="danger-button" onClick={stopMacroRecording}><Square size={13} /> Stop recording</button></div>}
                   {activeBroadcastTargets && <div className="broadcast-banner" role="alert">
                     <ShieldAlert size={15} />

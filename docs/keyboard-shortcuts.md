@@ -68,6 +68,25 @@ In text fields the menu of your system has Cut, Copy and Paste. On Windows and
 Linux `Ctrl+Insert`, `Shift+Insert` and `Shift+Delete` copy, paste and cut there.
 In a terminal `Shift+Delete` goes to the program.
 
+## Find in a terminal
+
+The **Search terminal** key opens a bar above the terminal, also in a terminal
+with its own window. It searches everything the terminal still holds, marks every
+match and shows which one you are at, for example `3/12`. New output is searched
+while the bar is open.
+
+`Enter` goes to the next match, `Shift+Enter` to the previous one and `Escape`
+closes the bar. The current match is selected, so you can copy it.
+
+- **Aa** tells capital and small letters apart.
+- **.\*** reads the text as a regular expression, for example `error|failed` or
+  `^\d+ `. `^` and `$` are the start and end of a line, also of a long line that
+  takes several rows. If an expression is wrong, the bar says why.
+  Look-around and references to earlier groups are not supported: without them
+  no expression can freeze the window.
+
+A search keeps the newest 100,000 matches. The count then ends with `+`.
+
 ## Dialogs and text size
 
 In the broadcast dialog, the arrow keys move, Space chooses a terminal and

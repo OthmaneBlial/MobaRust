@@ -1,4 +1,4 @@
-import type { IBuffer, IDecoration, IMarker, ITheme, Terminal } from "@xterm/xterm";
+import type { IBuffer, IBufferLine, IDecoration, IMarker, ITheme, Terminal } from "@xterm/xterm";
 
 export type HighlightSet = "off" | "generic" | "linux" | "network" | "custom";
 export type Highlighting = { set: HighlightSet; rules: string };
@@ -18,35 +18,47 @@ export function highlightColor(color: string, theme: ITheme): string | undefined
   return color.startsWith("#") ? color : color === "gray" ? theme.brightBlack : theme[color as "red" | "yellow" | "green" | "cyan" | "blue" | "magenta"];
 }
 
-/** The cells of a match that the program left in its default colors. */
-export function plainRuns(units: TextUnit[], start: number, end: number): CellRun[] {
+/** The cells of a match, or only those that the program left in its default colors. */
+export function cellRuns(units: TextUnit[], start: number, end: number, onlyPlain: boolean): CellRun[] {
   const runs: CellRun[] = [];
   for (const { row, column, width, plain } of units.slice(start, end)) {
     const last = runs.at(-1);
     const next = last?.row === row ? last.x + last.width : -1;
-    if (!plain || column < next) continue;
+    if ((onlyPlain && !plain) || column < next) continue;
     if (last && column === next) last.width += width;
     else runs.push({ row, x: column, width });
   }
   return runs;
 }
 
-/** The text that starts on row `start`, over all the rows it wraps to. */
-function readLine(buffer: IBuffer, start: number): { rows: number; text: string } {
+/** How much of a row holds text. A wide character that goes to the next row leaves the last cell empty. */
+function usedColumns(line: IBufferLine, next: IBufferLine | undefined): number {
+  const gap = next?.isWrapped && next.getCell(0)?.getWidth() === 2 && line.getCell(line.length - 1)?.getCode() === 0;
+  return gap ? line.length - 1 : line.length;
+}
+
+/** The text that starts on row `start`, over all the rows it wraps to, without the empty cells after it. */
+export function readLine(buffer: IBuffer, start: number, maxRows: number): { rows: number; text: string } {
   let text = "";
   let rows = 0;
+  let line = buffer.getLine(start);
+  let next: IBufferLine | undefined;
   do {
-    text += buffer.getLine(start + rows)?.translateToString(false) ?? "";
     rows += 1;
-  } while (rows < MAX_ROWS_PER_LINE && buffer.getLine(start + rows)?.isWrapped);
+    next = buffer.getLine(start + rows);
+    text += line?.translateToString(!next?.isWrapped, 0, usedColumns(line, next)) ?? "";
+    line = next;
+  } while (rows < maxRows && next?.isWrapped);
   return { rows, text };
 }
 
-function readUnits(buffer: IBuffer, start: number, rows: number): TextUnit[] {
+/** Which cell every character of that text is in. */
+export function readUnits(buffer: IBuffer, start: number, rows: number): TextUnit[] {
   const units: TextUnit[] = [];
   for (let row = 0; row < rows; row += 1) {
     const line = buffer.getLine(start + row);
-    for (let column = 0; line && column < line.length;) {
+    const columns = line ? usedColumns(line, buffer.getLine(start + row + 1)) : 0;
+    for (let column = 0; line && column < columns;) {
       const cell = line.getCell(column);
       const width = cell?.getWidth() || 1;
       const plain = Boolean(cell?.isFgDefault() && cell.isBgDefault() && !cell.isInverse());
@@ -85,7 +97,7 @@ export function createHighlighter(terminal: Terminal, match: (highlighting: High
     const buffer = terminal.buffer.active;
     const start = entry.marker.line;
     if (!spans.length || entry.marker.isDisposed || start < 0) return;
-    const { rows, text } = readLine(buffer, start);
+    const { rows, text } = readLine(buffer, start, MAX_ROWS_PER_LINE);
     // Printed over in the meantime: the next scan sees the new text.
     if (text !== entry.text) return;
     const units = readUnits(buffer, start, rows);
@@ -93,7 +105,7 @@ export function createHighlighter(terminal: Terminal, match: (highlighting: High
     for (const [from, to, color] of spans) {
       const foregroundColor = highlightColor(color, theme);
       if (!foregroundColor) continue;
-      for (const { row, x, width } of plainRuns(units, from, to)) {
+      for (const { row, x, width } of cellRuns(units, from, to, true)) {
         let marker = rowMarkers.get(row);
         if (!marker) {
           marker = markerAt(start + row);
@@ -120,7 +132,7 @@ export function createHighlighter(terminal: Terminal, match: (highlighting: High
     const kept: Entry[] = [];
     const wanted: Entry[] = [];
     while (line < bottom) {
-      const { rows, text } = readLine(buffer, line);
+      const { rows, text } = readLine(buffer, line, MAX_ROWS_PER_LINE);
       const entry = known.get(line);
       if (entry?.text === text) {
         kept.push(entry);

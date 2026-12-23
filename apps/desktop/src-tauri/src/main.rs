@@ -2950,6 +2950,7 @@ fn main() {
             session_log_stop,
             session_log_example,
             highlight::highlight_lines,
+            highlight::find_in_lines,
             highlight::highlight_check,
             session_log_open_folder,
             external::open_link,

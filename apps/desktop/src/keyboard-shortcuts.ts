@@ -44,10 +44,12 @@ export function clipboardShortcut(letter: "C" | "V"): string {
 
 /** Inside a terminal on Windows and Linux, Ctrl+letter belongs to the shell, so
  * a Ctrl+letter app shortcut answers to Ctrl+Shift+letter there instead. */
-export function matchesTerminalShortcut(event: KeyboardEvent, shortcut: string): boolean {
+export function terminalShortcut(shortcut: string): string {
   const letter = usesMacShortcuts() ? null : /^(?:Mod|Ctrl)\+([a-z])$/i.exec(shortcut);
-  return matchesShortcut(event, letter ? `Ctrl+Shift+${letter[1]}` : shortcut);
+  return letter ? `Ctrl+Shift+${letter[1]}` : shortcut;
 }
+
+export const matchesTerminalShortcut = (event: KeyboardEvent, shortcut: string) => matchesShortcut(event, terminalShortcut(shortcut));
 
 /** Shortcuts that are not configurable: [action, keys]. */
 export function fixedShortcuts(): Array<[string, string]> {

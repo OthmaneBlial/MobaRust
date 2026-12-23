@@ -30,6 +30,7 @@ patterns, and a badly written pattern must not freeze the application.
 
 ## Consequences
 
+- An expression typed in the search bar of a terminal runs in the same engine.
 - `regex` becomes a direct dependency. It was already part of the build. MIT or
   Apache-2.0.
 - A new line shows without color for a moment while output streams quickly.

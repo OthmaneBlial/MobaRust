@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
-import { SearchAddon } from "@xterm/addon-search";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import type { DesktopProtocol, RemoteDesktopConnectRequest } from "./connection-requests";
 import { usesMacShortcuts } from "./keyboard-shortcuts";
@@ -74,14 +73,13 @@ type TerminalViewportProps = {
   onBeforeOutput: (workspaceId: string, terminalId: string, size: DetachedSize) => Promise<void>;
   onInput: (workspaceId: string, terminalId: string, data: string, fromUser: boolean | undefined) => void;
   onTerminalPaste: (workspaceId: string, nativeId: string | null, data: TerminalPasteSource, confirmationEnabled: boolean) => Promise<boolean>;
-  onTerminalReady: (workspaceId: string, terminal: Terminal, searchAddon: SearchAddon) => void;
+  onTerminalReady: (workspaceId: string, terminal: Terminal) => void;
   onTerminalDisposed: (workspaceId: string) => void;
-  onSearchResults: (workspaceId: string, resultIndex: number, resultCount: number) => void;
   onTitleChange: (workspaceId: string, title: string) => void;
   onBell: (workspaceId: string) => void;
 };
 
-export function TerminalViewport({ label, theme, minimumContrastRatio, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, behavior, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
+export function TerminalViewport({ label, theme, minimumContrastRatio, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, behavior, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onTitleChange, onBell }: TerminalViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalIdRef = useRef<string | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -148,17 +146,14 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     terminalRef.current = terminal;
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
-    const searchAddon = new SearchAddon({ highlightLimit: 1000 });
-    terminal.loadAddon(searchAddon);
     terminal.open(host);
     const removeFeatures = addTerminalFeatures(terminal);
     const title = terminal.onTitleChange((value) => onTitleChange(workspaceId, value));
     const bell = terminal.onBell(() => onBell(workspaceId));
-    const searchResults = searchAddon.onDidChangeResults((event) => onSearchResults(workspaceId, event.resultIndex, event.resultCount));
     const highlighter = IS_TAURI ? createHighlighter(terminal, matchHighlights) : null;
     highlighterRef.current = highlighter;
     highlighter?.update(behaviorRef.current.highlighting, terminalOptionsRef.current.theme);
-    onTerminalReady(workspaceId, terminal, searchAddon);
+    onTerminalReady(workspaceId, terminal);
 
     const fit = () => {
       const detached = detachedSizeRef.current;
@@ -331,7 +326,6 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       input.dispose();
       title.dispose();
       bell.dispose();
-      searchResults.dispose();
       removeFeatures();
       removeCopyAndPaste();
       highlighter?.dispose();
@@ -351,7 +345,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       onTerminalDisposed(workspaceId);
       terminal.dispose();
     };
-  }, [instanceKey, localTarget, onBeforeOutput, onBell, onTerminalPaste, onInput, onNativeTerminalId, onSearchResults, onStatusChange, onTerminalDisposed, onTerminalReady, onTitleChange, onZoom, remoteProtocol, remoteSessionId, workspaceId]);
+  }, [instanceKey, localTarget, onBeforeOutput, onBell, onTerminalPaste, onInput, onNativeTerminalId, onStatusChange, onTerminalDisposed, onTerminalReady, onTitleChange, onZoom, remoteProtocol, remoteSessionId, workspaceId]);
 
   useEffect(() => {
     // Renaming a pane updates its input name without restarting its session.

@@ -16,6 +16,8 @@ export type DetachedOptions = {
   font: string;
   terminal: Pick<ITerminalOptions, "fontSize" | "fontFamily" | "cursorBlink" | "scrollback" | "theme" | "minimumContrastRatio">;
   behavior: TerminalBehavior;
+  /** The shortcut that opens the search. */
+  findKeys: string;
 };
 export type DetachedInit = { options: DetachedOptions; screen: string; cols: number; rows: number };
 export type DetachedMessage =
