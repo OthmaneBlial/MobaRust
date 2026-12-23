@@ -87,9 +87,13 @@ export async function settleTerminalWrites(writes: Promise<unknown>[]): Promise<
   if (failed) throw failed.reason;
 }
 
+const PASTE_ENDS = ["\x1b[201~", "\x9b201~"];
+
 /** Match xterm paste framing for each broadcast target's negotiated mode. */
 export function prepareTerminalPaste(data: string, bracketed: boolean): string {
-  const text = data.replace(/\r?\n/g, "\r");
+  let text = data.replace(/\r?\n/g, "\r");
+  // Pasted text must not end the paste itself and have the rest taken as typing.
+  while (bracketed && PASTE_ENDS.some((end) => text.includes(end))) for (const end of PASTE_ENDS) text = text.replaceAll(end, "");
   return bracketed ? `\x1b[200~${text}\x1b[201~` : text;
 }
 

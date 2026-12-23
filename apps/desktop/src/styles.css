@@ -355,8 +355,8 @@ button:not(:disabled) { cursor: pointer; }
 .app-shell.theme-light .sidebar { background: var(--panel); }
 .app-shell.theme-light .empty-protocol { background: linear-gradient(145deg, var(--panel), var(--panel-raised)); }
 .app-shell.theme-light :is(.remote-desktop-overlay, .remote-desktop-clipboard, .remote-desktop-reconnect, .remote-desktop-fullscreen, .remote-desktop-notice) { background: var(--panel-raised); color: var(--text); }
-.app-shell.theme-light .primary-button { background: var(--amber); color: #fffaf5; border-color: var(--amber); }
-.app-shell.theme-light .primary-button:hover { background: var(--amber-strong); }
+:is(.app-shell.theme-light, :root[data-theme="light"] .text-prompt) .primary-button { background: var(--amber); color: #fffaf5; border-color: var(--amber); }
+:is(.app-shell.theme-light, :root[data-theme="light"] .text-prompt) .primary-button:hover { background: var(--amber-strong); }
 .app-shell.theme-light .topbar { background: color-mix(in srgb, var(--bg) 94%, transparent); }
 .app-shell.theme-light :is(.search-box, .terminal-card, .terminal-frame, .terminal-frame-single, .terminal-layout-pane, .info-card, .remote-files, .remote-monitor, .transfer-manager, .tunnel-view, .diagnostics-view, .audit-manager) { background: var(--panel); }
 .app-shell.theme-light :is(.terminal-frame, .terminal-frame-single, .terminal-layout-pane) { background: var(--term-bg); }
@@ -496,6 +496,23 @@ button:not(:disabled) { cursor: pointer; }
 .text-prompt :is(.text-prompt-label, .text-prompt-review):focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
 .text-prompt-label :is(input, textarea) { width: 100%; padding: 10px; border: 1px solid var(--line-strong); outline: 0; color: var(--text); background: var(--bg); font-family: var(--mono); font-size: 12px; resize: vertical; }
 .text-prompt-label :is(input, textarea):focus { border-color: var(--amber); }
+.paste-review { width: min(760px, calc(100vw - 32px)); }
+.paste-destination { flex: 0 0 auto; margin: 12px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.paste-more { flex: 0 0 auto; margin: -6px 0 14px; color: var(--muted); font-size: 12px; }
+.paste-hidden { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); border-radius: 6px; color: var(--text); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12px; line-height: 1.45; }
+.paste-hidden[hidden] { display: none; }
+.paste-hidden button { flex: none; }
+.paste-lines { counter-reset: line; min-height: 0; margin: 12px 0 16px; padding: 8px 0; overflow: auto; border: 1px solid var(--line-strong); background: var(--bg); list-style: none; font-family: var(--mono); font-size: 12px; line-height: 1.6; }
+.paste-lines li { counter-increment: line; display: flex; align-items: baseline; padding-right: 8px; }
+.paste-lines li::before { content: counter(line); flex: none; width: 42px; padding-right: 12px; color: var(--faint); text-align: right; user-select: none; }
+.paste-lines code { min-width: 0; font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
+.paste-lines mark { padding: 0 3px; border-radius: 3px; color: var(--faint); background: transparent; font-size: 10.5px; }
+.paste-lines .paste-sign { color: var(--text); background: color-mix(in srgb, var(--warn) 38%, transparent); }
+.paste-break { padding-left: 3px; color: var(--faint); }
+.paste-lines input { flex: 1; min-width: 0; padding: 3px 7px; border: 1px solid transparent; outline: 0; color: var(--text); background: transparent; font: inherit; }
+.paste-lines li:hover input { border-color: var(--line); }
+.paste-lines li input:focus { border-color: var(--amber); }
+.paste-lines .icon-button { flex: none; width: 24px; height: 24px; font-size: 15px; }
 .text-prompt button:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 
 .machine-state-starting, .machine-state-reconnecting { color: var(--amber); }

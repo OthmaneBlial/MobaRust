@@ -88,9 +88,9 @@ export function SettingsDialog({ settings, colorTheme, terminalAppearance, error
       <label className="settings-check"><input type="checkbox" checked={draft.terminal.cursorBlink} onChange={(event) => update("terminal", { cursorBlink: event.target.checked })} /> Cursor blink</label>
       <label className="settings-check"><input type="checkbox" checked={draft.terminal.copyOnSelect} onChange={(event) => update("terminal", { copyOnSelect: event.target.checked })} /> Copy on select</label>
       <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste</label>
-      <label className="settings-check"><input type="checkbox" checked={draft.general.confirmMultilinePaste} onChange={(event) => update("general", { confirmMultilinePaste: event.target.checked })} /> Confirm multiline paste</label>
+      <label className="settings-check"><input type="checkbox" checked={draft.general.confirmMultilinePaste} onChange={(event) => update("general", { confirmMultilinePaste: event.target.checked })} /> Check pasted text first</label>
     </div>
-    <small className="settings-section-note">With copy on select off, selecting text leaves the clipboard alone. Right-click paste then copies the selection if there is one, and pastes otherwise.</small>
+    <small className="settings-section-note">The check shows pasted text that has several lines or hidden characters before it is sent. With copy on select off, selecting text leaves the clipboard alone. Right-click paste then copies the selection if there is one, and pastes otherwise.</small>
   </div>;
 
   const keyboard = <div className="settings-section">

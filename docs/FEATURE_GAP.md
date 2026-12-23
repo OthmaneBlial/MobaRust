@@ -20,6 +20,7 @@ here). Tabby notes (Tabby 1.0.238, from its public docs) are in
 | SSH tunnels | Local/remote/dynamic with manager | Keep; UI polish | P1 | Existing sshd tests |
 | Multi-exec | Show explicitly selected terminals in a grid, broadcast input and stop with Escape | Keep | P1 | Browser and input-queue checks; native interaction pending |
 | Syntax highlighting of terminal output | Missing | Sets for generic text, Linux logs and network devices, own rules, per session and per tab. Off by default | P1 | Unit tests, native Linux |
+| Warn before pasting several lines | Implemented | Numbered preview with hidden characters named, editable, also for hidden characters in one line | P1 | Unit tests, native Linux |
 | Log terminal output to a file | Only saving what a terminal still held | Automatic logs for every terminal or chosen sessions as text, HTML or raw, with file names, times, parts and a size limit. Off by default | P1 | Unit tests, native macOS and Linux |
 | Macros / snippets | Present | Keep | P2 | Existing |
 | Open selected sessions | Done (browser preview) | Group picker: tick sessions, open N, 4 at a time | P1 | — |

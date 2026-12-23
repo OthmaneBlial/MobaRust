@@ -10,6 +10,7 @@ import { keepFollowing } from "./terminal-follow";
 import { createHighlighter } from "./terminal-highlight";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
 import { createTerminalHttpLinkProvider } from "./terminal-links";
+import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { createWheelZoom } from "./terminal-zoom";
 import { confirmAction } from "./text-prompt";
@@ -55,10 +56,10 @@ export function DetachedTerminal({ id }: { id: string }) {
 
     const paste = async (read: () => string | Promise<string>) => {
       try {
-        const text = await read();
+        let text: string | null = await read();
         if (!text || disposed) return;
-        if (shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)
-          && !await confirmAction("This paste contains multiple lines. The receiving shell may execute them. Send it?")) return;
+        if (shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)) text = await reviewPaste(text, [current?.label ?? "this terminal"]);
+        if (!text || disposed) return;
         await send({ kind: "paste", text });
         setError(null);
       } catch (reason) {

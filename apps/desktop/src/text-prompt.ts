@@ -33,13 +33,50 @@ export async function chooseOverwrite(message: string): Promise<boolean | null> 
   return choice === null ? null : choice === "yes";
 }
 
-function openDialogue(message: string, initialValue: string | undefined, options: { multiline?: boolean; readOnly?: boolean; createOnly?: boolean; secret?: boolean; signal?: AbortSignal; reviewText?: string; title?: string; accept?: string } = {}): Promise<string | null> {
-  if (pending || options.signal?.aborted) return Promise.resolve(null);
+/**
+ * Shows one dialog at a time. `build` fills it; closing it without a choice
+ * answers null, and so does asking while another dialog is open.
+ */
+export function openDialog<T>(label: string, build: (dialog: HTMLDialogElement, finish: (value: T | null) => void) => { focus: () => void; dispose?: () => void }, signal?: AbortSignal): Promise<T | null> {
+  if (pending || signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
     pending = dialog;
     dialog.className = "quick-connect text-prompt";
-    dialog.setAttribute("aria-label", message);
+    dialog.setAttribute("aria-label", label);
+    let settled = false;
+    const finish = (value: T | null) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("pagehide", cancel);
+      signal?.removeEventListener("abort", cancel);
+      content.dispose?.();
+      pending = null;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      resolve(value);
+    };
+    const cancel = () => finish(null);
+    const content = build(dialog, finish);
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); cancel(); });
+    dialog.addEventListener("close", cancel);
+    // Keep ordinary application shortcuts out of the input. Emergency keys
+    // are handled in window capture; Escape still cancels the dialog normally.
+    dialog.addEventListener("keydown", (event) => { if (event.key !== "Escape") event.stopPropagation(); });
+    window.addEventListener("pagehide", cancel);
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      document.body.append(dialog);
+      dialog.showModal();
+      content.focus();
+    } catch {
+      cancel(); // Unsupported/closing webviews fail closed, without a value.
+    }
+  });
+}
+
+function openDialogue(message: string, initialValue: string | undefined, options: { multiline?: boolean; readOnly?: boolean; createOnly?: boolean; secret?: boolean; signal?: AbortSignal; reviewText?: string; title?: string; accept?: string } = {}): Promise<string | null> {
+  return openDialog<string>(message, (dialog, finish) => {
     // Only fixed markup enters innerHTML. Paths, file names and user text below
     // are assigned through textContent/value, never interpreted as markup.
     dialog.innerHTML = '<form><div class="quick-connect-heading"><h2>Enter a value</h2></div><label class="text-prompt-label"></label><div class="quick-connect-footer"><span>Escape to cancel</span><div><button type="button" class="outline-button">Cancel</button><button type="submit" class="primary-button">Continue</button></div></div></form>';
@@ -83,22 +120,9 @@ function openDialogue(message: string, initialValue: string | undefined, options
       dialog.querySelector("h2")!.textContent = "Copy text";
       dialog.querySelector('button[type="submit"]')!.textContent = "Done";
     }
-    let settled = false;
-    const finish = (value: string | null) => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener("pagehide", cancel);
-      options.signal?.removeEventListener("abort", cancel);
-      if (input) input.value = "";
-      pending = null;
-      if (dialog.open) dialog.close();
-      dialog.remove();
-      resolve(value);
-    };
-    const cancel = () => finish(null);
     form.addEventListener("submit", (event) => { event.preventDefault(); finish(input?.value ?? "yes"); });
     const cancelButton = dialog.querySelector<HTMLButtonElement>('button[type="button"]')!;
-    cancelButton.addEventListener("click", cancel);
+    cancelButton.addEventListener("click", () => finish(null));
     if (options.createOnly) {
       const createOnly = document.createElement("button");
       createOnly.type = "button";
@@ -107,20 +131,9 @@ function openDialogue(message: string, initialValue: string | undefined, options
       createOnly.addEventListener("click", () => finish("no"));
       cancelButton.after(createOnly);
     }
-    dialog.addEventListener("cancel", (event) => { event.preventDefault(); cancel(); });
-    dialog.addEventListener("close", cancel);
-    // Keep ordinary application shortcuts out of the input. Emergency keys
-    // are handled in window capture; Escape still cancels the dialog normally.
-    dialog.addEventListener("keydown", (event) => { if (event.key !== "Escape") event.stopPropagation(); });
-    window.addEventListener("pagehide", cancel);
-    options.signal?.addEventListener("abort", cancel, { once: true });
-    try {
-      document.body.append(dialog);
-      dialog.showModal();
-      (input ?? cancelButton).focus();
-      input?.select();
-    } catch {
-      cancel(); // Unsupported/closing webviews fail closed, without a value.
-    }
-  });
+    return {
+      focus: () => { (input ?? cancelButton).focus(); input?.select(); },
+      dispose: () => { if (input) input.value = ""; },
+    };
+  }, options.signal);
 }

@@ -14,6 +14,7 @@ import {
   remoteDesktopCanSendClipboard,
   remoteDesktopTransportLabel,
 } from "./remote-desktop-profile";
+import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { approveTerminalPaste, prepareTerminalPaste, settleTerminalWrites, TerminalInputQueue } from "./terminal-input";
 import { sanitizeTerminalTitle } from "./terminal-title";
@@ -1476,10 +1477,9 @@ function App() {
   }, [pauseBroadcast, recordTerminalInput, writeTerminalInput]);
 
   const handleTerminalPaste = useCallback(async (workspaceId: string, nativeId: string | null, input: TerminalPasteSource, confirmationEnabled: boolean, alone = false) => {
-    const approve = (data: string) => shouldConfirmTerminalPaste(data, confirmationEnabled)
-      ? confirmAction("This paste contains multiple lines. The receiving shells may execute them. Send to the selected terminals?")
-      : Promise.resolve(true);
-    if (!IS_TAURI) return typeof input !== "string" || !await approve(input);
+    const labels = (ids: string[]) => ids.map((id) => terminalTabsRef.current.find((terminal) => terminal.id === id)?.label ?? "terminal");
+    const approve = async (data: string, ids: string[]) => shouldConfirmTerminalPaste(data, confirmationEnabled) ? reviewPaste(data, labels(ids)) : data;
+    if (!IS_TAURI) return typeof input !== "string" || await approve(input, [workspaceId]) !== input;
     const broadcast = alone ? null : broadcastTargetsRef.current;
     if (broadcast && (broadcastPausedRef.current || !broadcast.includes(workspaceId))) return true;
     const targetIds = [...new Set(broadcast ?? [workspaceId])];
@@ -1502,7 +1502,10 @@ function App() {
     try {
       const targets = await approveTerminalPaste(currentTargets, async () => {
         data = typeof input === "string" ? input : await input();
-        return Boolean(data && currentTargets()) && await approve(data);
+        if (!data || !currentTargets()) return false;
+        const approved = await approve(data, targetIds);
+        data = approved ?? data;
+        return approved !== null;
       });
       if (data === "") return true;
       if (!targets || data === undefined) {

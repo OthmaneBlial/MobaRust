@@ -36,6 +36,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Compare servers** | See CPU, memory and disk for every open SSH connection. Click a value to go to its terminal. It follows a second `ssh` inside a tab, and shows results from Nagios, Icinga 2, Splunk, PRTG scripts and Netdata. Add your Splunk or PRTG server to see its alerts too. |
 | **Use your password manager** | Sign in with passwords from Bitwarden or your own Vaultwarden, including shared ones. |
 | **See errors at once** | Color errors, warnings and addresses in the output, with sets for Linux logs and network devices and your own rules. Off until you turn it on. |
+| **Paste safely** | See pasted lines before they are sent, with hidden characters named. Edit or remove lines first. |
 | **Keep a log** | Write every terminal, or only the servers you choose, to a text or HTML file. Off until you turn it on. |
 | **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
