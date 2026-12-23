@@ -9,6 +9,8 @@ Kinds of evidence, from strongest to weakest:
 - **Browser preview** — the real React UI rendered by Vite without the Tauri
   runtime. Layout only; no IPC.
 - **Native** — the packaged or debug Tauri app driven on macOS.
+- **Native Linux** — the debug Tauri app driven in an Ubuntu 24.04 container
+  (WebKitGTK, X11) against servers inside that container.
 
 Nothing simulated is listed as real end-to-end.
 
@@ -29,7 +31,8 @@ shell checks in 870 ms under suite load. No fixture `sshd` remained.
 | Remote-forward approval/revocation edge cases | In-process russh server: `forwarding.rs` (protocol-level, not OpenSSH) | — |
 | Jump hosts (IPv4/IPv6, rekey) | Real local | — |
 | X11 forwarding | Real local to a loopback display fixture. Tests check the message when a loopback display has no listener and when a Unix socket is missing. Chromium with a test backend checked the three platform hints and terminal message. | Xvfb test skipped when absent. An installed desktop X server has not been tested in the native Mac app. |
-| Telnet | Loopback TCP fixture server inside the tests (negotiation, NAWS resize, plaintext round trip, reconnect after peer disconnect) | macOS ships no `telnetd`; the server side is a test fixture, not a real Telnet daemon |
+| Telnet | Native Linux: connect, save and type from the interface on 2026-12-23. Loopback TCP fixture server inside the tests (negotiation, NAWS resize, plaintext round trip, reconnect after peer disconnect) | macOS ships no `telnetd`; the server side is a test fixture, not a real Telnet daemon |
+| Session logs | Unit: names, formats, append, parts, size limit, write failure. Native: text, HTML and raw logs of local and SSH terminals. Native Linux: hidden input stays out, reconnect, detached window, unwritable folder, 700,000 lines in 1.2 s with a log and 0.7 s without. All on 2026-12-23. | Windows not tried |
 | Serial | Real local PTY pair: `local_pty.rs` | No hardware |
 | VNC | `tools/vnc-helper`: 26 unit + 17 tests against a loopback RFB fixture server written for the tests | macOS Screen Sharing not used; fixture is not a real VNC server |
 | RDP | `tools/rdp-helper`: 31 unit + 2 local helper-process tests | No RDP server available locally; RDP sessions not verified end-to-end |

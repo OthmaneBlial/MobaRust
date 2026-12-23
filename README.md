@@ -35,6 +35,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |
 | **Compare servers** | See CPU, memory and disk for every open SSH connection. Click a value to go to its terminal. It follows a second `ssh` inside a tab, and shows results from Nagios, Icinga 2, Splunk, PRTG scripts and Netdata. Add your Splunk or PRTG server to see its alerts too. |
 | **Use your password manager** | Sign in with passwords from Bitwarden or your own Vaultwarden, including shared ones. |
+| **Keep a log** | Write every terminal, or only the servers you choose, to a text or HTML file. Off until you turn it on. |
 | **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |

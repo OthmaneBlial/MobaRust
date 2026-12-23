@@ -21,7 +21,8 @@ fill a disk, and must not slow the terminal down.
   the screen, such as vim, are left out. A raw log holds everything the program
   sent, escape codes included.
 - One worker thread writes each log. The terminal only copies its output to a
-  queue of at most 32 MB; output that does not fit is left out of the log.
+  queue of at most 32 MB; output that does not fit is left out, and the log says
+  how much is missing.
 - Files and folders are readable by their owner only on macOS and Linux. Names
   come from a template, stay inside the log folder, and avoid the names Windows
   refuses.
