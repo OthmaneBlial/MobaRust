@@ -15,10 +15,19 @@ pub struct SessionOptions {
     pub log_format: Option<LogFormat>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<HighlightSet>,
+    /// The id of a built-in color scheme, or `my:` and the id of one the user has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_scheme: Option<String>,
 }
 
 impl SessionOptions {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.color_scheme
+            .as_deref()
+            .is_none_or(|id| id.len() <= 100 && !id.chars().any(char::is_control))
     }
 }

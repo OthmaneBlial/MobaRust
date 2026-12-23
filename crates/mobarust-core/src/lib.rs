@@ -2,6 +2,7 @@
 //! SSH/SFTP adapters. Secrets intentionally never appear in these types.
 
 pub mod audit;
+pub mod color_scheme;
 pub mod highlight;
 pub mod lifecycle;
 pub mod logging;
@@ -15,6 +16,7 @@ pub mod terminal;
 pub mod transfer;
 
 pub use audit::{AuditEvent, AuditEventKind};
+pub use color_scheme::ColorScheme;
 pub use highlight::{HighlightSet, HighlightSettings};
 pub use lifecycle::{ConnectionEvent, ConnectionLifecycle, ConnectionState, TransitionError};
 pub use logging::{LOG_NAME_FIELDS, LogFormat, LogTimestamps, LoggingSettings};

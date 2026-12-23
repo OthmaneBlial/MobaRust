@@ -375,6 +375,8 @@ pub enum SessionValidationError {
     InvalidStartupDirectory,
     #[error("session startup command is invalid")]
     InvalidStartupCommand,
+    #[error("the color scheme of the session is invalid")]
+    InvalidColorScheme,
 }
 
 impl std::fmt::Debug for SessionRecord {
@@ -467,6 +469,9 @@ impl SessionRecord {
             self.startup_command.as_deref(),
         )?;
         validate_session_environment(&self.environment)?;
+        if !self.options.is_valid() {
+            return Err(SessionValidationError::InvalidColorScheme);
+        }
         validate_auth_method(&self.auth)?;
         for jump_host in &self.jump_host_profiles {
             validate_auth_method(&jump_host.auth)?;

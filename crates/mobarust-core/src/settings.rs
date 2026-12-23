@@ -4,15 +4,17 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{HighlightSettings, LoggingSettings};
+use crate::{ColorScheme, HighlightSettings, LoggingSettings};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub enum ThemePreference {
     #[default]
     Dark,
     Light,
     System,
+    HighContrastDark,
+    HighContrastLight,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +189,8 @@ pub struct AppSettings {
     pub logging: LoggingSettings,
     #[serde(default, skip_serializing_if = "is_default")]
     pub highlight: HighlightSettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_schemes: Vec<ColorScheme>,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -247,6 +251,8 @@ pub enum SettingsValidationError {
     InvalidLogging(&'static str),
     #[error("the highlighting rules are too long")]
     InvalidHighlighting,
+    #[error("{0}")]
+    InvalidColorScheme(&'static str),
     #[error("keyboard shortcut is invalid")]
     InvalidShortcut,
     #[error("keyboard shortcuts must not collide")]
@@ -285,6 +291,8 @@ impl AppSettings {
         if self.highlight.rules.len() > HighlightSettings::MAX_RULES_BYTES {
             return Err(SettingsValidationError::InvalidHighlighting);
         }
+        ColorScheme::validate_all(&self.color_schemes)
+            .map_err(SettingsValidationError::InvalidColorScheme)?;
         let shortcuts = [
             &self.keyboard.new_terminal,
             &self.keyboard.quick_connect,

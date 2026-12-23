@@ -700,7 +700,12 @@ impl SettingsStore {
     }
 
     pub fn reset(&mut self) -> Result<AppSettings, StoreError> {
-        self.save(AppSettings::default())
+        // Color schemes are the user's own work, not a preference.
+        let color_schemes = self.settings.color_schemes.clone();
+        self.save(AppSettings {
+            color_schemes,
+            ..AppSettings::default()
+        })
     }
 
     /// Serializes only validated, non-secret preferences. Credentials and
@@ -733,14 +738,20 @@ impl SettingsStore {
                 version: file.schema_version,
             });
         }
-        file.settings.validate()?;
-        let previous = self.settings.clone();
-        self.settings = file.settings.clone();
+        let mut settings = file.settings;
+        // The color schemes the user already has are not replaced.
+        let imported: HashSet<_> = settings.color_schemes.iter().map(|s| s.id).collect();
+        let kept = self.settings.color_schemes.iter().cloned();
+        settings
+            .color_schemes
+            .extend(kept.filter(|scheme| !imported.contains(&scheme.id)));
+        settings.validate()?;
+        let previous = std::mem::replace(&mut self.settings, settings);
         if let Err(error) = self.persist() {
             self.settings = previous;
             return Err(error);
         }
-        Ok(file.settings)
+        Ok(self.settings.clone())
     }
 
     fn persist(&self) -> Result<(), StoreError> {
@@ -1786,7 +1797,7 @@ impl SessionStore {
 mod tests {
     use super::*;
     use mobarust_core::{
-        AuthMethod, JumpHostRecord, MacroAction, MacroKey, MacroRecord, Protocol,
+        AuthMethod, ColorScheme, JumpHostRecord, MacroAction, MacroKey, MacroRecord, Protocol,
         RdpGatewayProfile, RemoteDesktopProfile, SessionRecord, SnippetRecord, TelnetProfile,
     };
     use tempfile::tempdir;
@@ -2686,6 +2697,40 @@ mod tests {
             SettingsStore::open(&path).unwrap().get(),
             &AppSettings::default()
         );
+    }
+
+    #[test]
+    fn color_schemes_survive_a_reset_and_an_import() {
+        let scheme = |name: &str| ColorScheme {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            foreground: "#ffffff".into(),
+            background: "#000000".into(),
+            cursor: "#ff8800".into(),
+            selection: None,
+            colors: std::array::from_fn(|_| "#123456".into()),
+        };
+        let directory = tempdir().unwrap();
+        let mut store = SettingsStore::open(directory.path().join("settings.json")).unwrap();
+        let (mine, both) = (scheme("Mine"), scheme("Both"));
+        let settings = |font_size, color_schemes: &[ColorScheme]| {
+            let mut settings = AppSettings::default();
+            settings.appearance.font_size = font_size;
+            settings.color_schemes = color_schemes.to_vec();
+            settings
+        };
+        store
+            .save(settings(20, std::slice::from_ref(&both)))
+            .unwrap();
+        let export = store.export_json().unwrap();
+        let mut renamed = both.clone();
+        renamed.name = "Renamed".into();
+        store.save(settings(12, &[mine.clone(), renamed])).unwrap();
+        assert_eq!(
+            store.import_json(&export).unwrap(),
+            settings(20, &[both.clone(), mine.clone()])
+        );
+        assert_eq!(store.reset().unwrap(), settings(13, &[both, mine]));
     }
 
     #[test]

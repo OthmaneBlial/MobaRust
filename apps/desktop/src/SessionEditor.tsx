@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { CheckCircle2, Copy, ShieldCheck, Star, X } from "lucide-react";
 import { BitwardenPicker } from "./Bitwarden";
 import { DialogSections } from "./DialogSections";
+import { SessionSchemeField } from "./AppearanceSettings";
+import type { OwnColorScheme } from "./color-schemes";
 import { SessionHighlightField } from "./HighlightSettings";
 import { SessionLogFields } from "./LogSettings";
 import { Modal } from "./Modal";
@@ -26,7 +28,7 @@ export function AgentSocketFields({ path, requireBinding, onPath, onRequireBindi
   </>;
 }
 
-export function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
+export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; colorSchemes: OwnColorScheme[] | undefined; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
   const [name, setName] = useState(session.name);
   const [accent, setAccent] = useState(savedAccent);
   const [folder, setFolder] = useState(session.folder ?? "");
@@ -237,6 +239,7 @@ export function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onC
         <small>{isSsh ? "Applied only to this SSH shell. " : "Applied only to this terminal. "}These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
       </label>
     </>}
+    <SessionSchemeField value={options.color_scheme} own={colorSchemes} onChange={(color_scheme) => changeOptions({ color_scheme })} />
     <SessionHighlightField value={options.highlight} onChange={(highlight) => changeOptions({ highlight })} />
     <SessionLogFields options={options} onChange={changeOptions} />
   </div>;

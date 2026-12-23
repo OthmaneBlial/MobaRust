@@ -64,6 +64,7 @@ export type SessionOptions = {
   log?: boolean | null;
   log_format?: LogFormat | null;
   highlight?: HighlightSet | null;
+  color_scheme?: string | null;
 };
 
 export type SavedAuth =

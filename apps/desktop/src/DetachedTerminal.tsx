@@ -7,11 +7,13 @@ import { DETACHED_INIT, DETACHED_MESSAGE, DETACHED_OPTIONS, DETACHED_OUTPUT, typ
 import { matchesShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
 import { matchHighlights } from "./terminal-behavior";
 import { addTerminalFeatures } from "./terminal-features";
+import { loadFont } from "./terminal-fonts";
 import { createHighlighter } from "./terminal-highlight";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
 import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { createWheelZoom } from "./terminal-zoom";
+import { lookClass, showLook, terminalPaneStyle } from "./theme";
 
 /** The whole content of a window that shows one terminal of the main window. */
 export function DetachedTerminal({ id }: { id: string }) {
@@ -24,6 +26,7 @@ export function DetachedTerminal({ id }: { id: string }) {
     if (!host) return;
     let disposed = false;
     let current: DetachedOptions | null = null;
+    let drawn = false;
     const stops: UnlistenFn[] = [];
     const mac = usesMacShortcuts();
     const send = (message: DetachedMessage) => emitTo("main", DETACHED_MESSAGE, { ...message, id });
@@ -36,14 +39,20 @@ export function DetachedTerminal({ id }: { id: string }) {
 
     const apply = (next: DetachedOptions) => {
       current = next;
-      terminal.options = next.terminal;
+      const { fontFamily, ...options } = next.terminal;
+      terminal.options = options;
+      // The size of the characters is measured when the font is set, so it must be there.
+      void loadFont(next.font).catch(() => undefined).then(() => {
+        if (disposed || current !== next) return;
+        terminal.options.fontFamily = fontFamily;
+        fit();
+      });
       highlighter.update(next.behavior.highlighting, next.terminal.theme ?? {});
-      document.documentElement.dataset.theme = next.colorTheme;
-      document.documentElement.style.colorScheme = next.colorTheme;
+      showLook(next.look);
       setOptions(next);
     };
     const fit = () => {
-      if (!current || !host.clientWidth || !host.clientHeight) return;
+      if (!drawn || !host.clientWidth || !host.clientHeight) return;
       fitAddon.fit();
       void send({ kind: "resize", cols: terminal.cols, rows: terminal.rows });
     };
@@ -118,6 +127,7 @@ export function DetachedTerminal({ id }: { id: string }) {
             terminal.resize(payload.cols, payload.rows);
             terminal.write(payload.screen, () => {
               if (disposed) return;
+              drawn = true;
               observer.observe(host);
               fit();
               terminal.focus();
@@ -152,12 +162,12 @@ export function DetachedTerminal({ id }: { id: string }) {
     };
   }, [id]);
 
-  return <main className={`app-shell detached-window theme-${options?.colorTheme ?? "dark"}`}>
+  return <main className={`app-shell detached-window ${lookClass(options?.look ?? { colorTheme: "dark", highContrast: false })}`}>
     <header className="detached-bar">
       <strong>{options?.label ?? "Terminal"}</strong>
       {error && <span role="alert">{error}</span>}
       <button type="button" className="outline-button" title="Return this terminal to the main window. The session keeps running." onClick={() => void emitTo("main", DETACHED_MESSAGE, { kind: "attach", id })}>Bring back</button>
     </header>
-    <div className="detached-host" style={{ background: options?.terminal.theme?.background }} ref={hostRef} role="group" aria-label={`${options?.label ?? "Terminal"} terminal`} />
+    <div className="detached-host" style={terminalPaneStyle(options?.terminal.theme ?? {})} ref={hostRef} role="group" aria-label={`${options?.label ?? "Terminal"} terminal`} />
   </main>;
 }

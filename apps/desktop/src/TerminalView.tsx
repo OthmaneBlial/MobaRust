@@ -56,6 +56,7 @@ export type TerminalPasteSource = string | (() => Promise<string>);
 type TerminalViewportProps = {
   label: string;
   theme: ITheme;
+  minimumContrastRatio: number;
   workspaceId: string;
   instanceKey: number;
   remoteSessionId: string | null;
@@ -82,11 +83,11 @@ type TerminalViewportProps = {
   onBell: (workspaceId: string) => void;
 };
 
-export function TerminalViewport({ label, theme, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, behavior, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
+export function TerminalViewport({ label, theme, minimumContrastRatio, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, behavior, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onSearchResults, onTitleChange, onBell }: TerminalViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalIdRef = useRef<string | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
-  const terminalOptionsRef = useRef({ fontSize, fontFamily, scrollbackLines, cursorBlink, theme });
+  const terminalOptionsRef = useRef({ fontSize, fontFamily, scrollbackLines, cursorBlink, theme, minimumContrastRatio });
   const fitTerminalRef = useRef<(() => void) | null>(null);
   const behaviorRef = useRef(behavior);
   const highlighterRef = useRef<Highlighter | null>(null);
@@ -102,16 +103,16 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
 
   useEffect(() => {
     const previous = terminalOptionsRef.current;
-    terminalOptionsRef.current = { fontSize, fontFamily, scrollbackLines, cursorBlink, theme };
+    terminalOptionsRef.current = { fontSize, fontFamily, scrollbackLines, cursorBlink, theme, minimumContrastRatio };
     const terminal = terminalRef.current;
     if (terminal) {
-      terminal.options = { fontSize, fontFamily, cursorBlink, theme, scrollback: scrollbackLines };
+      terminal.options = { fontSize, fontFamily, cursorBlink, theme, minimumContrastRatio, scrollback: scrollbackLines };
       if (fontSize !== previous.fontSize || fontFamily !== previous.fontFamily) {
         const frame = window.requestAnimationFrame(() => fitTerminalRef.current?.());
         return () => window.cancelAnimationFrame(frame);
       }
     }
-  }, [cursorBlink, fontFamily, fontSize, scrollbackLines, theme]);
+  }, [cursorBlink, fontFamily, fontSize, minimumContrastRatio, scrollbackLines, theme]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -144,6 +145,7 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
       lineHeight: 1.35,
       scrollback: terminalOptionsRef.current.scrollbackLines,
       theme: terminalOptionsRef.current.theme,
+      minimumContrastRatio: terminalOptionsRef.current.minimumContrastRatio,
     });
     terminalRef.current = terminal;
     const fitAddon = new FitAddon();

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, Download, X } from "lucide-react";
+import { AppearanceSettingsFields } from "./AppearanceSettings";
 import { DialogSections, NumberInput } from "./DialogSections";
 import { HighlightSettingsFields } from "./HighlightSettings";
 import { shortcutFromText, shortcutToText, usesMacShortcuts } from "./keyboard-shortcuts";
 import { LogSettingsFields } from "./LogSettings";
 import { Modal } from "./Modal";
 import { defaultSettings, type AppSettings, type PortableVaultStatus, type TerminalPreferences } from "./settings-model";
-import { terminalFonts, terminalPaletteLabels, terminalThemes, type ColorTheme, type TerminalAppearance } from "./theme";
+import { terminalTheme, themeLabels, type Look, type ThemePreference } from "./theme";
 
 const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["newTerminal", "New terminal"],
@@ -24,9 +25,9 @@ const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["emergencyBroadcastDisable", "Disable broadcast"],
 ];
 
-export function SettingsDialog({ settings, colorTheme, terminalAppearance, error, initialSection, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
+export function SettingsDialog({ settings, look, terminalAppearance, error, initialSection, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
   settings: AppSettings;
-  colorTheme: ColorTheme;
+  look: Look;
   terminalAppearance: TerminalPreferences;
   error: string | null;
   initialSection?: string;
@@ -75,16 +76,13 @@ export function SettingsDialog({ settings, colorTheme, terminalAppearance, error
 
   const general = <div className="settings-section">
     <div className="settings-grid">
-      <label>Theme<select value={draft.general.theme} onChange={(event) => update("general", { theme: event.target.value as AppSettings["general"]["theme"] })}><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label>
+      <label>Theme<select value={draft.general.theme} onChange={(event) => update("general", { theme: event.target.value as ThemePreference })}>{Object.entries(themeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><small>System also follows the contrast setting of your computer.</small></label>
     </div>
   </div>;
 
   const terminal = <div className="settings-section">
     <div className="settings-grid">
-      <label>Font size<NumberInput min={8} max={32} value={draft.appearance.fontSize} onChange={(fontSize) => update("appearance", { fontSize })} /><small>8–32 px.</small></label>
       <label>Scrollback lines<NumberInput min={100} max={100000} value={draft.terminal.scrollbackLines} onChange={(scrollbackLines) => update("terminal", { scrollbackLines })} /><small>100–100,000 lines.</small></label>
-      <label>Terminal font<select value={appearance.font} onChange={(event) => setAppearance((current) => ({ ...current, font: event.target.value as TerminalAppearance["font"] }))}>{Object.entries(terminalFonts).map(([id, font]) => <option key={id} value={id}>{font.label}</option>)}</select></label>
-      <label>Terminal palette<select value={appearance.palette} onChange={(event) => setAppearance((current) => ({ ...current, palette: event.target.value as TerminalAppearance["palette"] }))}>{Object.entries(terminalPaletteLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       <label className="settings-check"><input type="checkbox" checked={draft.terminal.cursorBlink} onChange={(event) => update("terminal", { cursorBlink: event.target.checked })} /> Cursor blink</label>
       <label className="settings-check"><input type="checkbox" checked={draft.terminal.copyOnSelect} onChange={(event) => update("terminal", { copyOnSelect: event.target.checked })} /> Copy on select</label>
       <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste</label>
@@ -143,7 +141,8 @@ export function SettingsDialog({ settings, colorTheme, terminalAppearance, error
         <DialogSections label="Settings pages" initial={initialSection} sections={[
           { id: "general", label: "General", content: general },
           { id: "terminal", label: "Terminal", content: terminal },
-          { id: "highlight", label: "Highlighting", content: <HighlightSettingsFields value={draft.highlight} theme={terminalThemes[appearance.palette === "follow" ? colorTheme : appearance.palette]} onChange={(highlight) => setDraft((current) => ({ ...current, highlight }))} /> },
+          { id: "appearance", label: "Fonts and colors", content: <AppearanceSettingsFields settings={draft} look={look} appearance={appearance} onSettings={(change) => setDraft((current) => ({ ...current, ...change }))} onAppearance={(change) => setAppearance((current) => ({ ...current, ...change }))} /> },
+          { id: "highlight", label: "Highlighting", content: <HighlightSettingsFields value={draft.highlight} theme={terminalTheme([appearance.palette], look, draft.colorSchemes)} onChange={(highlight) => setDraft((current) => ({ ...current, highlight }))} /> },
           { id: "logs", label: "Session logs", content: <LogSettingsFields value={draft.logging} onChange={(logging) => setDraft((current) => ({ ...current, logging }))} /> },
           { id: "keyboard", label: "Keyboard", content: keyboard },
           { id: "connections", label: "Connections", content: connections },

@@ -3,6 +3,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import type { ITerminalOptions, Terminal } from "@xterm/xterm";
 import type { TerminalBehavior } from "./terminal-behavior.ts";
+import type { Look } from "./theme.ts";
 import { createOrderedSender } from "./terminal-input.ts";
 
 // A detached terminal keeps its session, scrollback and safety checks in the
@@ -10,8 +11,10 @@ import { createOrderedSender } from "./terminal-input.ts";
 
 export type DetachedOptions = {
   label: string;
-  colorTheme: "dark" | "light";
-  terminal: Pick<ITerminalOptions, "fontSize" | "fontFamily" | "cursorBlink" | "scrollback" | "theme">;
+  look: Look;
+  /** What the user chose. A font from the fonts folder is loaded in each window. */
+  font: string;
+  terminal: Pick<ITerminalOptions, "fontSize" | "fontFamily" | "cursorBlink" | "scrollback" | "theme" | "minimumContrastRatio">;
   behavior: TerminalBehavior;
 };
 export type DetachedInit = { options: DetachedOptions; screen: string; cols: number; rows: number };

@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MonitoringServer } from "./MonitoringServers";
 import type { Highlighting } from "./terminal-highlight";
-import type { TerminalAppearance } from "./theme";
+import type { OwnColorScheme } from "./color-schemes";
+import type { TerminalAppearance, ThemePreference } from "./theme";
 
 export type AppSettings = {
   general: {
-    theme: "dark" | "light" | "system";
+    theme: ThemePreference;
     confirmMultilinePaste: boolean;
   };
   appearance: {
@@ -45,6 +46,8 @@ export type AppSettings = {
   monitoringServers?: MonitoringServer[];
   logging: LoggingSettings;
   highlight: Highlighting;
+  /** Left out of the file while there are none. */
+  colorSchemes?: OwnColorScheme[];
 };
 
 export type LogFormat = "text" | "raw" | "html";

@@ -1,67 +1,72 @@
+import type { CSSProperties } from "react";
 import type { ITheme } from "@xterm/xterm";
+import { builtInSchemes, isDark, schemeById, schemeTheme, type OwnColorScheme } from "./color-schemes.ts";
 
 export type ColorTheme = "dark" | "light";
-export type ThemePreference = ColorTheme | "system";
+export const themeLabels = {
+  dark: "Dark",
+  light: "Light",
+  highContrastDark: "High contrast, dark",
+  highContrastLight: "High contrast, light",
+  system: "System",
+};
+export type ThemePreference = keyof typeof themeLabels;
+/** What the interface looks like now. */
+export type Look = { colorTheme: ColorTheme; highContrast: boolean };
 
-export const terminalFonts = {
+export function lookOf(theme: ThemePreference, systemDark: boolean, systemContrast: boolean): Look {
+  if (theme === "system") return { colorTheme: systemDark ? "dark" : "light", highContrast: systemContrast };
+  return { colorTheme: theme === "light" || theme === "highContrastLight" ? "light" : "dark", highContrast: theme.startsWith("highContrast") };
+}
+
+/** The other of light and dark, with the same contrast. */
+export function oppositeTheme({ colorTheme, highContrast }: Look): ThemePreference {
+  if (highContrast) return colorTheme === "dark" ? "highContrastLight" : "highContrastDark";
+  return colorTheme === "dark" ? "light" : "dark";
+}
+
+export const lookClass = ({ colorTheme, highContrast }: Look) => `theme-${colorTheme}${highContrast ? " high-contrast" : ""}`;
+
+/** Dialogs outside the window's main element need the look too. */
+export function showLook({ colorTheme, highContrast }: Look): void {
+  document.documentElement.dataset.theme = colorTheme;
+  document.documentElement.dataset.contrast = highContrast ? "more" : "normal";
+  document.documentElement.style.colorScheme = colorTheme;
+}
+
+export type TerminalAppearance = {
+  /** One of `terminalFonts`, or `installed:` or `folder:` and the name of a font. */
+  font: string;
+  /** "follow", or the id of a color scheme. */
+  palette: string;
+};
+
+export const terminalFonts: Record<string, { label: string; family: string }> = {
   default: { label: "Default monospace", family: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace' },
   menlo: { label: "Menlo", family: 'Menlo, Monaco, "DejaVu Sans Mono", monospace' },
   consolas: { label: "Consolas", family: 'Consolas, "Cascadia Mono", "Liberation Mono", monospace' },
   monospace: { label: "System monospace", family: "monospace" },
 };
 
-export const terminalPaletteLabels = {
-  follow: "Follow workspace theme",
-  dark: "Dark",
-  light: "Light",
-  highContrast: "High contrast",
-};
-
-export type TerminalAppearance = {
-  font: keyof typeof terminalFonts;
-  palette: keyof typeof terminalPaletteLabels;
-};
-
 export function terminalAppearanceFromPrefs(font: string | null, palette: string | null): TerminalAppearance {
   return {
-    font: font && Object.hasOwn(terminalFonts, font) ? font as TerminalAppearance["font"] : "default",
-    palette: palette && Object.hasOwn(terminalPaletteLabels, palette) ? palette as TerminalAppearance["palette"] : "follow",
+    font: font && (Object.hasOwn(terminalFonts, font) || /^(?:installed|folder):\P{Cc}{1,200}$/u.test(font)) ? font : "default",
+    palette: palette && (Object.hasOwn(builtInSchemes, palette) || /^my:[\w-]{1,80}$/.test(palette)) ? palette : "follow",
   };
+}
+
+/** The colors of a terminal: its own choice, then the one in the settings, then the look of the interface. */
+export function terminalTheme(ids: Array<string | null | undefined>, { colorTheme, highContrast }: Look, own: OwnColorScheme[] | undefined): ITheme {
+  const chosen = ids.map((id) => schemeById(id, own)).find((scheme) => scheme !== undefined);
+  return schemeTheme(chosen ?? builtInSchemes[highContrast ? colorTheme === "dark" ? "highContrast" : "highContrastLight" : colorTheme]);
 }
 
 export function cachedTheme(): ThemePreference {
   try {
     const value = localStorage.getItem("mobarust-theme");
-    return value === "light" || value === "system" ? value : "dark";
+    return value !== null && Object.hasOwn(themeLabels, value) ? value as ThemePreference : "dark";
   } catch { return "dark"; }
 }
 
-export const terminalThemes: Record<ColorTheme | "highContrast", ITheme> = {
-  dark: {
-    background: "#1d1e20", foreground: "#dddbd4", cursor: "#ee6a2c",
-    cursorAccent: "#1d1e20", selectionBackground: "#4a3a30",
-    black: "#25272a", red: "#e5534b", green: "#5cba6e", yellow: "#e7b53c",
-    blue: "#6a9fe8", magenta: "#c77fd6", cyan: "#4fbfb0", white: "#dddbd4",
-    brightBlack: "#7c7f84", brightRed: "#f0756d", brightGreen: "#7dd08d",
-    brightYellow: "#f2cb6a", brightBlue: "#8db8f0", brightMagenta: "#d9a0e4",
-    brightCyan: "#75d3c6", brightWhite: "#f4f2ec",
-  },
-  light: {
-    background: "#fbfaf7", foreground: "#26272a", cursor: "#c4501a",
-    cursorAccent: "#fbfaf7", selectionBackground: "#ecd3c3",
-    black: "#26272a", red: "#b8352d", green: "#2b7a3d", yellow: "#8a640a",
-    blue: "#2f62b3", magenta: "#8b3fa0", cyan: "#1d746a", white: "#dedcd6",
-    brightBlack: "#686b70", brightRed: "#c9463d", brightGreen: "#378a4a",
-    brightYellow: "#9a700c", brightBlue: "#3b72c4", brightMagenta: "#9c50b0",
-    brightCyan: "#25867a", brightWhite: "#ffffff",
-  },
-  highContrast: {
-    background: "#08090b", foreground: "#ffffff", cursor: "#ffea50",
-    cursorAccent: "#08090b", selectionBackground: "#394878",
-    black: "#151619", red: "#ff847b", green: "#8cefa6", yellow: "#f7e55c",
-    blue: "#89baff", magenta: "#ef9eff", cyan: "#6fece8", white: "#f6f7fa",
-    brightBlack: "#a4abba", brightRed: "#ffb2a9", brightGreen: "#b1ffc4",
-    brightYellow: "#fff299", brightBlue: "#b3d1ff", brightMagenta: "#ffc4fe",
-    brightCyan: "#b7fffb", brightWhite: "#ffffff",
-  },
-};
+/** For the element around a terminal. Its scrollbar follows the terminal, which can be dark in a light window. */
+export const terminalPaneStyle = ({ background = "#000000", foreground }: ITheme) => ({ backgroundColor: background, "--terminal-background": background, "--terminal-text": foreground, "--terminal-scheme": isDark(background) ? "dark" : "light" }) as CSSProperties;

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod appearance;
 mod bitwarden;
 mod clipboard;
 mod external;
@@ -2895,6 +2896,7 @@ fn main() {
                 portable: Arc::clone(&portable_vault),
             });
             app.manage(SessionLogs::new(&data_dir));
+            app.manage(appearance::FontsFolder(data_dir.join("fonts")));
             app.manage(PortableVaultState {
                 path: data_dir.join("vault.bin"),
                 vault: portable_vault,
@@ -2953,6 +2955,11 @@ fn main() {
             session_log_open_folder,
             external::open_link,
             clipboard::clipboard_write_text,
+            appearance::terminal_fonts,
+            appearance::terminal_font_faces,
+            appearance::terminal_font_data,
+            appearance::terminal_fonts_open_folder,
+            appearance::color_scheme_open,
             local_pick_folder,
             settings_get,
             settings_save,
