@@ -30,7 +30,7 @@ interface.
 | Multiline paste warning | Yes | Yes, and required for broadcast | Same |
 | SSH connection manager | Profiles with groups, jump hosts, port forwarding tab, "reuse session for multiple tabs" | Nested folders, jump hosts, tunnels, one-click group opening with 4 connections at a time | **Added:** "New shell on this connection" in an SSH tab's menu opens another shell over the same authenticated connection (no new handshake or login). Each shell keeps its own input queue and reconnects on its own; the connection closes with its last shell |
 | Secrets | Encrypted container for SSH secrets and config | OS keychain references; optional portable vault | Equivalent goal |
-| File transfer | Zmodem in SSH sessions, SFTP | SFTP browser with progress, SCP, remote editing | MobaRust is broader; Zmodem not planned |
+| File transfer | Zmodem in SSH sessions, SFTP | SFTP browser with progress, SCP, remote editing | MobaRust is broader. ZMODEM came later, see [ADR 0046](adr/0046-zmodem-in-the-terminal.md) |
 | Serial, Telnet | Yes | Yes | Same |
 | Import from MobaXterm | No | Yes, including Windows exports | MobaRust's differentiator |
 

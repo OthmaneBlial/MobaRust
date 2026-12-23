@@ -24,6 +24,7 @@ import { NO_PROMPT_MARKS, promptMarks } from "./terminal-marks";
 import type { SearchQuery } from "./terminal-search";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 import { terminalBufferText } from "./terminal-output";
+import { transferItems } from "./terminal-transfer";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
 import { clipboardShortcut, formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut } from "./keyboard-shortcuts";
@@ -37,6 +38,7 @@ import { cachedTheme, lookClass, oppositeTheme, terminalAppearanceFromPrefs, ter
 import { boundedRemoteDesktopSize, enqueueRemoteDesktopPointer, mapRemoteDesktopPoint, remoteDesktopKeyCode, remoteDesktopKeyState, remoteDesktopPointerPoint, remoteDesktopSizeChanged, type RemoteDesktopPointerQueueItem, type RemoteDesktopPoint, type RemoteDesktopSize } from "./remote-desktop-input";
 import { startSessionDrag, type SessionDrop } from "./session-drag";
 import { TipsDialog } from "./TipsDialog";
+import { TransferBar } from "./TransferBar";
 import { BitwardenPanel } from "./Bitwarden";
 import { showSavedPassword } from "./credentials";
 import { RemoteMonitorView, type MonitoredTerminal } from "./RemoteMonitor";
@@ -1139,6 +1141,7 @@ function App() {
     terminal: { fontSize: settings.appearance.fontSize, fontFamily: terminalFont, cursorBlink: settings.terminal.cursorBlink, scrollback: settings.terminal.scrollbackLines, theme: themeOf(terminal), minimumContrastRatio },
     behavior: behaviorOf(terminal),
     findKeys: settings.keyboard.searchTerminal,
+    transferId: terminal.remoteSessionId,
   }), [behaviorOf, look, minimumContrastRatio, settings.appearance.fontSize, settings.keyboard.searchTerminal, settings.terminal, terminalAppearance.font, terminalFont, themeOf]);
   const detachedWindowsRef = useRef<DetachedWindows | null>(null);
   const detachedActionsRef = useRef({ detachedOptions, onMessage: (() => undefined) as (id: string, message: DetachedMessage) => void });
@@ -1628,6 +1631,7 @@ function App() {
       { label: "Copy last command output", disabled: !terminal, onSelect: () => void copyLastOutput(terminal!) },
       { label: "Save terminal output…", disabled: !terminal, onSelect: () => void saveTerminalOutput(id) },
       { label: "Save output as HTML…", disabled: !terminal, onSelect: () => void saveTerminalOutput(id, "html") },
+      ...transferItems(nativeId),
     ];
   };
 
@@ -4273,8 +4277,8 @@ function App() {
         <button type="button" className="primary-button" onClick={() => detachedWindowsRef.current?.close(terminal.id)}><PanelBottom size={14} /> Bring back</button>
         <button type="button" className="outline-button" onClick={() => detachTerminal(terminal.id)}><ExternalLink size={14} /> Show window</button>
       </div>
-    </div>}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} onOutput={unseenOutput.printed} /></>;
-  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleTerminalBell, unseenOutput, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
+    </div>}{terminal.remoteSessionId && !terminal.detached && <TransferBar terminalId={terminal.remoteSessionId} onDone={() => requestTerminalFocus(terminal.id)} />}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} onOutput={unseenOutput.printed} /></>;
+  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, requestTerminalFocus, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleTerminalBell, unseenOutput, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
 
   if (closing) return <main className={`app-shell shutdown-state ${lookClass(look)}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>Closing MobaRust</h1><p>Closing local terminals and finishing SSH file cleanup before exiting.</p></section></main>;
 

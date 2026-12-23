@@ -64,6 +64,11 @@ A program that uses the mouse, such as vim, tmux or mc, gets the right and middl
 clicks. Hold Shift to paste there. Text with several lines or hidden characters is
 shown before it is sent, whichever way you paste it.
 
+When a server wants to send files with `sz`, or waits for them with `rz`, a bar above
+the terminal asks. `Ctrl+C` refuses, and cancels a transfer that runs. **Go to the
+file transfer** in the terminal menu and in the command palette leads to its buttons,
+and Escape leads back.
+
 In text fields the menu of your system has Cut, Copy and Paste. On Windows and
 Linux `Ctrl+Insert`, `Shift+Insert` and `Shift+Delete` copy, paste and cut there.
 In a terminal `Shift+Delete` goes to the program.

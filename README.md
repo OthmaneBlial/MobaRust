@@ -31,6 +31,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | --- | --- |
 | **Open a whole folder** | Connect to every server in a folder with one click. Retry the ones that fail. |
 | **Edit remote files** | Files sit next to the terminal. Double-click one, change it and save it back. |
+| **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
 | **Broadcast a command** | Pick several terminals and type once. Escape stops it. |
 | **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |
 | **Compare servers** | See CPU, memory and disk for every open SSH connection. Click a value to go to its terminal. It follows a second `ssh` inside a tab, and shows results from Nagios, Icinga 2, Splunk, PRTG scripts and Netdata. Add your Splunk or PRTG server to see its alerts too. |

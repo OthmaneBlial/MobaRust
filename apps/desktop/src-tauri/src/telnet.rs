@@ -3,12 +3,16 @@ use mobarust_core::{
 };
 use mobarust_telnet::{TelnetConnection, TelnetEncoding, TelnetError, TelnetOptions};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
 use tokio::sync::mpsc;
 use uuid::Uuid;
+
+use crate::terminal_transfer::Tap;
+use crate::zmodem::{Line, Order};
 
 const COMMAND_CAPACITY: usize = 64;
 const PENDING_OUTPUT_CHUNKS: usize = 32;
@@ -273,9 +277,22 @@ async fn run_telnet_session(
     manager.emit_state(&app, &terminal_id, TelnetSessionState::Connected, None);
     let mut output_decoder = Utf8OutputDecoder::default();
     let mut buffer = vec![0_u8; 16 * 1024];
+    let mut tap = Tap::open(
+        &app,
+        &terminal_id,
+        Line {
+            changes_controls: true,
+            chunk: 16 * 1024,
+            window: 128,
+        },
+    );
+    let link = Arc::clone(&tap.link);
     let reason = 'session: loop {
-        tokio::select! {
-            read = connection.read(&mut buffer), if connection.state() == ConnectionState::Connected => {
+        if connection.state() != ConnectionState::Connected {
+            tap.interrupt();
+        }
+        let (output, command) = tokio::select! {
+            read = async { link.ready().await; connection.read(&mut buffer).await }, if connection.state() == ConnectionState::Connected => {
                 match read {
                     Ok(0) => {
                         manager.emit_state(
@@ -286,15 +303,7 @@ async fn run_telnet_session(
                         );
                         continue 'session;
                     }
-                    Ok(bytes) => {
-                        let text = match connection.encoding() {
-                            TelnetEncoding::Utf8 => output_decoder.push(&buffer[..bytes]),
-                            encoding => encoding.decode(&buffer[..bytes]),
-                        };
-                        if !text.is_empty() {
-                            manager.publish_output(&app, &terminal_id, text);
-                        }
-                    }
+                    Ok(bytes) => (link.incoming(&buffer[..bytes]), None),
                     Err(error) => {
                         let reason = error.to_string();
                         let _ = connection.mark_connection_lost();
@@ -309,60 +318,77 @@ async fn run_telnet_session(
                 }
             }
             command = commands.recv() => {
-                match command {
-                    Some(TelnetCommand::Write(data)) => {
-                        if connection.state() != ConnectionState::Connected {
-                            continue;
-                        }
-                        if let Err(error) = connection.write(&data).await {
-                            let reason = error.to_string();
-                            let _ = connection.mark_connection_lost();
-                            manager.emit_state(
-                                &app,
-                                &terminal_id,
-                                TelnetSessionState::Reconnecting,
-                                Some(reason),
-                            );
-                        }
-                    }
-                    Some(TelnetCommand::Resize { columns, rows }) => {
-                        if connection.state() != ConnectionState::Connected {
-                            continue;
-                        }
-                        if let Err(error) = connection.resize(columns, rows).await {
-                            let reason = error.to_string();
-                            let _ = connection.mark_connection_lost();
-                            manager.emit_state(
-                                &app,
-                                &terminal_id,
-                                TelnetSessionState::Reconnecting,
-                                Some(reason),
-                            );
-                        }
-                    }
-                    Some(TelnetCommand::Reconnect) => {
-                        if connection.state() == ConnectionState::Connected {
-                            continue;
-                        }
-                        manager.emit_state(&app, &terminal_id, TelnetSessionState::Reconnecting, None);
-                        match connection.reconnect().await {
-                            Ok(()) => {
-                                let tail = output_decoder.finish();
-                                if !tail.is_empty() {
-                                    manager.publish_output(&app, &terminal_id, tail);
-                                }
-                                manager.emit_state(&app, &terminal_id, TelnetSessionState::Connected, None);
-                            }
-                            Err(error) => manager.emit_state(&app, &terminal_id, TelnetSessionState::Failed, Some(error.to_string())),
-                        }
-                    }
-                    Some(TelnetCommand::Close) | None => {
-                        break 'session "closed by application".to_owned();
-                    }
+                (Cow::default(), Some(command.unwrap_or(TelnetCommand::Close)))
+            }
+            Some(order) = tap.orders.recv() => match order {
+                Order::Write(data) => (Cow::default(), Some(TelnetCommand::Write(data))),
+                Order::Release => (link.release().into(), None),
+            },
+        };
+        let text = match connection.encoding() {
+            TelnetEncoding::Utf8 => output_decoder.push(&output),
+            encoding => encoding.decode(&output),
+        };
+        if !text.is_empty() {
+            manager.publish_output(&app, &terminal_id, text);
+        }
+        match command {
+            None => {}
+            Some(TelnetCommand::Write(data)) => {
+                if connection.state() != ConnectionState::Connected {
+                    continue;
+                }
+                if let Err(error) = connection.write(&data).await {
+                    let reason = error.to_string();
+                    let _ = connection.mark_connection_lost();
+                    manager.emit_state(
+                        &app,
+                        &terminal_id,
+                        TelnetSessionState::Reconnecting,
+                        Some(reason),
+                    );
                 }
             }
+            Some(TelnetCommand::Resize { columns, rows }) => {
+                if connection.state() != ConnectionState::Connected {
+                    continue;
+                }
+                if let Err(error) = connection.resize(columns, rows).await {
+                    let reason = error.to_string();
+                    let _ = connection.mark_connection_lost();
+                    manager.emit_state(
+                        &app,
+                        &terminal_id,
+                        TelnetSessionState::Reconnecting,
+                        Some(reason),
+                    );
+                }
+            }
+            Some(TelnetCommand::Reconnect) => {
+                if connection.state() == ConnectionState::Connected {
+                    continue;
+                }
+                manager.emit_state(&app, &terminal_id, TelnetSessionState::Reconnecting, None);
+                match connection.reconnect().await {
+                    Ok(()) => {
+                        let tail = output_decoder.finish();
+                        if !tail.is_empty() {
+                            manager.publish_output(&app, &terminal_id, tail);
+                        }
+                        manager.emit_state(&app, &terminal_id, TelnetSessionState::Connected, None);
+                    }
+                    Err(error) => manager.emit_state(
+                        &app,
+                        &terminal_id,
+                        TelnetSessionState::Failed,
+                        Some(error.to_string()),
+                    ),
+                }
+            }
+            Some(TelnetCommand::Close) => break 'session "closed by application".to_owned(),
         }
     };
+    drop(tap);
 
     let tail = output_decoder.finish();
     if !tail.is_empty() {

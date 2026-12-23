@@ -30,6 +30,9 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+use crate::terminal_transfer::Tap;
+use crate::zmodem::{Line, Order};
+
 const COMMAND_CAPACITY: usize = 64;
 const SESSION_OPERATION_LIMIT: usize = 32;
 const COMMAND_QUEUE_BUSY: &str =
@@ -2246,6 +2249,15 @@ async fn run_remote_session(
     let mut shell_started_at = Instant::now();
     let mut reconnects_since_stable_shell = 0;
     let mut workers = JoinSet::new();
+    let mut tap = Tap::open(
+        &app,
+        &terminal_id,
+        Line {
+            changes_controls: false,
+            chunk: 16 * 1024,
+            window: 128,
+        },
+    );
 
     'session: loop {
         let shell_result = run_shell_once(
@@ -2259,8 +2271,10 @@ async fn run_remote_session(
             &mut close,
             &mut size,
             &mut workers,
+            &mut tap,
         )
         .await;
+        tap.interrupt();
         let discarded = manager
             .retire_command_queue(
                 &terminal_id,
@@ -2689,17 +2703,19 @@ async fn run_shell_once(
     close: &mut watch::Receiver<bool>,
     size: &mut watch::Receiver<(u32, u32)>,
     workers: &mut JoinSet<()>,
+    tap: &mut Tap,
 ) -> ShellRunResult {
+    let link = Arc::clone(&tap.link);
     loop {
         if *close.borrow() || *manager.shutdown.borrow() {
             return ShellRunResult::Closed;
         }
         tokio::select! {
-            output = reader.next_output() => {
+            output = async { link.ready().await; reader.next_output().await } => {
                 match output {
                     None => return ShellRunResult::Lost("SSH shell channel closed".into()),
                     Some(Ok(SshOutput::Stdout(bytes) | SshOutput::Stderr(bytes))) => {
-                        manager.emit_output(app, terminal_id, &bytes);
+                        manager.emit_output(app, terminal_id, &link.incoming(&bytes));
                     }
                     Some(Ok(SshOutput::ExitStatus(_))) => return ShellRunResult::Closed,
                     Some(Ok(SshOutput::Control)) => {}
@@ -2738,7 +2754,7 @@ async fn run_shell_once(
                 match command {
                     Some(SshCommand::Write(data)) => {
                         if let Err(result) = run_shell_operation(writer.write(&data), reader, close,
-                            |bytes| manager.emit_output(app, terminal_id, bytes)).await {
+                            |bytes| manager.emit_output(app, terminal_id, &link.incoming(bytes))).await {
                             return result;
                         }
                     }
@@ -2756,6 +2772,15 @@ async fn run_shell_once(
                     }
                 }
             }
+            Some(order) = tap.orders.recv() => match order {
+                Order::Write(data) => {
+                    if let Err(result) = run_shell_operation(writer.write(&data), reader, close,
+                        |bytes| manager.emit_output(app, terminal_id, &link.incoming(bytes))).await {
+                        return result;
+                    }
+                }
+                Order::Release => manager.emit_output(app, terminal_id, &link.release()),
+            },
             _ = workers.join_next(), if !workers.is_empty() => {}
             changed = size.changed() => {
                 if changed.is_err() {
@@ -2763,7 +2788,7 @@ async fn run_shell_once(
                 }
                 let (cols, rows) = *size.borrow_and_update();
                 if let Err(result) = run_shell_operation(writer.resize(cols, rows), reader, close,
-                    |bytes| manager.emit_output(app, terminal_id, bytes)).await {
+                    |bytes| manager.emit_output(app, terminal_id, &link.incoming(bytes))).await {
                     return result;
                 }
             }
@@ -4319,7 +4344,7 @@ fn validate_transfer_component(component: &str) -> Result<(), SshError> {
     Ok(())
 }
 
-fn validate_download_component(component: &str, windows: bool) -> Result<(), SshError> {
+pub(crate) fn validate_download_component(component: &str, windows: bool) -> Result<(), SshError> {
     validate_transfer_component(component)?;
     if !windows {
         return Ok(());

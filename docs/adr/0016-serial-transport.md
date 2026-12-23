@@ -59,6 +59,10 @@ and configuration values are validated before any open attempt; control
 characters and zero timeouts are rejected. Logs must contain metadata only,
 never terminal payloads by default.
 
+The device has one handle for each direction, so a key never waits for a read. A read
+whose caller turned to something else is kept, and no output is lost. Long input goes
+out in small pieces. It fails only when the device takes nothing for ten seconds.
+
 Open and I/O failures are categorized before they cross the native boundary:
 missing device, permission denied, device loss, timeout, or generic driver
 failure. Raw device paths and driver descriptions are not included in the

@@ -33,6 +33,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
+zmodem2 = { version = "0.8.0", default-features = false }
 fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap", "fontconfig"] }
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
 

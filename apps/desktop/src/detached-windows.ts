@@ -18,6 +18,8 @@ export type DetachedOptions = {
   behavior: TerminalBehavior;
   /** The shortcut that opens the search. */
   findKeys: string;
+  /** The session whose file transfers the window shows. */
+  transferId: string | null;
 };
 export type DetachedInit = { options: DetachedOptions; screen: string; cols: number; rows: number };
 export type DetachedMessage =

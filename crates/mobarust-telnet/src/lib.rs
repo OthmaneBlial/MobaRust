@@ -179,6 +179,13 @@ fn map_connect_error(error: io::Error) -> TelnetError {
     }
 }
 
+fn set_up(stream: &TcpStream) -> io::Result<()> {
+    stream.set_nodelay(true)?;
+    // Servers send half of a "data mark" command as urgent data. Out of its
+    // place, the other half would look like output.
+    socket2::SockRef::from(stream).set_out_of_band_inline(true)
+}
+
 fn io_error(operation: &'static str, _error: io::Error) -> TelnetError {
     // Keep OS/socket details out of the native error boundary. They can carry
     // device names, local paths, or other workstation-specific information.
@@ -224,6 +231,7 @@ pub struct TelnetCodecOutput {
 #[derive(Debug, Clone)]
 pub struct TelnetCodec {
     state: DecodeState,
+    after_cr: bool,
     subnegotiation: Vec<u8>,
     remote_options: HashSet<u8>,
     local_options: HashSet<u8>,
@@ -233,6 +241,7 @@ impl Default for TelnetCodec {
     fn default() -> Self {
         Self {
             state: DecodeState::Data,
+            after_cr: false,
             subnegotiation: Vec::new(),
             remote_options: HashSet::new(),
             local_options: HashSet::new(),
@@ -254,9 +263,11 @@ impl TelnetCodec {
         for &byte in input {
             match self.state {
                 DecodeState::Data => {
+                    // A carriage return without a line feed travels as CR NUL.
+                    let after_cr = std::mem::replace(&mut self.after_cr, byte == b'\r');
                     if byte == IAC {
                         self.state = DecodeState::Iac;
-                    } else {
+                    } else if byte != 0 || !after_cr {
                         output.data.push(byte);
                     }
                 }
@@ -430,9 +441,7 @@ impl TelnetConnection {
         .await
         .map_err(|_| TelnetError::Timeout)?
         .map_err(map_connect_error)?;
-        stream
-            .set_nodelay(true)
-            .map_err(|error| io_error("connection setup", error))?;
+        set_up(&stream).map_err(|error| io_error("connection setup", error))?;
 
         let (reader, writer) = stream.into_split();
         let mut lifecycle = ConnectionLifecycle::new();
@@ -646,7 +655,7 @@ impl TelnetConnection {
                 return Err(error);
             }
         };
-        if let Err(error) = stream.set_nodelay(true) {
+        if let Err(error) = set_up(&stream) {
             self.mark_failed();
             return Err(io_error("connection setup", error));
         }
@@ -800,6 +809,18 @@ mod tests {
             )
             .unwrap();
         assert_eq!(output.responses, vec![terminal_type_response(&options)]);
+    }
+
+    #[test]
+    fn a_carriage_return_loses_its_filler_wherever_the_input_is_cut() {
+        let sent = b"rz\r\0**\r\n\0a\r\0\0b\r";
+        for cut in 0..sent.len() {
+            let mut codec = TelnetCodec::default();
+            let options = TelnetOptions::new("127.0.0.1", 23);
+            let mut data = codec.feed(&sent[..cut], &options).unwrap().data;
+            data.extend(codec.feed(&sent[cut..], &options).unwrap().data);
+            assert_eq!(data, b"rz\r**\r\n\0a\r\0b\r");
+        }
     }
 
     #[test]
@@ -1028,6 +1049,34 @@ mod tests {
             server.await.unwrap();
             connection.close().await.unwrap();
             assert_eq!(connection.state(), ConnectionState::Disconnected);
+        });
+    }
+
+    #[test]
+    fn a_data_mark_sent_as_urgent_data_is_no_output() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut connection = TelnetConnection::connect(TelnetOptions::new("127.0.0.1", port))
+                .await
+                .unwrap();
+            let (mut server, _) = listener.accept().await.unwrap();
+            let _ = server.read(&mut [0; 64]).await.unwrap();
+            server.write_all(b"before ").await.unwrap();
+            socket2::SockRef::from(&server)
+                .send_out_of_band(&[IAC])
+                .unwrap();
+            const DATA_MARK: u8 = 242;
+            server.write_all(&[DATA_MARK]).await.unwrap();
+            server.write_all(b"after").await.unwrap();
+            drop(server);
+
+            let mut output = Vec::new();
+            let mut buffer = [0; 64];
+            while let Ok(read @ 1..) = connection.read(&mut buffer).await {
+                output.extend_from_slice(&buffer[..read]);
+            }
+            assert_eq!(output, b"before after");
         });
     }
 

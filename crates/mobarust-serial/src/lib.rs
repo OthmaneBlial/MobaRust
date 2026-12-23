@@ -7,13 +7,18 @@
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mobarust_core::{ConnectionEvent, ConnectionLifecycle, ConnectionState};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::task::JoinHandle;
 
 const MAX_READ_BYTES: usize = 64 * 1024;
+/// One blocked driver call holds at most this much, also at a very low speed.
+const WRITE_PIECE_BYTES: usize = 64;
+/// A device that takes nothing for this long will not go on by itself.
+const WRITE_STALL: Duration = Duration::from_secs(10);
 const MAX_DEVICE_PATH_BYTES: usize = 4096;
 
 #[derive(Debug, Error)]
@@ -222,13 +227,35 @@ fn default_open_timeout() -> Duration {
     Duration::from_secs(5)
 }
 
-type PortHandle = Arc<Mutex<Option<Box<dyn serialport::SerialPort>>>>;
+type PortHandle = Arc<Mutex<Box<dyn serialport::SerialPort>>>;
+
+/// Two handles on one device, so a key does not wait for a read to end.
+#[derive(Clone)]
+struct Port {
+    reader: PortHandle,
+    writer: PortHandle,
+}
+
+impl Port {
+    fn new(port: Box<dyn serialport::SerialPort>) -> Result<Self, SerialError> {
+        let writer = port.try_clone().map_err(map_open_error)?;
+        Ok(Self {
+            reader: Arc::new(Mutex::new(port)),
+            writer: Arc::new(Mutex::new(writer)),
+        })
+    }
+}
+
+type PendingRead = JoinHandle<Result<Vec<u8>, SerialError>>;
 
 /// A native serial connection. All blocking driver calls run outside the
 /// async executor and are bounded by the driver's configured I/O timeout.
 pub struct SerialConnection {
     options: SerialOptions,
-    port: PortHandle,
+    port: Mutex<Option<Port>>,
+    /// Outlives the caller that waits for it: what it read would be lost when
+    /// the session turns to a key the user typed.
+    reading: tokio::sync::Mutex<Option<PendingRead>>,
     lifecycle: Mutex<ConnectionLifecycle>,
 }
 
@@ -286,7 +313,8 @@ impl SerialConnection {
 
         Ok(Self {
             options,
-            port: Arc::new(Mutex::new(Some(port))),
+            port: Mutex::new(Some(Port::new(port)?)),
+            reading: tokio::sync::Mutex::default(),
             lifecycle: Mutex::new(lifecycle),
         })
     }
@@ -299,61 +327,65 @@ impl SerialConnection {
         &self.options
     }
 
+    /// Waits for output and returns at most `maximum` bytes, or none when the
+    /// device is silent. A read given up by its caller goes on: the next call
+    /// returns what it got.
     pub async fn read(&self, maximum: usize) -> Result<Vec<u8>, SerialError> {
-        if self.state() != ConnectionState::Connected {
-            return Err(SerialError::Closed);
-        }
-        let maximum = maximum.clamp(1, MAX_READ_BYTES);
-        let port = Arc::clone(&self.port);
-        let operation = tokio::task::spawn_blocking(move || {
-            let mut guard = port.lock().map_err(|_| SerialError::Worker)?;
-            let Some(port) = guard.as_mut() else {
-                return Err(SerialError::Closed);
-            };
-            let mut buffer = vec![0_u8; maximum];
-            match std::io::Read::read(&mut **port, &mut buffer) {
-                Ok(read) => {
-                    buffer.truncate(read);
-                    Ok(buffer)
+        let mut reading = self.reading.lock().await;
+        let reader = self.connected_port()?.reader;
+        let operation = reading.get_or_insert_with(|| {
+            let maximum = maximum.clamp(1, MAX_READ_BYTES);
+            tokio::task::spawn_blocking(move || {
+                let mut port = reader.lock().map_err(|_| SerialError::Worker)?;
+                let mut buffer = vec![0_u8; maximum];
+                match std::io::Read::read(&mut **port, &mut buffer) {
+                    Ok(read) => {
+                        buffer.truncate(read);
+                        Ok(buffer)
+                    }
+                    Err(error) => classify_read_error(error),
                 }
-                Err(error) => classify_read_error(error),
-            }
+            })
         });
         let result = tokio::time::timeout(self.options.io_timeout.saturating_mul(2), operation)
             .await
-            .map_err(|_| SerialError::Timeout)?
-            .map_err(|_| SerialError::Worker)?;
-        if let Err(error) = &result
-            && error.is_device_loss()
-        {
-            self.mark_lost();
-        }
-        result
+            .map_err(|_| SerialError::Timeout)?;
+        *reading = None;
+        self.noting_loss(result.map_err(|_| SerialError::Worker)?)
     }
 
+    /// Writes everything, however slow the line is. Only a device that takes
+    /// nothing at all for ten seconds is an error.
     pub async fn write(&self, bytes: &[u8]) -> Result<usize, SerialError> {
+        for piece in bytes.chunks(WRITE_PIECE_BYTES) {
+            let writer = self.connected_port()?.writer;
+            let piece = piece.to_vec();
+            let operation = tokio::task::spawn_blocking(move || {
+                let mut port = writer.lock().map_err(|_| SerialError::Worker)?;
+                write_piece(&mut **port, &piece)
+            });
+            let result = tokio::time::timeout(WRITE_STALL.saturating_mul(2), operation)
+                .await
+                .map_err(|_| SerialError::Timeout)?
+                .map_err(|_| SerialError::Worker)?;
+            self.noting_loss(result)?;
+        }
+        Ok(bytes.len())
+    }
+
+    fn connected_port(&self) -> Result<Port, SerialError> {
         if self.state() != ConnectionState::Connected {
             return Err(SerialError::Closed);
         }
-        let bytes = bytes.to_vec();
-        let length = bytes.len();
-        let port = Arc::clone(&self.port);
-        let operation = tokio::task::spawn_blocking(move || {
-            let mut guard = port.lock().map_err(|_| SerialError::Worker)?;
-            let Some(port) = guard.as_mut() else {
-                return Err(SerialError::Closed);
-            };
-            std::io::Write::write_all(&mut **port, &bytes)
-                .map(|()| length)
-                .map_err(|error| classify_io_error("write", error))
-        });
-        let result = tokio::time::timeout(self.options.io_timeout.saturating_mul(2), operation)
-            .await
-            .map_err(|_| SerialError::Timeout)?
-            .map_err(|_| SerialError::Worker)?;
-        if let Err(error) = &result
-            && error.is_device_loss()
-        {
+        self.port
+            .lock()
+            .map_err(|_| SerialError::Worker)?
+            .clone()
+            .ok_or(SerialError::Closed)
+    }
+
+    fn noting_loss<T>(&self, result: Result<T, SerialError>) -> Result<T, SerialError> {
+        if result.as_ref().is_err_and(SerialError::is_device_loss) {
             self.mark_lost();
         }
         result
@@ -367,7 +399,7 @@ impl SerialConnection {
         self.lock_lifecycle()
             .apply(ConnectionEvent::BeginReconnect)
             .map_err(|_| SerialError::Lifecycle)?;
-        self.take_port()?;
+        self.release_port().await?;
         let options = self.options.clone();
         let open_options = options.clone();
         let worker = tokio::task::spawn_blocking(move || open_port(&open_options));
@@ -386,7 +418,7 @@ impl SerialConnection {
             }
             Ok(Ok(Ok(port))) => port,
         };
-        *self.port.lock().map_err(|_| SerialError::Worker)? = Some(new_port);
+        *self.port.lock().map_err(|_| SerialError::Worker)? = Some(Port::new(new_port)?);
         let mut lifecycle = self.lock_lifecycle();
         lifecycle
             .apply(ConnectionEvent::BeginAuthentication)
@@ -406,6 +438,11 @@ impl SerialConnection {
     }
 
     pub async fn cancel(&self) -> Result<(), SerialError> {
+        self.end(ConnectionEvent::Cancel)?;
+        self.release_port().await
+    }
+
+    fn end(&self, event: ConnectionEvent) -> Result<(), SerialError> {
         let mut lifecycle = self.lock_lifecycle();
         if matches!(
             lifecycle.state(),
@@ -414,30 +451,14 @@ impl SerialConnection {
                 | ConnectionState::Connecting
                 | ConnectionState::Authenticating
         ) {
-            lifecycle
-                .apply(ConnectionEvent::Cancel)
-                .map_err(|_| SerialError::Lifecycle)?;
+            lifecycle.apply(event).map_err(|_| SerialError::Lifecycle)?;
         }
-        drop(lifecycle);
-        self.take_port()?;
         Ok(())
     }
 
     pub async fn close(&self) -> Result<(), SerialError> {
-        let mut lifecycle = self.lock_lifecycle();
-        if matches!(
-            lifecycle.state(),
-            ConnectionState::Connected
-                | ConnectionState::Reconnecting
-                | ConnectionState::Connecting
-                | ConnectionState::Authenticating
-        ) {
-            lifecycle
-                .apply(ConnectionEvent::DisconnectRequested)
-                .map_err(|_| SerialError::Lifecycle)?;
-        }
-        drop(lifecycle);
-        self.take_port()?;
+        self.end(ConnectionEvent::DisconnectRequested)?;
+        self.release_port().await?;
         let mut lifecycle = self.lock_lifecycle();
         if lifecycle.state() == ConnectionState::Disconnecting {
             lifecycle
@@ -447,8 +468,12 @@ impl SerialConnection {
         Ok(())
     }
 
-    fn take_port(&self) -> Result<(), SerialError> {
+    /// Closes the device. It can only be opened again once the last read ended.
+    async fn release_port(&self) -> Result<(), SerialError> {
         self.port.lock().map_err(|_| SerialError::Worker)?.take();
+        if let Some(reading) = self.reading.lock().await.take() {
+            let _ = tokio::time::timeout(self.options.io_timeout.saturating_mul(2), reading).await;
+        }
         Ok(())
     }
 }
@@ -461,6 +486,31 @@ fn open_port(options: &SerialOptions) -> Result<Box<dyn serialport::SerialPort>,
         .flow_control(options.flow_control.into())
         .timeout(options.io_timeout);
     builder.open().map_err(map_open_error)
+}
+
+fn write_piece(port: &mut dyn serialport::SerialPort, piece: &[u8]) -> Result<(), SerialError> {
+    let started = Instant::now();
+    let mut written = 0;
+    while written < piece.len() {
+        match port.write(&piece[written..]) {
+            Ok(0) => return Err(classify_io_error("write", io::ErrorKind::WriteZero.into())),
+            Ok(count) => written += count,
+            Err(error) if is_not_ready(&error) => {
+                if started.elapsed() > WRITE_STALL {
+                    return Err(SerialError::Timeout);
+                }
+            }
+            Err(error) => return Err(classify_io_error("write", error)),
+        }
+    }
+    Ok(())
+}
+
+fn is_not_ready(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
 }
 
 fn map_open_error(error: serialport::Error) -> SerialError {
@@ -493,10 +543,7 @@ fn classify_io_error(operation: &'static str, error: io::Error) -> SerialError {
 }
 
 fn classify_read_error(error: io::Error) -> Result<Vec<u8>, SerialError> {
-    if matches!(
-        error.kind(),
-        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-    ) {
+    if is_not_ready(&error) {
         Ok(Vec::new())
     } else {
         Err(classify_io_error("read", error))

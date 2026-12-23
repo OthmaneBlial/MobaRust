@@ -16,6 +16,8 @@ import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import type { SearchQuery } from "./terminal-search";
 import { TerminalSearchBar } from "./TerminalSearchBar";
+import { TransferBar } from "./TransferBar";
+import { transferItems } from "./terminal-transfer";
 import { createWheelZoom } from "./terminal-zoom";
 import { lookClass, showLook, terminalPaneStyle } from "./theme";
 
@@ -107,6 +109,7 @@ export function DetachedTerminal({ id }: { id: string }) {
         { label: "Copy", hint: clipboardShortcut("C"), disabled: !terminal.hasSelection(), onSelect: () => void copy() },
         { label: "Paste", hint: clipboardShortcut("V"), onSelect: () => void paste(readClipboardText) },
         { label: "Find in terminal", hint: formatShortcut(terminalShortcut(current?.findKeys ?? "")), onSelect: () => setSearchOpen(true) },
+        ...transferItems(current?.transferId ?? undefined),
         { label: "Bring back to the main window", separated: true, onSelect: () => void send({ kind: "attach" }) },
       ] });
     };
@@ -190,6 +193,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       <button type="button" className="outline-button" title="Return this terminal to the main window. The session keeps running." onClick={() => void emitTo("main", DETACHED_MESSAGE, { kind: "attach", id })}>Bring back</button>
     </header>
     {searchOpen && <TerminalSearchBar getTerminal={getTerminal} query={query} onQuery={setQuery} onClose={closeSearch} />}
+    {options?.transferId && <TransferBar terminalId={options.transferId} onDone={() => terminalRef.current?.focus()} />}
     <div className="detached-host" style={terminalPaneStyle(options?.terminal.theme ?? {})} ref={hostRef} role="group" aria-label={`${options?.label ?? "Terminal"} terminal`} />
     {menu && <MenuPopup label="Terminal" {...menu} onClose={() => setMenu(null)} />}
   </main>;

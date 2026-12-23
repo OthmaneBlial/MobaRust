@@ -81,3 +81,61 @@ async fn disappearing_pseudo_terminal_is_reported_as_device_loss() {
     ));
     connection.cancel().await.expect("cancel lost PTY");
 }
+
+#[tokio::test]
+async fn output_is_not_lost_when_the_session_turns_to_a_key_meanwhile() {
+    let (mut master, connection) = fixture_connection();
+
+    // The session waits for output, then turns to something the user typed.
+    let given_up = timeout(Duration::from_millis(20), connection.read(64)).await;
+    assert!(given_up.is_err(), "nothing to read yet");
+    master
+        .write_all(b"printed meanwhile")
+        .expect("write from disposable device");
+    tokio::time::sleep(Duration::from_millis(30)).await;
+
+    assert_eq!(
+        connection.read(64).await.expect("read what was printed"),
+        b"printed meanwhile"
+    );
+    connection.close().await.expect("close disposable PTY");
+}
+
+#[tokio::test]
+async fn a_long_paste_waits_for_a_slow_device_while_its_output_is_read() {
+    let (mut master, connection) = fixture_connection();
+    master
+        .set_timeout(Duration::from_secs(5))
+        .expect("set disposable PTY timeout");
+    let paste = vec![b'x'; 48 * 1024];
+    let expected = paste.len();
+    let device = tokio::task::spawn_blocking(move || {
+        // The device is busy for longer than one I/O timeout.
+        std::thread::sleep(Duration::from_millis(400));
+        master.write_all(b"ready").expect("print while busy");
+        let mut taken = 0;
+        let mut buffer = [0_u8; 1024];
+        while taken < expected {
+            taken += master.read(&mut buffer).expect("read the paste");
+        }
+        (taken, master)
+    });
+
+    let mut printed = Vec::new();
+    let write = connection.write(&paste);
+    tokio::pin!(write);
+    let written = loop {
+        tokio::select! {
+            result = &mut write => break result.expect("a slow device is not a failure"),
+            output = connection.read(64) => printed.extend(output.expect("read while writing")),
+        }
+    };
+    assert_eq!(written, expected);
+    let (taken, _master) = device.await.expect("join the device");
+    assert_eq!(taken, expected);
+    if printed.is_empty() {
+        printed = connection.read(64).await.expect("read after writing");
+    }
+    assert_eq!(printed, b"ready");
+    connection.close().await.expect("close disposable PTY");
+}

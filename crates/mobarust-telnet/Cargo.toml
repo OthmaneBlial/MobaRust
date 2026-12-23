@@ -11,5 +11,6 @@ description = "Native Telnet transport and bounded option negotiation for MobaRu
 encoding_rs.workspace = true
 mobarust-core = { path = "../mobarust-core" }
 serde.workspace = true
+socket2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

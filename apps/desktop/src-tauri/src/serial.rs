@@ -14,8 +14,12 @@ use thiserror::Error;
 use tokio::sync::{Semaphore, mpsc};
 use uuid::Uuid;
 
+use crate::terminal_transfer::Tap;
+use crate::zmodem::{Line, Order};
+
 const COMMAND_CAPACITY: usize = 64;
 const PENDING_OUTPUT_CHUNKS: usize = 32;
+const MAX_WAITING_INPUT: usize = mobarust_core::MAX_TERMINAL_INPUT_BYTES;
 // ponytail: one enumeration worker; raise only after validating driver concurrency on each OS.
 const SERIAL_ENUMERATION_WORKERS: usize = 1;
 const SERIAL_ENUMERATION_TIMEOUT: Duration = Duration::from_secs(10);
@@ -312,48 +316,67 @@ async fn run_serial_session(
 ) {
     manager.emit_state(&app, &terminal_id, SerialSessionState::Connected, None);
     let mut output_decoder = Utf8OutputDecoder::default();
+    // A quarter of a second, so that a cancelled transfer stops soon.
+    let quarter = connection.options().baud_rate as usize / 40;
+    let mut tap = Tap::open(
+        &app,
+        &terminal_id,
+        Line {
+            changes_controls: false,
+            chunk: quarter.clamp(64, 4096),
+            window: (quarter * 8 / 1024).clamp(1, 128),
+        },
+    );
+    let link = Arc::clone(&tap.link);
+    // A line can be slow. Output is read and commands are taken meanwhile.
+    let mut waiting = Vec::new();
+    let mut writing = None;
     let reason = 'session: loop {
-        tokio::select! {
-            read = connection.read(16 * 1024), if connection.state() == ConnectionState::Connected => {
+        if connection.state() != ConnectionState::Connected {
+            tap.interrupt();
+            waiting.clear();
+        }
+        if writing.is_none() && !waiting.is_empty() {
+            let data = std::mem::take(&mut waiting);
+            let connection = &connection;
+            writing = Some(Box::pin(async move { connection.write(&data).await }));
+        }
+        let failure = tokio::select! {
+            read = async { link.ready().await; connection.read(16 * 1024).await }, if connection.state() == ConnectionState::Connected => {
                 match read {
-                    Ok(bytes) if bytes.is_empty() => continue,
                     Ok(bytes) => {
-                        let text = output_decoder.push(&bytes);
+                        let text = output_decoder.push(&link.incoming(&bytes));
+                        if !text.is_empty() {
+                            manager.publish_output(&app, &terminal_id, text);
+                        }
+                        continue 'session;
+                    }
+                    Err(error) => error,
+                }
+            }
+            written = async { writing.as_mut().expect("checked by the condition").await }, if writing.is_some() => {
+                writing = None;
+                match written {
+                    Ok(_) => continue 'session,
+                    Err(error) => error,
+                }
+            }
+            Some(order) = tap.orders.recv(), if writing.is_none() => {
+                match order {
+                    Order::Write(data) => waiting = data,
+                    Order::Release => {
+                        let text = output_decoder.push(&link.release());
                         if !text.is_empty() {
                             manager.publish_output(&app, &terminal_id, text);
                         }
                     }
-                    Err(error) => {
-                        let reason = error.to_string();
-                        if matches!(error, mobarust_serial::SerialError::DeviceDisconnected { .. }) {
-                            manager.emit_state(&app, &terminal_id, SerialSessionState::Reconnecting, Some(reason));
-                            continue 'session;
-                        }
-                        manager.emit_state(&app, &terminal_id, SerialSessionState::Failed, Some(reason.clone()));
-                        break 'session reason;
-                    }
                 }
+                continue 'session;
             }
-            command = commands.recv() => {
+            command = commands.recv(), if waiting.len() < MAX_WAITING_INPUT => {
                 match command {
                     Some(SerialCommand::Write(data)) => {
-                        let data = connection.options().frame_terminal_input(&data);
-                        if data.is_empty() {
-                            continue;
-                        }
-                        if let Err(error) = connection.write(&data).await {
-                            let reason = error.to_string();
-                            if matches!(error, mobarust_serial::SerialError::DeviceDisconnected { .. }) {
-                                manager.emit_state(&app, &terminal_id, SerialSessionState::Reconnecting, Some(reason));
-                                continue 'session;
-                            }
-                            if connection.state() != ConnectionState::Connected {
-                                manager.emit_state(&app, &terminal_id, SerialSessionState::Failed, Some(reason));
-                                continue 'session;
-                            }
-                            manager.emit_state(&app, &terminal_id, SerialSessionState::Failed, Some(reason.clone()));
-                            break 'session reason;
-                        }
+                        waiting.extend(connection.options().frame_terminal_input(&data));
                     }
                     Some(SerialCommand::Reconnect) => {
                         if connection.state() == ConnectionState::Connected {
@@ -375,9 +398,34 @@ async fn run_serial_session(
                         break 'session "closed by application".to_owned();
                     }
                 }
+                continue 'session;
             }
+        };
+        let reason = failure.to_string();
+        if matches!(
+            failure,
+            mobarust_serial::SerialError::DeviceDisconnected { .. }
+        ) {
+            manager.emit_state(
+                &app,
+                &terminal_id,
+                SerialSessionState::Reconnecting,
+                Some(reason),
+            );
+        } else if connection.state() != ConnectionState::Connected {
+            manager.emit_state(&app, &terminal_id, SerialSessionState::Failed, Some(reason));
+        } else {
+            manager.emit_state(
+                &app,
+                &terminal_id,
+                SerialSessionState::Failed,
+                Some(reason.clone()),
+            );
+            break 'session reason;
         }
     };
+    drop(writing);
+    drop(tap);
 
     let tail = output_decoder.finish();
     if !tail.is_empty() {

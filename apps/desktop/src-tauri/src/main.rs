@@ -16,6 +16,8 @@ mod session_log;
 mod ssh;
 mod telnet;
 mod terminal;
+mod terminal_transfer;
+mod zmodem;
 
 use bitwarden::{Bitwarden, BitwardenItem, BitwardenStatus};
 use mobarust_core::{
@@ -53,6 +55,7 @@ use tauri::State;
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use telnet::{TelnetConnectRequest, TelnetManager};
 use terminal::TerminalManager;
+use terminal_transfer::Transfers;
 use zeroize::Zeroizing;
 
 const MAX_NATIVE_PICKER_PATHS: usize = 16;
@@ -1990,9 +1993,13 @@ fn ssh_authentication_answer(
 #[tauri::command]
 async fn ssh_write(
     manager: State<'_, SshManager>,
+    transfers: State<'_, Transfers>,
     terminal_id: String,
     data: String,
 ) -> Result<(), String> {
+    if !transfers.admit_input(&terminal_id, &data)? {
+        return Ok(());
+    }
     manager
         .write(&terminal_id, data)
         .await
@@ -2379,9 +2386,13 @@ async fn telnet_connect(
 #[tauri::command]
 async fn telnet_write(
     manager: State<'_, TelnetManager>,
+    transfers: State<'_, Transfers>,
     terminal_id: String,
     data: String,
 ) -> Result<(), String> {
+    if !transfers.admit_input(&terminal_id, &data)? {
+        return Ok(());
+    }
     manager
         .write(&terminal_id, data)
         .await
@@ -2470,9 +2481,13 @@ async fn serial_list_devices(
 #[tauri::command]
 async fn serial_write(
     manager: State<'_, SerialManager>,
+    transfers: State<'_, Transfers>,
     terminal_id: String,
     data: String,
 ) -> Result<(), String> {
+    if !transfers.admit_input(&terminal_id, &data)? {
+        return Ok(());
+    }
     manager
         .write(&terminal_id, data)
         .await
@@ -2703,10 +2718,12 @@ fn cli_message(argument: Option<&str>) -> Option<String> {
 
 async fn finish_native_shutdown(
     ssh: SshManager,
+    transfers: Transfers,
     local: impl std::future::Future<Output = Result<(), terminal::TerminalError>>,
     logs: SessionLogs,
 ) {
     ssh.shutdown().await;
+    transfers.shutdown().await;
     if local.await.is_err() {
         tracing::warn!(event = "local_terminal_shutdown_incomplete");
     }
@@ -2858,6 +2875,7 @@ fn main() {
         .manage(NetworkManager::default())
         .manage(TelnetManager::default())
         .manage(highlight::Highlighter::default())
+        .manage(Transfers::default())
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             {
@@ -3050,6 +3068,11 @@ fn main() {
             serial_write,
             serial_attach,
             serial_close,
+            terminal_transfer::terminal_transfer,
+            terminal_transfer::terminal_transfer_receive,
+            terminal_transfer::terminal_transfer_send,
+            terminal_transfer::terminal_transfer_cancel,
+            terminal_transfer::terminal_transfer_open_folder,
             serial_reconnect,
             terminal_spawn,
             terminal_attach,
@@ -3075,12 +3098,13 @@ fn main() {
             if begin_native_exit(app) {
                 let _ = app.emit("app://shutdown", "closing");
                 let manager = app.state::<SshManager>().inner().clone();
+                let transfers = app.state::<Transfers>().inner().clone();
                 let local_cleanup = app.state::<TerminalManager>().shutdown();
                 let logs = app.state::<SessionLogs>().inner().clone();
                 let app = app.clone();
                 let exit_ready = Arc::clone(&exit_ready);
                 tauri::async_runtime::spawn(async move {
-                    finish_native_shutdown(manager, local_cleanup, logs).await;
+                    finish_native_shutdown(manager, transfers, local_cleanup, logs).await;
                     exit_ready.store(true, Ordering::Release);
                     app.exit(code.unwrap_or(0));
                 });
@@ -3089,9 +3113,15 @@ fn main() {
         RunEvent::Exit if !exit_ready.load(Ordering::Acquire) => {
             // Cocoa termination ends the event loop directly, so finish cleanup here.
             let manager = app.state::<SshManager>().inner().clone();
+            let transfers = app.state::<Transfers>().inner().clone();
             let local_cleanup = app.state::<TerminalManager>().shutdown();
             let logs = app.state::<SessionLogs>().inner().clone();
-            tauri::async_runtime::block_on(finish_native_shutdown(manager, local_cleanup, logs));
+            tauri::async_runtime::block_on(finish_native_shutdown(
+                manager,
+                transfers,
+                local_cleanup,
+                logs,
+            ));
         }
         _ => {}
     });
