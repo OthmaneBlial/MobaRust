@@ -1,0 +1,63 @@
+import type { ConnectionTarget, DesktopProtocol, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
+
+export type TerminalStatus = "starting" | "connected" | "reconnecting" | "closed" | "error";
+
+/** The size of the separate window a terminal is shown in. */
+export type DetachedSize = { cols: number; rows: number };
+
+export type LocalShell = "default" | "powershell" | "cmd" | "bash" | "zsh" | "fish";
+
+export type LocalShellChoice = Exclude<LocalShell, "default">;
+
+export type LocalTerminalTarget =
+  | { type: "default"; shell?: LocalShell; cwd?: string; environment?: Array<[string, string]>; startupCommand?: string }
+  | { type: "wsl"; distribution: string; cwd?: string; environment?: Array<[string, string]>; startupCommand?: string };
+
+export function localShellLabel(target: LocalTerminalTarget | undefined): string | null {
+  if (target?.type === "wsl") return "WSL";
+  const shell = target?.shell;
+  if (shell === "powershell") return "PowerShell";
+  return shell && shell !== "default" ? shell : null;
+}
+
+export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
+
+export type TerminalOrigin = { hue?: string; savedId?: string };
+
+export type WorkspaceTerminal = {
+  id: string;
+  instanceKey: number;
+  label: string;
+  remoteSessionId: string | null;
+  remoteProtocol: "ssh" | "telnet" | "serial" | DesktopProtocol | null;
+  localTarget: LocalTerminalTarget;
+  remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
+  remoteHost: string | null;
+  status: TerminalStatus;
+  reopen?: ReopenSpec;
+  hue?: string;
+  savedId?: string;
+  profileId?: string;
+  detached?: DetachedSize;
+  // How to save this connection, while it is not a saved session.
+  unsaved?: ConnectionTarget;
+  // Set when the user renamed the tab, so shell titles stop overwriting it.
+  pinnedLabel?: boolean;
+};
+
+let terminalInstanceCounter = 0;
+
+export function createWorkspaceTerminal(config: Partial<Omit<WorkspaceTerminal, "id" | "instanceKey" | "status">> = {}): WorkspaceTerminal {
+  terminalInstanceCounter += 1;
+  return {
+    id: crypto.randomUUID(),
+    instanceKey: terminalInstanceCounter,
+    label: "local shell",
+    remoteSessionId: null,
+    remoteProtocol: null,
+    localTarget: { type: "default" },
+    remoteHost: null,
+    status: "starting",
+    ...config,
+  };
+}

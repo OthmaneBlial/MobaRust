@@ -10,6 +10,7 @@ description = "State and transport primitives for MobaRust"
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
+unicode-width.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

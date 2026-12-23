@@ -1,0 +1,95 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { MonitoringServer } from "./MonitoringServers";
+import type { TerminalAppearance } from "./theme";
+
+export type AppSettings = {
+  general: {
+    theme: "dark" | "light" | "system";
+    confirmMultilinePaste: boolean;
+  };
+  appearance: {
+    fontSize: number;
+  };
+  terminal: {
+    scrollbackLines: number;
+    cursorBlink: boolean;
+    copyOnSelect: boolean;
+  };
+  keyboard: {
+    newTerminal: string;
+    quickConnect: string;
+    commandPalette: string;
+    closeTab: string;
+    nextTab: string;
+    previousTab: string;
+    splitRight: string;
+    splitDown: string;
+    focusPane: string;
+    searchTerminal: string;
+    toggleSidebar: string;
+    openMacros: string;
+    emergencyBroadcastDisable: string;
+  };
+  ssh: {
+    reconnectEnabled: boolean;
+    reconnectAttempts: number;
+    connectTimeoutMs: number;
+  };
+  network: {
+    diagnosticTimeoutMs: number;
+    scanConcurrency: number;
+  };
+  monitoringServers?: MonitoringServer[];
+  logging: LoggingSettings;
+};
+
+export type LogFormat = "text" | "raw" | "html";
+
+export type LoggingSettings = {
+  enabled: boolean;
+  format: LogFormat;
+  timestamps: "none" | "local" | "utc";
+  fileName: string;
+  folder: string | null;
+  append: boolean;
+  header: boolean;
+  rotateMb: number;
+  totalMb: number;
+};
+
+export type PortableVaultStatus = {
+  unlocked: boolean;
+  exists: boolean;
+  path: string;
+};
+
+export type TerminalPreferences = TerminalAppearance & { rightClickPaste: boolean };
+
+export const defaultSettings: AppSettings = {
+  general: { theme: "dark", confirmMultilinePaste: true },
+  appearance: { fontSize: 13 },
+  terminal: { scrollbackLines: 5000, cursorBlink: true, copyOnSelect: false },
+  keyboard: {
+    newTerminal: "Mod+N",
+    quickConnect: "Mod+K",
+    commandPalette: "Mod+Shift+P",
+    closeTab: "Mod+W",
+    nextTab: "Ctrl+Tab",
+    previousTab: "Ctrl+Shift+Tab",
+    splitRight: "Mod+Shift+ArrowRight",
+    splitDown: "Mod+Shift+ArrowDown",
+    focusPane: "Mod+1",
+    searchTerminal: "Mod+F",
+    toggleSidebar: "Mod+Shift+B",
+    openMacros: "Mod+Shift+M",
+    emergencyBroadcastDisable: "Escape",
+  },
+  ssh: { reconnectEnabled: true, reconnectAttempts: 3, connectTimeoutMs: 12000 },
+  network: { diagnosticTimeoutMs: 1500, scanConcurrency: 32 },
+  logging: { enabled: false, format: "text", timestamps: "none", fileName: "{folder}/{session}_{date}_{time}", folder: null, append: false, header: true, rotateMb: 100, totalMb: 0 },
+};
+
+/** Runs a native settings command. Sections that still have their defaults are left out of its answer. */
+export async function settingsCommand(command: "settings_get" | "settings_save" | "settings_reset" | "settings_import", args?: Record<string, unknown>): Promise<AppSettings> {
+  return { ...defaultSettings, ...await invoke<Partial<AppSettings>>(command, args) };
+}

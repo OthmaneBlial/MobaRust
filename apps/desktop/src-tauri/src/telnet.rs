@@ -228,6 +228,7 @@ impl TelnetManager {
             false
         };
         if should_emit {
+            crate::session_log::output(app, terminal_id, &data);
             let _ = app.emit(
                 "telnet://output",
                 TelnetOutputEvent {
@@ -369,6 +370,7 @@ async fn run_telnet_session(
     }
     let _ = connection.close().await;
     manager.emit_state(&app, &terminal_id, TelnetSessionState::Disconnected, None);
+    crate::session_log::close(&app, &terminal_id);
     let _ = app.emit(
         "telnet://closed",
         TelnetClosedEvent {
@@ -393,7 +395,21 @@ fn default_rows() -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::{TelnetManager, TelnetManagerError};
+    use super::{TelnetEncoding, TelnetManager, TelnetManagerError};
+
+    #[test]
+    fn a_request_uses_the_encoding_names_of_the_interface() {
+        for (name, encoding) in [
+            ("utf-8", TelnetEncoding::Utf8),
+            ("windows-1252", TelnetEncoding::Windows1252),
+        ] {
+            let request: super::TelnetConnectRequest = serde_json::from_value(
+                serde_json::json!({ "host": "fixture", "port": 23, "encoding": name }),
+            )
+            .unwrap();
+            assert_eq!(request.encoding, encoding);
+        }
+    }
 
     #[test]
     fn attach_replays_pending_output_before_live_output() {

@@ -244,6 +244,7 @@ impl SerialManager {
             false
         };
         if should_emit {
+            crate::session_log::output(app, terminal_id, &data);
             let _ = app.emit(
                 "serial://output",
                 SerialOutputEvent {
@@ -384,6 +385,7 @@ async fn run_serial_session(
     }
     let _ = connection.close().await;
     manager.emit_state(&app, &terminal_id, SerialSessionState::Disconnected, None);
+    crate::session_log::close(&app, &terminal_id);
     let _ = app.emit(
         "serial://closed",
         SerialClosedEvent {

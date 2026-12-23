@@ -3,7 +3,10 @@
 
 pub mod audit;
 pub mod lifecycle;
+pub mod logging;
 pub mod r#macro;
+pub mod options;
+pub mod screen_text;
 pub mod session;
 pub mod settings;
 pub mod snippet;
@@ -12,10 +15,13 @@ pub mod transfer;
 
 pub use audit::{AuditEvent, AuditEventKind};
 pub use lifecycle::{ConnectionEvent, ConnectionLifecycle, ConnectionState, TransitionError};
+pub use logging::{LOG_NAME_FIELDS, LogFormat, LogTimestamps, LoggingSettings};
 pub use r#macro::{
     MAX_MACRO_ACTIONS, MAX_MACRO_TEXT_BYTES, MAX_MACRO_WAIT_MILLISECONDS, MacroAction,
     MacroApprovalPolicy, MacroKey, MacroRecord, MacroValidationError,
 };
+pub use options::SessionOptions;
+pub use screen_text::{ScreenLine, ScreenText, html_style_sheet};
 pub use session::{
     AuthMethod, DEFAULT_VNC_QUALITY, JumpHostRecord, MAX_SERVER_ALIVE_INTERVAL_SECONDS,
     MAX_SESSION_ENVIRONMENT_ENTRIES, MAX_SESSION_ENVIRONMENT_NAME_BYTES,

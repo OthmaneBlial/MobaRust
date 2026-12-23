@@ -40,6 +40,7 @@ fn ssh_session(
         serial_profile: None,
         telnet_profile: None,
         remote_desktop_profile: None,
+        options: Default::default(),
     }
 }
 

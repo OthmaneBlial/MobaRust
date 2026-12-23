@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::SessionOptions;
+
 pub const MAX_SERVER_ALIVE_INTERVAL_SECONDS: u64 = 86_400;
 pub const MAX_SSH_JUMP_HOSTS: usize = 8;
 pub const DEFAULT_VNC_QUALITY: &str = "balanced";
@@ -329,6 +331,8 @@ pub struct SessionRecord {
     pub telnet_profile: Option<TelnetProfile>,
     #[serde(default)]
     pub remote_desktop_profile: Option<RemoteDesktopProfile>,
+    #[serde(default, skip_serializing_if = "SessionOptions::is_default")]
+    pub options: SessionOptions,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -408,6 +412,7 @@ impl std::fmt::Debug for SessionRecord {
             .field("serial_profile", &self.serial_profile)
             .field("telnet_profile", &self.telnet_profile)
             .field("remote_desktop_profile", &self.remote_desktop_profile)
+            .field("options", &self.options)
             .finish()
     }
 }
@@ -440,6 +445,7 @@ impl SessionRecord {
             serial_profile: None,
             telnet_profile: None,
             remote_desktop_profile: None,
+            options: Default::default(),
         }
     }
 
@@ -680,6 +686,7 @@ mod tests {
             serial_profile: None,
             telnet_profile: None,
             remote_desktop_profile: None,
+            options: Default::default(),
         };
 
         assert_eq!(session.validate(), Err(SessionValidationError::MissingPort));

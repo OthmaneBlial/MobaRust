@@ -1776,6 +1776,7 @@ impl SshManager {
         } else {
             return;
         };
+        crate::session_log::output(app, terminal_id, &data);
         let _ = app.emit(
             "ssh://output",
             SshOutputEvent {
@@ -2414,6 +2415,7 @@ async fn run_remote_session(
         0,
         should_report_error.clone(),
     );
+    crate::session_log::close(&app, &terminal_id);
     let _ = app.emit(
         "ssh://closed",
         SshClosedEvent {

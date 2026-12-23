@@ -8,6 +8,7 @@ mod monitoring_servers;
 mod network;
 mod remote_desktop;
 mod serial;
+mod session_log;
 mod ssh;
 mod telnet;
 mod terminal;
@@ -34,6 +35,7 @@ use remote_desktop::{
 };
 use serde::Serialize;
 use serial::{SerialConnectRequest, SerialManager};
+use session_log::{LogContext, SessionLogs};
 use ssh::{
     SshAuthRequest, SshConnectRequest, SshDynamicForwardRequest, SshLocalForwardRequest,
     SshManager, SshManagerError, SshRemoteForwardRequest, SshTransferRequest,
@@ -1006,6 +1008,135 @@ fn settings_import(
         .map_err(|error| error.to_string())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionLogRequest {
+    terminal_id: String,
+    context: LogContext,
+    columns: u16,
+    rows: u16,
+    /// What the session or the user chose; `None` follows the settings.
+    enabled: Option<bool>,
+    format: Option<mobarust_core::LogFormat>,
+}
+
+fn logging_settings(app: &tauri::AppHandle) -> Result<mobarust_core::LoggingSettings, String> {
+    app.state::<Mutex<SettingsStore>>()
+        .lock()
+        .map(|store| store.get().logging.clone())
+        .map_err(|_| "settings store lock poisoned".to_owned())
+}
+
+/// Starts the log of a terminal, unless this session is to have none. What
+/// happens to the file is reported by `session-log://state` events.
+#[tauri::command]
+fn session_log_start(app: tauri::AppHandle, request: SessionLogRequest) -> Result<(), String> {
+    let mut settings = logging_settings(&app)?;
+    if !request.enabled.unwrap_or(settings.enabled) {
+        return Ok(());
+    }
+    settings.format = request.format.unwrap_or(settings.format);
+    let mut context = request.context;
+    if context.user.is_empty() && context.protocol == "LOCAL" {
+        context.user = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_default();
+    }
+    let logs = app.state::<SessionLogs>().inner().clone();
+    logs.start(
+        app,
+        request.terminal_id,
+        settings,
+        context,
+        (request.columns, request.rows),
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn session_log_stop(logs: State<'_, SessionLogs>, terminal_id: String) {
+    logs.close(&terminal_id);
+}
+
+/// Shows in the settings window where a log would go.
+#[tauri::command]
+fn session_log_example(
+    logs: State<'_, SessionLogs>,
+    settings: mobarust_core::LoggingSettings,
+) -> Result<String, String> {
+    settings.validate()?;
+    let context = LogContext {
+        session: "web-01".into(),
+        folder: "Production".into(),
+        host: "web-01.example.com".into(),
+        user: "deploy".into(),
+        protocol: "SSH".into(),
+    };
+    let mut path = logs
+        .folder(&settings)
+        .join(session_log::log_name(
+            &settings.file_name,
+            &context,
+            chrono::Local::now(),
+        ))
+        .into_os_string();
+    path.push(".");
+    path.push(settings.format.extension());
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Shows the folder of an open log, or the one that new logs go to.
+#[tauri::command]
+async fn session_log_open_folder(
+    app: tauri::AppHandle,
+    path: Option<PathBuf>,
+) -> Result<(), String> {
+    let logs = app.state::<SessionLogs>();
+    let folder = match path.and_then(|path| logs.open_folder(&path)) {
+        Some(folder) => folder,
+        None => {
+            let folder = logs.folder(&logging_settings(&app)?);
+            session_log::create_private_folder(&folder).map_err(|error| error.to_string())?;
+            folder
+        }
+    };
+    open_folder(&folder)
+}
+
+/// Shows a local folder in Finder, Explorer or the Linux file manager.
+fn open_folder(folder: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let program = "/usr/bin/open";
+    #[cfg(windows)]
+    let program = "explorer.exe";
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let program = "xdg-open";
+    let mut child = std::process::Command::new(program)
+        .arg(folder)
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| format!("The folder could not be opened: {error}"))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+#[tauri::command]
+async fn local_pick_folder(window: tauri::Window, title: String) -> Result<Option<String>, String> {
+    rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_title(title)
+        .pick_folder()
+        .await
+        .map(|folder| {
+            folder
+                .path()
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "The name of this folder cannot be used.".to_owned())
+        })
+        .transpose()
+}
+
 #[tauri::command]
 fn audit_list(store: State<'_, Mutex<AuditStore>>) -> Result<Vec<AuditEvent>, String> {
     store
@@ -1473,6 +1604,7 @@ fn session_save_ssh(
         serial_profile: None,
         telnet_profile: None,
         remote_desktop_profile: None,
+        options: Default::default(),
     };
     store
         .lock()
@@ -1527,6 +1659,7 @@ fn session_save_serial(
         }),
         telnet_profile: None,
         remote_desktop_profile: None,
+        options: Default::default(),
     };
     store
         .lock()
@@ -1584,6 +1717,7 @@ fn session_save_telnet(
             rows,
         }),
         remote_desktop_profile: None,
+        options: Default::default(),
     };
     store
         .lock()
@@ -1667,6 +1801,7 @@ fn session_save_remote_desktop(
             reconnect_enabled: request.reconnect_enabled,
             reconnect_attempts: request.reconnect_attempts,
         }),
+        options: Default::default(),
     };
     store
         .lock()
@@ -1900,10 +2035,12 @@ async fn ssh_write(
 #[tauri::command]
 async fn ssh_resize(
     manager: State<'_, SshManager>,
+    logs: State<'_, SessionLogs>,
     terminal_id: String,
     cols: u32,
     rows: u32,
 ) -> Result<(), String> {
+    logs.resize(&terminal_id, cols as u16, rows as u16);
     manager
         .resize(&terminal_id, cols, rows)
         .await
@@ -1926,6 +2063,7 @@ fn ssh_attach(
 ) -> Result<(), String> {
     manager
         .attach(&terminal_id, |data| {
+            session_log::output(&app, &terminal_id, &data);
             let _ = app.emit(
                 "ssh://output",
                 ssh::SshOutputEvent {
@@ -2286,10 +2424,12 @@ async fn telnet_write(
 #[tauri::command]
 async fn telnet_resize(
     manager: State<'_, TelnetManager>,
+    logs: State<'_, SessionLogs>,
     terminal_id: String,
     columns: u16,
     rows: u16,
 ) -> Result<(), String> {
+    logs.resize(&terminal_id, columns, rows);
     manager
         .resize(&terminal_id, columns, rows)
         .await
@@ -2304,6 +2444,7 @@ fn telnet_attach(
 ) -> Result<(), String> {
     manager
         .attach(&terminal_id, |data| {
+            session_log::output(&app, &terminal_id, &data);
             let _ = app.emit(
                 "telnet://output",
                 telnet::TelnetOutputEvent {
@@ -2379,6 +2520,7 @@ fn serial_attach(
 ) -> Result<(), String> {
     manager
         .attach(&terminal_id, |data| {
+            session_log::output(&app, &terminal_id, &data);
             let _ = app.emit(
                 "serial://output",
                 serial::SerialOutputEvent {
@@ -2474,10 +2616,12 @@ async fn terminal_write(
 #[tauri::command]
 fn terminal_resize(
     manager: State<'_, TerminalManager>,
+    logs: State<'_, SessionLogs>,
     terminal_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
+    logs.resize(&terminal_id, cols, rows);
     manager
         .resize(&terminal_id, cols, rows)
         .map_err(|error| error.to_string())
@@ -2593,11 +2737,13 @@ fn cli_message(argument: Option<&str>) -> Option<String> {
 async fn finish_native_shutdown(
     ssh: SshManager,
     local: impl std::future::Future<Output = Result<(), terminal::TerminalError>>,
+    logs: SessionLogs,
 ) {
     ssh.shutdown().await;
     if local.await.is_err() {
         tracing::warn!(event = "local_terminal_shutdown_incomplete");
     }
+    logs.shutdown();
 }
 
 #[derive(Clone, Copy, Default)]
@@ -2781,6 +2927,7 @@ fn main() {
                 bitwarden,
                 portable: Arc::clone(&portable_vault),
             });
+            app.manage(SessionLogs::new(&data_dir));
             app.manage(PortableVaultState {
                 path: data_dir.join("vault.bin"),
                 vault: portable_vault,
@@ -2831,6 +2978,11 @@ fn main() {
             session_touch,
             ui_prefs_load,
             ui_pref_save,
+            session_log_start,
+            session_log_stop,
+            session_log_example,
+            session_log_open_folder,
+            local_pick_folder,
             settings_get,
             settings_save,
             settings_reset,
@@ -2946,10 +3098,11 @@ fn main() {
                 let _ = app.emit("app://shutdown", "closing");
                 let manager = app.state::<SshManager>().inner().clone();
                 let local_cleanup = app.state::<TerminalManager>().shutdown();
+                let logs = app.state::<SessionLogs>().inner().clone();
                 let app = app.clone();
                 let exit_ready = Arc::clone(&exit_ready);
                 tauri::async_runtime::spawn(async move {
-                    finish_native_shutdown(manager, local_cleanup).await;
+                    finish_native_shutdown(manager, local_cleanup, logs).await;
                     exit_ready.store(true, Ordering::Release);
                     app.exit(code.unwrap_or(0));
                 });
@@ -2959,7 +3112,8 @@ fn main() {
             // Cocoa termination ends the event loop directly, so finish cleanup here.
             let manager = app.state::<SshManager>().inner().clone();
             let local_cleanup = app.state::<TerminalManager>().shutdown();
-            tauri::async_runtime::block_on(finish_native_shutdown(manager, local_cleanup));
+            let logs = app.state::<SessionLogs>().inner().clone();
+            tauri::async_runtime::block_on(finish_native_shutdown(manager, local_cleanup, logs));
         }
         _ => {}
     });

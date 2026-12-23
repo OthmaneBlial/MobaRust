@@ -305,6 +305,7 @@ impl TerminalManager {
                 Ok(()) => stream_output(app, manager, terminal_id, reader),
                 Err(_) => {
                     cleanup_stream_session(&manager, &terminal_id);
+                    crate::session_log::close(&app, &terminal_id);
                     let _ = app.emit("terminal://closed", TerminalClosed { terminal_id });
                 }
             })
@@ -667,6 +668,7 @@ fn stream_output<R: Read + Send + 'static>(
 
     if reader_thread.is_err() {
         cleanup_stream_session(&manager, &terminal_id);
+        crate::session_log::close(&app, &terminal_id);
         let _ = app.emit(
             "terminal://closed",
             TerminalClosed {
@@ -714,6 +716,7 @@ fn stream_output<R: Read + Send + 'static>(
     emit_text(&app, &terminal_id, decoder.finish());
 
     cleanup_stream_session(&manager, &terminal_id);
+    crate::session_log::close(&app, &terminal_id);
     let _ = app.emit(
         "terminal://closed",
         TerminalClosed {
@@ -739,6 +742,7 @@ fn emit_text(app: &AppHandle, terminal_id: &str, data: String) {
     if data.is_empty() {
         return;
     }
+    crate::session_log::output(app, terminal_id, &data);
     let _ = app.emit(
         "terminal://output",
         TerminalOutput {

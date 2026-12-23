@@ -1154,6 +1154,7 @@ impl SessionStore {
                 serial_profile: None,
                 telnet_profile: None,
                 remote_desktop_profile: None,
+                options: Default::default(),
             };
             if let Err(error) = session.validate() {
                 skipped_hosts.push(format!("{alias} ({error})"));
@@ -1981,6 +1982,7 @@ mod tests {
             serial_profile: None,
             telnet_profile: None,
             remote_desktop_profile: None,
+            options: Default::default(),
         }
     }
 

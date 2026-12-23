@@ -1,0 +1,350 @@
+import { useState, type FormEvent } from "react";
+import { CheckCircle2, Copy, ShieldCheck, Star, X } from "lucide-react";
+import { BitwardenPicker } from "./Bitwarden";
+import { DialogSections } from "./DialogSections";
+import { SessionLogFields } from "./LogSettings";
+import { Modal } from "./Modal";
+import { parseRemoteDesktopProfile, supportsNativeRdpClipboard } from "./remote-desktop-profile";
+import { IS_TAURI } from "./runtime";
+import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, type SessionOptions } from "./saved-session";
+import { formatSessionEnvironment, parseSessionEnvironment } from "./session-environment";
+import { sessionAccentOptions, type SessionAccent } from "./workspace-layout";
+
+export function AgentSocketFields({ path, requireBinding, onPath, onRequireBinding }: { path: string; requireBinding: boolean; onPath: (path: string) => void; onRequireBinding: (required: boolean) => void }) {
+  const windows = navigator.platform.includes("Win");
+  return <>
+    <label className="quick-connect-wide">
+      {windows ? "Agent pipe" : "Agent socket"}
+      <input required spellCheck={false} value={path} onChange={(event) => onPath(event.target.value)} placeholder={windows ? "\\\\.\\pipe\\example-ssh-agent" : "~/.ssh/agent.sock"} />
+      <small>Only this agent is used. MobaRust never forwards it to the server.</small>
+    </label>
+    <label className="quick-connect-wide quick-connect-check-row">
+      <input type="checkbox" checked={requireBinding} onChange={(event) => onRequireBinding(event.target.checked)} />
+      <span>Require session binding <small>proves the server's identity to the agent, and stops if the agent refuses</small></span>
+    </label>
+  </>;
+}
+
+export function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
+  const [name, setName] = useState(session.name);
+  const [accent, setAccent] = useState(savedAccent);
+  const [folder, setFolder] = useState(session.folder ?? "");
+  const [tags, setTags] = useState(session.tags.join(", "));
+  const [startupDirectory, setStartupDirectory] = useState(session.startup_directory ?? "");
+  const [startupCommand, setStartupCommand] = useState(session.startup_command ?? "");
+  const [runWithoutAsking, setRunWithoutAsking] = useState(savedRunWithoutAsking);
+  const [environmentText, setEnvironmentText] = useState(formatSessionEnvironment(session.environment ?? []));
+  const [notes, setNotes] = useState(session.notes ?? "");
+  const [favorite, setFavorite] = useState(session.favorite);
+  const isSsh = session.protocol === "SSH";
+  const isLocal = session.protocol === "LOCAL";
+  const isRemoteDesktop = session.protocol === "RDP" || session.protocol === "VNC";
+  const nativeRdpClipboardAvailable = session.protocol === "RDP" && supportsNativeRdpClipboard();
+  const remoteDesktopClipboardAvailable = session.protocol === "VNC" || nativeRdpClipboardAvailable;
+  const supportsStartup = isSsh || isLocal;
+  const [desktopDomain, setDesktopDomain] = useState(session.remote_desktop_profile?.domain ?? "");
+  const [gatewayEndpoint, setGatewayEndpoint] = useState(session.remote_desktop_profile?.gateway?.endpoint ?? "");
+  const [gatewayUsername, setGatewayUsername] = useState(session.remote_desktop_profile?.gateway?.username ?? "");
+  const [gatewayCredentialRef, setGatewayCredentialRef] = useState(session.remote_desktop_profile?.gateway?.credential_ref ?? "");
+  const [desktopWidth, setDesktopWidth] = useState(String(session.remote_desktop_profile?.width ?? 1280));
+  const [desktopHeight, setDesktopHeight] = useState(String(session.remote_desktop_profile?.height ?? 720));
+  const [desktopColorDepth, setDesktopColorDepth] = useState(String(session.remote_desktop_profile?.color_depth ?? 32));
+  const [desktopClipboardEnabled, setDesktopClipboardEnabled] = useState((session.remote_desktop_profile?.clipboard_enabled ?? false) && remoteDesktopClipboardAvailable);
+  const [vncQuality, setVncQuality] = useState<NonNullable<SavedSession["remote_desktop_profile"]>["vnc_quality"]>(session.remote_desktop_profile?.vnc_quality ?? "balanced");
+  const [allowInsecureVnc, setAllowInsecureVnc] = useState(session.remote_desktop_profile?.allow_insecure_vnc ?? false);
+  const [desktopReconnectEnabled, setDesktopReconnectEnabled] = useState(session.remote_desktop_profile?.reconnect_enabled ?? true);
+  const [desktopReconnectAttempts, setDesktopReconnectAttempts] = useState(String(session.remote_desktop_profile?.reconnect_attempts ?? 3));
+  const [authKind, setAuthKind] = useState<Exclude<SavedAuth["kind"], "none">>(
+    session.auth.kind === "none" ? "agent" : session.auth.kind,
+  );
+  const [agentPath, setAgentPath] = useState(session.auth.kind === "agentSocket" ? session.auth.path : "");
+  const [requireBinding, setRequireBinding] = useState(session.auth.kind !== "agentSocket" || session.auth.requireBinding);
+  const [credentialRef, setCredentialRef] = useState(
+    session.auth.kind === "password" || session.auth.kind === "keyboardInteractive" || session.auth.kind === "privateKey"
+      ? session.auth.credentialRef ?? ""
+      : "",
+  );
+  const [keyRef, setKeyRef] = useState(session.auth.kind === "privateKey" ? session.auth.keyRef : "");
+  const [serverAliveInterval, setServerAliveInterval] = useState(session.server_alive_interval?.toString() ?? "");
+  const [options, setOptions] = useState<SessionOptions>(session.options ?? {});
+  const changeOptions = (change: Partial<SessionOptions>) => setOptions((current) => ({ ...current, ...change }));
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
+  const [copyResult, setCopyResult] = useState<{ message: string; error: boolean } | null>(null);
+
+  const duplicate = async () => {
+    setCopying(true);
+    setCopyResult(null);
+    try {
+      const saved = await onDuplicate(session);
+      if (saved) setCopyResult({ message: `Saved copy “${saved}”.`, error: false });
+    } catch (error) {
+      setCopyResult({ message: `Could not duplicate the saved profile. ${String(error)}`, error: true });
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving || copying) return;
+    setSaveError(null);
+    const normalizedTags = [...new Set(tags.split(",").map((tag) => tag.trim()).filter(Boolean))];
+    let auth = session.auth;
+    const parsedServerAliveInterval = serverAliveInterval.trim() ? Number(serverAliveInterval) : null;
+    let environment = session.environment ?? [];
+    setFormError(null);
+    if (supportsStartup) {
+      try {
+        environment = parseSessionEnvironment(environmentText);
+      } catch (error) {
+        setFormError(error instanceof Error ? error.message : "The session environment is invalid.");
+        return;
+      }
+    }
+    if (isSsh) {
+      if (authKind === "password" || authKind === "keyboardInteractive") {
+        auth = { kind: authKind, credentialRef: credentialRef.trim() };
+      } else if (authKind === "privateKey") {
+        auth = { kind: "privateKey", keyRef, credentialRef: credentialRef.trim() || null };
+      } else if (authKind === "agentSocket") {
+        auth = { kind: "agentSocket", path: agentPath.trim(), requireBinding };
+      } else {
+        auth = { kind: authKind === "keyboardInteractivePrompt" ? "keyboardInteractivePrompt" : "agent" };
+      }
+    }
+    let remoteDesktopProfile = session.remote_desktop_profile;
+    if (isRemoteDesktop) {
+      const parsedProfile = parseRemoteDesktopProfile(session.protocol === "RDP" ? "RDP" : "VNC", {
+        domain: desktopDomain,
+        gatewayEndpoint,
+        gatewayUsername,
+        gatewayCredentialRef,
+        width: desktopWidth,
+        height: desktopHeight,
+        colorDepth: desktopColorDepth,
+        vncQuality,
+        clipboardEnabled: desktopClipboardEnabled,
+        allowInsecureVnc,
+        reconnectEnabled: desktopReconnectEnabled,
+        reconnectAttempts: desktopReconnectAttempts,
+      });
+      if (!parsedProfile.ok) {
+        setFormError(parsedProfile.error);
+        return;
+      }
+      remoteDesktopProfile = parsedProfile.profile;
+    }
+    const updated = {
+      ...session,
+      name: name.trim(),
+      folder: folder.trim() || null,
+      tags: normalizedTags,
+      favorite,
+      startup_directory: startupDirectory.trim() ? startupDirectory : null,
+      startup_command: supportsStartup ? startupCommand.trim() || null : session.startup_command,
+      notes: notes.trim() || null,
+      environment,
+      auth,
+      remote_desktop_profile: remoteDesktopProfile,
+      server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
+      options,
+    };
+    setSaving(true);
+    try {
+      await onSave(session, updated, accent, runWithoutAsking);
+    } catch (error) {
+      setSaveError(String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const endpoint = session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
+  const usesTerminal = !isRemoteDesktop;
+
+  const general = <div className="session-editor-grid">
+    <label className="quick-connect-wide">
+      Session name
+      <input data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />
+    </label>
+    <label>
+      Folder
+      <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Production" />
+    </label>
+    <label>
+      Tags
+      <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="prod, bastion" />
+      <small>Separate tags with commas.</small>
+    </label>
+    <label>Session color<select value={accent} onChange={(event) => setAccent(event.target.value as SessionAccent)}>{Object.entries(sessionAccentOptions).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select><small>Marks the saved profile and its tabs on this device.</small></label>
+    <label className="quick-connect-wide">
+      Notes <span className="optional">optional</span>
+      <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Operational notes" rows={3} />
+    </label>
+  </div>;
+
+  const signIn = <>
+    <div className="session-editor-grid">
+      <label className="quick-connect-wide">
+        Method
+        <select value={authKind} onChange={(event) => { setAuthKind(event.target.value as typeof authKind); setFormError(null); }}>
+          <option value="agent">Local SSH agent</option>
+          <option value="agentSocket">A specific SSH agent</option>
+          <option value="privateKey">Private key path</option>
+          <option value="password">Vault password reference</option>
+          <option value="keyboardInteractive">Keyboard-interactive vault response</option>
+          <option value="keyboardInteractivePrompt">Keyboard-interactive · ask each challenge</option>
+        </select>
+      </label>
+      {authKind === "agentSocket" && <AgentSocketFields path={agentPath} requireBinding={requireBinding} onPath={setAgentPath} onRequireBinding={setRequireBinding} />}
+      {authKind === "privateKey" && <label className="quick-connect-wide">
+        Private key path or reference
+        <input required value={keyRef} onChange={(event) => setKeyRef(event.target.value)} placeholder="path or approved key reference" />
+        <small>Only this non-secret path crosses IPC. The key file is never opened by the editor.</small>
+      </label>}
+      {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <label className="quick-connect-wide">
+        {authKind === "privateKey" ? "Passphrase credential reference" : authKind === "keyboardInteractive" ? "Response credential reference" : "Credential reference"}
+        <input required={authKind !== "privateKey"} value={credentialRef} onChange={(event) => setCredentialRef(event.target.value)} placeholder="ops-password" />
+        <small>Opaque identifier only; the secret is retrieved inside Rust when connecting.</small>
+      </label>}
+      {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <div className="quick-connect-wide"><BitwardenPicker onPick={(item) => setCredentialRef(item.credentialId)} /></div>}
+    </div>
+    <div className="credential-modal-note"><ShieldCheck size={14} /><span>No password, passphrase, private-key bytes, or agent material is displayed or persisted here.</span></div>
+  </>;
+
+  const terminal = <div className="session-editor-grid">
+    {supportsStartup && <>
+      <label>
+        Startup directory <span className="optional">optional</span>
+        <input value={startupDirectory} onChange={(event) => setStartupDirectory(event.target.value)} placeholder={isLocal ? "~ (home folder)" : "Home folder"} />
+      </label>
+      <label>
+        Startup command <span className="optional">optional</span>
+        <input value={startupCommand} onChange={(event) => setStartupCommand(event.target.value)} placeholder="htop" />
+        <small>{runWithoutAsking ? "Runs as soon as this session opens." : "Runs when this session opens, after you confirm it."}</small>
+      </label>
+      <label className="quick-connect-wide quick-connect-check-row">
+        <input type="checkbox" checked={runWithoutAsking} disabled={!startupCommand.trim()} onChange={(event) => setRunWithoutAsking(event.target.checked)} />
+        <span>Run the startup command without asking <small>on this computer, until the command changes</small></span>
+      </label>
+      <label className="quick-connect-wide">
+        {isSsh ? "Remote environment" : "Environment"} <span className="optional">optional · NAME=value per line</span>
+        <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'TERM=xterm-256color\nLANG=C.UTF-8'} rows={4} />
+        <small>{isSsh ? "Applied only to this SSH shell. " : "Applied only to this terminal. "}These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
+      </label>
+    </>}
+    <SessionLogFields options={options} onChange={changeOptions} />
+  </div>;
+
+  const connection = <div className="session-editor-grid">
+    <label className="quick-connect-wide">
+      Keepalive interval <span className="optional">optional · seconds</span>
+      <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
+      <small>Leave blank for the 15-second default. Enter 0 to disable keepalives.</small>
+    </label>
+  </div>;
+
+  const desktop = <>
+    <div className="session-editor-grid">
+      {session.protocol === "RDP" && <label>
+        Domain <span className="optional">optional</span>
+        <input value={desktopDomain} onChange={(event) => setDesktopDomain(event.target.value)} placeholder="WORKGROUP" />
+        <small>Passed as RDP session metadata; credentials remain opaque references.</small>
+      </label>}
+      {session.protocol === "RDP" && <>
+        <label>
+          Gateway endpoint <span className="optional">optional · host:port</span>
+          <input value={gatewayEndpoint} onChange={(event) => setGatewayEndpoint(event.target.value)} placeholder="rdg.example.com:443" />
+          <small>Explicit RDS gateway only; no ambient system gateway settings are read.</small>
+        </label>
+        <label>
+          Gateway username <span className="optional">required with gateway</span>
+          <input value={gatewayUsername} onChange={(event) => setGatewayUsername(event.target.value)} placeholder="gateway-user" />
+        </label>
+        <label className="quick-connect-wide">
+          Gateway credential reference <span className="optional">required with gateway</span>
+          <input value={gatewayCredentialRef} onChange={(event) => setGatewayCredentialRef(event.target.value)} placeholder="rdg-password" autoComplete="off" />
+          <small>Separate opaque vault reference; it is delivered in a distinct native credential frame.</small>
+        </label>
+      </>}
+      <label>
+        Width
+        <input type="number" min="320" max="16384" value={desktopWidth} onChange={(event) => setDesktopWidth(event.target.value)} />
+      </label>
+      <label>
+        Height
+        <input type="number" min="200" max="16384" value={desktopHeight} onChange={(event) => setDesktopHeight(event.target.value)} />
+      </label>
+      {session.protocol === "RDP" && <label>
+        Color depth
+        <select value={desktopColorDepth} onChange={(event) => setDesktopColorDepth(event.target.value)}>
+          <option value="16">16-bit</option>
+          <option value="32">32-bit</option>
+        </select>
+        <small>Only the candidate’s validated 16/32-bit modes are accepted.</small>
+      </label>}
+      {session.protocol === "VNC" && <label>
+        Quality profile
+        <select value={vncQuality ?? "balanced"} onChange={(event) => setVncQuality(event.target.value as NonNullable<SavedSession["remote_desktop_profile"]>["vnc_quality"])}>
+          <option value="balanced">Balanced</option>
+          <option value="low-latency">Low latency</option>
+          <option value="low-bandwidth">Low bandwidth</option>
+        </select>
+        <small>Controls client-side encoding preference and refresh cadence.</small>
+      </label>}
+      {session.protocol === "VNC" && <label className="quick-connect-wide quick-connect-check-row">
+        <input type="checkbox" checked={allowInsecureVnc} onChange={(event) => setAllowInsecureVnc(event.target.checked)} />
+        <span>Allow unencrypted VNC over TCP <small>explicit opt-in · use an SSH tunnel or TLS-capable VNC server when possible</small></span>
+      </label>}
+      <label className="quick-connect-wide quick-connect-check-row">
+        <input type="checkbox" checked={desktopClipboardEnabled} disabled={!remoteDesktopClipboardAvailable} onChange={(event) => setDesktopClipboardEnabled(event.target.checked)} />
+        <span>Enable clipboard redirection <small>{session.protocol === "VNC" ? "opt-in · local Latin-1 helper path" : nativeRdpClipboardAvailable ? "opt-in · native Windows backend" : "Windows only · unavailable in this build"}</small></span>
+      </label>
+      <label className="quick-connect-wide quick-connect-check-row">
+        <input type="checkbox" checked={desktopReconnectEnabled} onChange={(event) => setDesktopReconnectEnabled(event.target.checked)} />
+        <span>Reconnect after connection loss <small>bounded and cancellable</small></span>
+      </label>
+      <label>
+        Reconnect attempts
+        <input type="number" min="0" max="10" step="1" value={desktopReconnectAttempts} onChange={(event) => setDesktopReconnectAttempts(event.target.value)} />
+        <small>0–10 retries after an active connection is lost.</small>
+      </label>
+    </div>
+    <div className="credential-modal-note"><ShieldCheck size={14} /><span>{session.protocol === "RDP" ? "RDP audio redirection remains disabled until a reviewed native backend exists." : "VNC keeps server-side resize and transport security capability-dependent; unsupported behavior is reported."}</span></div>
+  </>;
+
+  return (
+    <Modal label={`Edit ${session.name}`} onClose={() => { if (!saving) onClose(); }}>
+      <form className="session-editor" onSubmit={(event) => void submit(event)}>
+        <div className="session-editor-heading">
+          <div>
+            <h2>Edit session</h2>
+            <p>{session.protocol} · {endpoint}{isRemoteDesktop && session.auth.kind === "password" ? " · password from the vault" : ""}</p>
+          </div>
+          <div className="session-editor-heading-actions">
+            <button type="button" className="outline-button" disabled={saving || copying || !IS_TAURI} onClick={() => void duplicate()}><Copy size={14} /> Duplicate saved profile</button>
+            <button type="button" className="icon-button" aria-label="Close session editor" onClick={onClose} disabled={saving}><X size={17} /></button>
+          </div>
+        </div>
+
+        {copyResult && <div className={copyResult.error ? "connect-error-inline" : "workspace-notice"} role={copyResult.error ? "alert" : "status"}>{copyResult.message}</div>}
+        <DialogSections label="Session pages" sections={[
+          { id: "general", label: "General", content: general },
+          ...(isSsh ? [{ id: "sign-in", label: "Sign-in", content: signIn }] : []),
+          ...(usesTerminal ? [{ id: "terminal", label: "Terminal", content: terminal }] : []),
+          ...(isSsh ? [{ id: "connection", label: "Connection", content: connection }] : []),
+          ...(isRemoteDesktop ? [{ id: "desktop", label: "Remote desktop", content: desktop }] : []),
+        ]} />
+
+        {(formError || saveError) && <div className="connect-error-inline" role="alert">{formError ?? saveError}</div>}
+        <div className="session-editor-footer">
+          <button type="button" className={`favorite-toggle ${favorite ? "selected" : ""}`} onClick={() => setFavorite((value) => !value)}><Star size={14} fill={favorite ? "currentColor" : "none"} /> {favorite ? "Favorite" : "Add to favorites"}</button>
+          <div><button type="button" className="outline-button" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-button" disabled={saving || copying || !IS_TAURI}><CheckCircle2 size={14} /> {saving ? "Saving…" : "Save changes"}</button></div>
+        </div>
+      </form>
+    </Modal>
+  );
+}

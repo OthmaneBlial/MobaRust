@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::LoggingSettings;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemePreference {
@@ -173,9 +175,16 @@ pub struct AppSettings {
     pub ssh: SshSettings,
     #[serde(default)]
     pub network: NetworkSettings,
-    // Left out while empty, so versions without it can still read the file.
+    // The rest is left out while it has its default, so versions without it
+    // can still read the file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub monitoring_servers: Vec<MonitoringServer>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub logging: LoggingSettings,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// A central Splunk or PRTG server. Its API key is in the vault, not here.
@@ -228,6 +237,8 @@ pub enum SettingsValidationError {
     InvalidMonitoringServer,
     #[error("only 20 monitoring servers can be saved")]
     TooManyMonitoringServers,
+    #[error("{0}")]
+    InvalidLogging(&'static str),
     #[error("keyboard shortcut is invalid")]
     InvalidShortcut,
     #[error("keyboard shortcuts must not collide")]
@@ -260,6 +271,9 @@ impl AppSettings {
         for server in &self.monitoring_servers {
             server.validate()?;
         }
+        self.logging
+            .validate()
+            .map_err(SettingsValidationError::InvalidLogging)?;
         let shortcuts = [
             &self.keyboard.new_terminal,
             &self.keyboard.quick_connect,
@@ -445,6 +459,7 @@ mod tests {
         }
         let saved = serde_json::to_string(&AppSettings::default()).unwrap();
         assert!(!saved.contains("monitoringServers"));
+        assert!(!saved.contains("logging"));
     }
 
     #[test]

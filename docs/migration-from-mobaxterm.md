@@ -72,6 +72,8 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
   terminals you want to receive input. The grid identifies the recipients.
   Press Escape to stop.
 - Open the terminal tab menu to **Save terminal output…**.
+- Turn on **Settings → Session logs** to write a log of every terminal, or choose
+  it for one session in its editor.
   Font, palette and right-click paste are under **Settings**. Right-click
   paste is enabled explicitly. [Keyboard shortcuts](keyboard-shortcuts.md)
 

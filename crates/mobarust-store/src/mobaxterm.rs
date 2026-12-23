@@ -345,6 +345,7 @@ pub fn parse_mobaxterm_sessions(contents: &str, existing: &[SessionRecord]) -> M
             serial_profile,
             telnet_profile,
             remote_desktop_profile,
+            options: Default::default(),
         };
         if let Err(error) = session.validate() {
             preview.skipped.push(format!("{key}: {error}"));

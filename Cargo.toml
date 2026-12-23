@@ -29,6 +29,7 @@ sha2 = "0.11"
 thiserror = "2.0"
 uuid = { version = "1.18", features = ["serde", "v4"] }
 anyhow = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 encoding_rs = "0.8"
 libc = "0.2"
 # Keep russh's own RSA feature off (RUSTSEC-2023-0071). mobarust-ssh signs
@@ -41,4 +42,5 @@ serialport = { version = "4.7", default-features = false }
 tokio = { version = "1.47", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
+unicode-width = "0.2"
 zeroize = "1.8"

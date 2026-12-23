@@ -11,6 +11,7 @@ tauri-build = { version = "2.4", features = [] }
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 mobarust-core = { path = "../../../crates/mobarust-core" }
 mobarust-telnet = { path = "../../../crates/mobarust-telnet" }
 mobarust-ssh = { path = "../../../crates/mobarust-ssh" }
