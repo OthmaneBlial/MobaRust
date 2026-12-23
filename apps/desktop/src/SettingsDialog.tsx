@@ -7,6 +7,7 @@ import { shortcutFromText, shortcutToText, usesMacShortcuts } from "./keyboard-s
 import { LogSettingsFields } from "./LogSettings";
 import { Modal } from "./Modal";
 import { defaultSettings, type AppSettings, type PortableVaultStatus, type TerminalPreferences } from "./settings-model";
+import { DefaultShellField } from "./DefaultShellField";
 import { middleClickPastes } from "./terminal-behavior";
 import { terminalTheme, themeLabels, type Look, type ThemePreference } from "./theme";
 
@@ -86,6 +87,7 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
       <div className="settings-grid">
         <label>Scrollback lines<NumberInput min={100} max={100000} value={draft.terminal.scrollbackLines} onChange={(scrollbackLines) => update("terminal", { scrollbackLines })} /><small>100–100,000 lines.</small></label>
         <label className="settings-check"><input type="checkbox" checked={draft.terminal.cursorBlink} onChange={(event) => update("terminal", { cursorBlink: event.target.checked })} /> Cursor blink</label>
+        <DefaultShellField value={draft.terminal.defaultShell} onChange={(defaultShell) => update("terminal", { defaultShell })} />
       </div>
     </div>
     <div className="settings-section">

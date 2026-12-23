@@ -77,6 +77,7 @@ import { acceptNetworkDiagnosticEvent, acceptNetworkDiagnosticResponse, beginNet
 import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, defaultSettings, settingsCommand } from "./settings-model";
 import { type ConnectionTarget, type DesktopProtocol, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
+import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
 import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
@@ -399,18 +400,9 @@ const previewSavedSessions: SavedSession[] = [
     previewSession(`preview-scale-${n}`, `host-${n}`, "SSH", `10.${(n >> 8) & 255}.${n & 255}.1`, "ops", `Fleet/Region ${n % 8}/Rack ${n % 40}`)),
 ];
 
-function quickActions(keyboard: AppSettings["keyboard"]): Array<{ label: string; hint: string; icon: LucideIcon; shell?: LocalShellChoice }> {
+function quickActions(keyboard: AppSettings["keyboard"], shells: InstalledShell[]): Array<{ label: string; hint: string; icon: LucideIcon; shell?: LocalShellChoice }> {
   const isWindows = typeof navigator !== "undefined" && navigator.platform.includes("Win");
-  const shellActions = isWindows
-    ? [
-      { label: "New PowerShell terminal", hint: "Windows", icon: TerminalIcon, shell: "powershell" as const },
-      { label: "New cmd terminal", hint: "Windows", icon: TerminalIcon, shell: "cmd" as const },
-    ]
-    : [
-      { label: "New bash terminal", hint: "Unix", icon: TerminalIcon, shell: "bash" as const },
-      { label: "New zsh terminal", hint: "Unix", icon: TerminalIcon, shell: "zsh" as const },
-      { label: "New fish terminal", hint: "Unix", icon: TerminalIcon, shell: "fish" as const },
-    ];
+  const shellActions = shells.map(({ shell }) => ({ label: `New ${shellName(shell)} terminal`, hint: "Local", icon: TerminalIcon, shell }));
   return [
     { label: "New local terminal", hint: formatShortcut(keyboard.newTerminal), icon: TerminalIcon },
     ...shellActions,
@@ -1213,14 +1205,7 @@ function App() {
   }, [showTerminalTab]);
 
   const startExplicitShell = useCallback((shell: LocalShellChoice) => {
-    const isWindowsShell = shell === "powershell" || shell === "cmd";
-    const isWindows = navigator.platform.includes("Win");
-    if (isWindowsShell !== isWindows) {
-      setSessionNotice(`${shell === "powershell" ? "PowerShell" : shell} is available only in its supported desktop runtime.`);
-      setPaletteOpen(false);
-      return;
-    }
-    startNewTerminal({ type: "default", shell }, shell === "powershell" ? "PowerShell" : shell);
+    startNewTerminal({ type: "default", shell });
   }, [startNewTerminal]);
 
   const openWslTerminalPicker = useCallback(() => {
@@ -5242,8 +5227,9 @@ function HelpModal({ keyboard, onClose }: { keyboard: AppSettings["keyboard"]; o
 function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWslTerminal, onQuickConnect, onOpenFiles, onOpenSettings, onOpenCredentials, onOpenSnippets, onOpenMacros, onOpenAudit, onToggleSidebar, onFocusPane, onSaveTerminalOutput, actions, sessions }: { actions: Array<{ label: string; hint: string; icon: LucideIcon; run: () => void }>; sessions: Array<{ label: string; hint: string; icon: LucideIcon; run: () => void }>; keyboard: AppSettings["keyboard"]; onClose: () => void; onNewTerminal: () => void; onNewShell: (shell: LocalShellChoice) => void; onNewWslTerminal: () => void; onQuickConnect: () => void; onOpenFiles: () => void; onOpenSettings: () => void; onOpenCredentials: () => void; onOpenSnippets: () => void; onOpenMacros: () => void; onOpenAudit: () => void; onToggleSidebar: () => void; onFocusPane: () => void; onSaveTerminalOutput: () => void }) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const shells = useInstalledShells();
   const commands = [
-    ...quickActions(keyboard)
+    ...quickActions(keyboard, shells)
       .filter((action) => action.label !== "Command palette")
       .map((action) => ({
         ...action,

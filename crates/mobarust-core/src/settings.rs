@@ -70,6 +70,10 @@ pub struct TerminalSettings {
     /// On Windows and Linux, Ctrl+C copies a selection and Ctrl+V pastes.
     #[serde(default, skip_serializing_if = "is_default")]
     pub ctrl_copy_paste: bool,
+    /// What a new local terminal runs: a shell that MobaRust knows, or `wsl:` and
+    /// a distribution. Without a choice it is the shell of the system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_shell: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +136,7 @@ impl Default for TerminalSettings {
             remote_copy: false,
             middle_click_paste: None,
             ctrl_copy_paste: false,
+            default_shell: None,
         }
     }
 }
@@ -244,6 +249,8 @@ pub enum SettingsValidationError {
     InvalidFontSize,
     #[error("terminal scrollback must be between 100 and 100000 lines")]
     InvalidScrollback,
+    #[error("the default shell is not a valid name")]
+    InvalidDefaultShell,
     #[error("SSH reconnect attempts must be between 0 and 10")]
     InvalidReconnectAttempts,
     #[error("SSH connect timeout must be between 100 and 60000 milliseconds")]
@@ -275,6 +282,11 @@ impl AppSettings {
         }
         if !(100..=100_000).contains(&self.terminal.scrollback_lines) {
             return Err(SettingsValidationError::InvalidScrollback);
+        }
+        if self.terminal.default_shell.as_ref().is_some_and(|shell| {
+            shell.is_empty() || shell.len() > 128 || shell.chars().any(char::is_control)
+        }) {
+            return Err(SettingsValidationError::InvalidDefaultShell);
         }
         if self.ssh.reconnect_attempts > 10 {
             return Err(SettingsValidationError::InvalidReconnectAttempts);

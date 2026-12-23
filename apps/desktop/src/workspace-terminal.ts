@@ -6,7 +6,10 @@ export type TerminalStatus = "starting" | "connected" | "reconnecting" | "closed
 /** The size of the separate window a terminal is shown in. */
 export type DetachedSize = { cols: number; rows: number };
 
-export type LocalShell = "default" | "powershell" | "cmd" | "bash" | "zsh" | "fish";
+/** The names of shells as `terminal.rs` knows them. */
+export const LOCAL_SHELLS = ["default", "powershell", "cmd", "bash", "zsh", "fish", "pwsh", "nushell", "git-bash", "msys2", "cygwin"] as const;
+
+export type LocalShell = (typeof LOCAL_SHELLS)[number];
 
 export type LocalShellChoice = Exclude<LocalShell, "default">;
 
@@ -17,8 +20,9 @@ export type LocalTerminalTarget =
 export function localShellLabel(target: LocalTerminalTarget | undefined): string | null {
   if (target?.type === "wsl") return "WSL";
   const shell = target?.shell;
-  if (shell === "powershell") return "PowerShell";
-  return shell && shell !== "default" ? shell : null;
+  if (!shell || shell === "default") return null;
+  const names: Partial<Record<LocalShell, string>> = { powershell: "PowerShell", pwsh: "PowerShell 7", nushell: "Nushell", "git-bash": "Git Bash", msys2: "MSYS2", cygwin: "Cygwin" };
+  return names[shell] ?? shell;
 }
 
 export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };

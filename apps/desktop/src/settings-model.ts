@@ -20,6 +20,8 @@ export type AppSettings = {
     remoteCopy?: boolean;
     middleClickPaste?: boolean;
     ctrlCopyPaste?: boolean;
+    /** A `LocalShell`, or `wsl:` and a distribution. Left out for the shell of the system. */
+    defaultShell?: string;
   };
   keyboard: {
     newTerminal: string;

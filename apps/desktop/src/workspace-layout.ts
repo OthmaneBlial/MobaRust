@@ -1,6 +1,8 @@
 // Pure workspace helpers: UI preferences, closed-tab history, session-group
 // trees, bounded group opening and `--open-group` name resolution.
 
+import { LOCAL_SHELLS, type LocalShell } from "./workspace-terminal.ts";
+
 const PREFIX = "mobarust.ui.";
 
 // Approving a startup command trusts it on this computer only.
@@ -237,7 +239,6 @@ export function groupHue(folder: string | null | undefined): string | undefined 
 
 const MAX_PINNED_GROUPS = 50;
 const MAX_RESTORED_TABS = 20;
-const RESTORABLE_SHELLS = ["default", "powershell", "cmd", "bash", "zsh", "fish"] as const;
 const shortText = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max && ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
 
 /** Pinned group paths from local storage; anything malformed is dropped. */
@@ -248,8 +249,7 @@ export function parsePinnedGroups(raw: string | null, limit = MAX_PINNED_GROUPS)
   return [...new Set(value.filter((item): item is string => shortText(item, 512)))].slice(0, limit);
 }
 
-type RestoredShell = (typeof RESTORABLE_SHELLS)[number];
-export type RestoredTab = { savedId: string; label: string } | { shell?: RestoredShell; cwd?: string; label: string };
+export type RestoredTab = { savedId: string; label: string } | { shell?: LocalShell; cwd?: string; label: string };
 
 /** Tabs to reopen from local storage. Only saved-session ids and plain shells from a fixed list are accepted. */
 export function parseRestoredTabs(raw: string | null): RestoredTab[] {
@@ -265,9 +265,9 @@ export function parseRestoredTabs(raw: string | null): RestoredTab[] {
       if (shortText(entry.savedId, 128)) tabs.push({ savedId: entry.savedId, label: entry.label });
       continue;
     }
-    if (entry.shell !== undefined && !RESTORABLE_SHELLS.includes(entry.shell as RestoredShell)) continue;
+    if (entry.shell !== undefined && !LOCAL_SHELLS.includes(entry.shell as LocalShell)) continue;
     if (entry.cwd !== undefined && !shortText(entry.cwd, 4096)) continue;
-    tabs.push({ shell: entry.shell as RestoredShell | undefined, cwd: entry.cwd as string | undefined, label: entry.label });
+    tabs.push({ shell: entry.shell as LocalShell | undefined, cwd: entry.cwd as string | undefined, label: entry.label });
   }
   return tabs;
 }

@@ -5,6 +5,7 @@ mod bitwarden;
 mod clipboard;
 mod external;
 mod highlight;
+mod local_shells;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_quit;
@@ -2544,6 +2545,15 @@ fn terminal_spawn(
     rows: u16,
     target: terminal::LocalTerminalTarget,
 ) -> Result<String, String> {
+    let choice = app
+        .state::<Mutex<SettingsStore>>()
+        .lock()
+        .map_err(|_| "settings store lock poisoned")?
+        .get()
+        .terminal
+        .default_shell
+        .clone();
+    let target = local_shells::with_default(target, choice.as_deref());
     let target_kind = match &target {
         terminal::LocalTerminalTarget::Default { .. } => "default",
         terminal::LocalTerminalTarget::Wsl { .. } => "wsl",
@@ -2569,6 +2579,11 @@ async fn terminal_attach(
         .attach(&terminal_id)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+fn terminal_list_shells() -> Vec<local_shells::InstalledShell> {
+    local_shells::installed()
 }
 
 #[tauri::command]
@@ -3076,6 +3091,7 @@ fn main() {
             serial_reconnect,
             terminal_spawn,
             terminal_attach,
+            terminal_list_shells,
             terminal_list_wsl,
             terminal_write,
             terminal_resize,

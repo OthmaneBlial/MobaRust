@@ -42,6 +42,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Copy from a server** | Let vim or tmux on a server copy to your clipboard. Off until you allow it, and no program can read your clipboard. |
 | **Find your commands** | Jump from prompt to prompt, see which command failed and copy the output of the last one. Needs a few lines in your [shell setup](docs/shell-integration.md). |
 | **See new output** | A tab that printed something while you were elsewhere gets a ring around its lamp and a brighter title until you open it. |
+| **Use your shell** | bash, zsh, fish, Nushell, PowerShell 7, cmd, WSL, Git Bash, MSYS2 and Cygwin. MobaRust lists the ones you have, and you choose the one new terminals open. |
 | **Search a terminal** | Find text or a regular expression in everything a terminal still holds. Each match is marked and counted, also in new output. |
 | **Open links** | Point at a link to see where it goes, Ctrl+click or Cmd+click to open it. MobaRust asks when the text names another site. |
 | **Copy and paste as you like** | With a right click, a middle click, or Ctrl+C and Ctrl+V. The menu has both too. |

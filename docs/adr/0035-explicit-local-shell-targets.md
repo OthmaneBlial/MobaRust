@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted in the local PTY implementation. Runtime coverage on Windows and
-Linux remains part of the hardware/interoperability matrix.
+Accepted. Extended on 2026-12-23 with more shells, detection and a default shell.
+Runtime coverage on Windows remains part of the hardware/interoperability matrix.
 
 ## Context
 
@@ -36,6 +36,22 @@ An explicitly unsupported choice returns a stable platform error before any
 process or filesystem discovery. A missing Unix shell is allowed to fail at
 the normal PTY spawn boundary with the operating system's unavailable-process
 path; MobaRust does not scan the machine to discover arbitrary shells.
+
+### More shells and a default one
+
+- PowerShell 7 and Nushell are known on every system; Git Bash, MSYS2 and Cygwin on
+  Windows. The interface still sends only a name from the fixed list.
+- Rust finds a shell in the absolute folders of `PATH` or where its installer puts it.
+  It only looks whether the file exists and runs nothing. Menus list what was found.
+- Relative `PATH` entries are skipped, because `.` would start whatever lies in the
+  current folder. On Windows `bash.exe` from `PATH` is never used, because it may be the
+  one of WSL.
+- Git Bash, MSYS2 and Cygwin start as login shells and stay in their folder. MSYS2 uses
+  its UCRT64 environment.
+- The settings can name the shell of new local terminals, also a WSL distribution. Rust
+  puts it in the place of `default`, so saved sessions, restored tabs and splits follow.
+  On a computer without that shell, for example with a portable copy, the shell of the
+  system runs.
 
 ## Consequences
 

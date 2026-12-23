@@ -14,6 +14,8 @@ use tauri::{AppHandle, Emitter};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::local_shells;
+
 const OUTPUT_BATCH_BYTES: usize = 32 * 1024;
 const OUTPUT_CHANNEL_CAPACITY: usize = 64;
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -44,6 +46,8 @@ pub enum TerminalError {
     Wait(#[source] std::io::Error),
     #[error("local terminal target is not available on this platform")]
     UnsupportedTarget,
+    #[error("this shell was not found on this computer")]
+    ShellNotFound,
     #[error("WSL distribution name is invalid")]
     InvalidWslDistribution,
     #[error("local terminal working directory is invalid")]
@@ -93,7 +97,7 @@ pub enum LocalTerminalTarget {
     },
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum LocalShell {
     #[serde(rename = "default")]
@@ -109,6 +113,12 @@ pub enum LocalShell {
     Zsh,
     #[serde(rename = "fish")]
     Fish,
+    /// PowerShell 7 and later.
+    Pwsh,
+    Nushell,
+    GitBash,
+    Msys2,
+    Cygwin,
 }
 
 impl LocalTerminalTarget {
@@ -210,19 +220,22 @@ impl TerminalManager {
                 environment,
                 startup_command,
             } => {
-                let explicit = !matches!(shell, LocalShell::Default);
-                let shell = shell_command(shell)?;
-                let mut command = portable_pty::CommandBuilder::new(&shell);
-                // Otherwise $SHELL still names the login shell in a chosen one.
-                if explicit
-                    && !cfg!(target_os = "windows")
-                    && let Some(path) =
-                        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-                            .map(|folder| folder.join(&shell))
-                            .find(|path| path.is_file())
-                {
-                    command.env("SHELL", path);
-                }
+                let mut command = if shell == LocalShell::Default {
+                    portable_pty::CommandBuilder::new(default_shell())
+                } else {
+                    let path = local_shells::find(shell).ok_or(TerminalError::ShellNotFound)?;
+                    let mut command = portable_pty::CommandBuilder::new(&path);
+                    let (arguments, variables) = local_shells::arguments(shell);
+                    command.args(arguments);
+                    for (name, value) in variables {
+                        command.env(name, value);
+                    }
+                    // Otherwise $SHELL still names the login shell in a chosen one.
+                    if !cfg!(target_os = "windows") {
+                        command.env("SHELL", path);
+                    }
+                    command
+                };
                 // Without a directory, portable-pty starts in the home folder.
                 if let Some(cwd) = cwd {
                     command.cwd(expand_home(&cwd));
@@ -761,29 +774,6 @@ fn default_shell() -> String {
     std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_owned())
 }
 
-#[cfg(target_os = "windows")]
-fn shell_command(shell: LocalShell) -> Result<String, TerminalError> {
-    match shell {
-        LocalShell::Default => Ok(default_shell()),
-        LocalShell::PowerShell => Ok("powershell.exe".into()),
-        LocalShell::Cmd => Ok("cmd.exe".into()),
-        LocalShell::Bash | LocalShell::Zsh | LocalShell::Fish => {
-            Err(TerminalError::UnsupportedTarget)
-        }
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn shell_command(shell: LocalShell) -> Result<String, TerminalError> {
-    match shell {
-        LocalShell::Default => Ok(default_shell()),
-        LocalShell::Bash => Ok("bash".into()),
-        LocalShell::Zsh => Ok("zsh".into()),
-        LocalShell::Fish => Ok("fish".into()),
-        LocalShell::PowerShell | LocalShell::Cmd => Err(TerminalError::UnsupportedTarget),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -975,13 +965,14 @@ mod tests {
     #[test]
     fn explicit_unix_shells_round_trip_through_a_native_pty_when_installed() {
         for shell in [LocalShell::Bash, LocalShell::Zsh, LocalShell::Fish] {
-            let executable = shell_command(shell).expect("Unix shell should be supported");
-            let Some(version) = executable_version(&executable) else {
-                eprintln!("skipping native PTY shell fixture: {executable} is unavailable");
+            let Some(executable) = local_shells::find(shell) else {
+                eprintln!("skipping native PTY shell fixture: {shell:?} is unavailable");
                 continue;
             };
+            let executable = executable.to_str().expect("path of a shell");
+            let version = executable_version(executable).expect("version of a shell");
 
-            let mut command = CommandBuilder::new(&executable);
+            let mut command = CommandBuilder::new(executable);
             command.args(["-c", UNIX_PTY_ROUND_TRIP]);
             assert_native_pty_round_trip(command);
             eprintln!("native PTY passed: {executable}; {version}");
@@ -1551,36 +1542,6 @@ mod tests {
         assert!(matches!(
             target.validate(),
             Err(TerminalError::InvalidStartupCommand)
-        ));
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    #[test]
-    fn explicit_windows_shells_are_rejected_without_spawning_or_discovery() {
-        assert!(matches!(
-            shell_command(LocalShell::PowerShell),
-            Err(TerminalError::UnsupportedTarget)
-        ));
-        assert!(matches!(
-            shell_command(LocalShell::Cmd),
-            Err(TerminalError::UnsupportedTarget)
-        ));
-        assert_eq!(shell_command(LocalShell::Bash).unwrap(), "bash");
-        assert_eq!(shell_command(LocalShell::Zsh).unwrap(), "zsh");
-        assert_eq!(shell_command(LocalShell::Fish).unwrap(), "fish");
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn explicit_windows_shells_use_fixed_executables() {
-        assert_eq!(
-            shell_command(LocalShell::PowerShell).unwrap(),
-            "powershell.exe"
-        );
-        assert_eq!(shell_command(LocalShell::Cmd).unwrap(), "cmd.exe");
-        assert!(matches!(
-            shell_command(LocalShell::Bash),
-            Err(TerminalError::UnsupportedTarget)
         ));
     }
 
