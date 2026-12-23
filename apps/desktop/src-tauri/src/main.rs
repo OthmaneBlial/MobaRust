@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bitwarden;
+mod external;
 mod highlight;
 mod logging;
 #[cfg(target_os = "macos")]
@@ -1101,24 +1102,7 @@ async fn session_log_open_folder(
             folder
         }
     };
-    open_folder(&folder)
-}
-
-/// Shows a local folder in Finder, Explorer or the Linux file manager.
-fn open_folder(folder: &Path) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let program = "/usr/bin/open";
-    #[cfg(windows)]
-    let program = "explorer.exe";
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let program = "xdg-open";
-    let mut child = std::process::Command::new(program)
-        .arg(folder)
-        .stdin(std::process::Stdio::null())
-        .spawn()
-        .map_err(|error| format!("The folder could not be opened: {error}"))?;
-    std::thread::spawn(move || child.wait());
-    Ok(())
+    external::open_folder(&folder)
 }
 
 #[tauri::command]
@@ -2986,6 +2970,7 @@ fn main() {
             highlight::highlight_lines,
             highlight::highlight_check,
             session_log_open_folder,
+            external::open_link,
             local_pick_folder,
             settings_get,
             settings_save,

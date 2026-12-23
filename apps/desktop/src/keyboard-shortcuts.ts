@@ -56,6 +56,7 @@ export function fixedShortcuts(): Array<[string, string]> {
     ["Broadcast input", formatShortcut("Mod+Shift+D")],
     ["Focus mode", formatShortcut("Mod+Shift+Enter")],
     ["Terminal text size", `${formatShortcut("Ctrl")} scroll, ${formatShortcut("Mod")} + / − / 0`],
+    ["Open a link in the terminal", `${formatShortcut("Mod")} click`],
     ...(mac ? [] : [["Copy / paste in terminal", "Ctrl Shift C / Ctrl Shift V"] as [string, string]]),
   ];
 }

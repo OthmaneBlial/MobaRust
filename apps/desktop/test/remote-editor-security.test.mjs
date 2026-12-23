@@ -17,7 +17,7 @@ import {
   formatSessionEnvironment,
   parseSessionEnvironment,
 } from "../src/session-environment.ts";
-import { createTerminalHttpLinkProvider, findTerminalHttpUrls } from "../src/terminal-links.ts";
+import { createTerminalHttpLinkProvider, findTerminalHttpUrls, linkLabel, misleadingHost, webAddress } from "../src/terminal-links.ts";
 import { isMultilineTerminalPaste, shouldConfirmTerminalPaste } from "../src/terminal-paste.ts";
 import { prepareTerminalPaste, settleTerminalWrites } from "../src/terminal-input.ts";
 import { MAX_TERMINAL_TITLE_LENGTH, sanitizeTerminalTitle } from "../src/terminal-title.ts";
@@ -433,7 +433,7 @@ for (const prefix of [["界", 2], ["e\u0301", 1]]) {
   let links;
   let activated;
   let requestedLine;
-  createTerminalHttpLinkProvider((index) => { requestedLine = index; return line; }, (value) => { activated = value; })
+  createTerminalHttpLinkProvider((index) => { requestedLine = index; return line; }, { activate: (_event, value) => { activated = value; } })
     .provideLinks(1, (value) => { links = value; });
   assert.equal(requestedLine, 0);
   assert.deepEqual(links?.[0]?.range, {
@@ -443,6 +443,19 @@ for (const prefix of [["界", 2], ["e\u0301", 1]]) {
   links?.[0]?.activate({}, "https://untrusted.invalid");
   assert.equal(activated, url);
 }
+
+for (const refused of ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "https://google.com@other.example/", "https://a\nb.example", "https://", "example.com", `https://example.com/${"a".repeat(2048)}`]) assert.equal(webAddress(refused), null, refused);
+const target = webAddress("https://docs.example.com/guide");
+for (const honest of ["documentation", "https://docs.example.com/other.html", "example.com", "www.example.com/a", "(docs.example.com)", "v1.2.30", "E0308", "docs.example.com:443", "bob@example.com"]) {
+  assert.equal(misleadingHost(honest, target), null, honest);
+}
+assert.equal(misleadingHost("http://localhost:8080", webAddress("http://localhost:8080/")), null);
+for (const [label, named] of [["https://google.com/docs.example.com", "google.com"], ["go to google.com now", "google.com"], ["GOOGLE.com:443", "google.com"], ["goo\u200bgle.com", "google.com"], ["https://google.com@docs.example.com", "google.com"], ["\uff47oogle\uff0ecom", "google.com"], ["192.0.2.10", "192.0.2.10"], ["d\u043ecs.example.com", "xn--dcs-sed.example.com"], ["docs.example.com.evil.example", "docs.example.com.evil.example"], ["http://localhost", "localhost"]]) {
+  assert.equal(misleadingHost(label, target), named, label);
+}
+// A link that wraps is judged by its whole word, whichever line was clicked.
+const wrapped = ["see https://goo", "gle.com/a next  "].map((value, index) => ({ isWrapped: index > 0, translateToString: (_trim, start, end) => value.slice(start, end) }));
+for (const range of [{ start: { x: 5, y: 1 }, end: { x: 15, y: 1 } }, { start: { x: 1, y: 2 }, end: { x: 9, y: 2 } }]) assert.equal(linkLabel({ getLine: (index) => wrapped[index] }, range), "https://google.com/a");
 
 assert.equal(terminalFontSizeAfterZoom(13, "increase"), 14);
 assert.equal(terminalFontSizeAfterZoom(8, "decrease"), 8);

@@ -6,14 +6,12 @@ import { readClipboardText, terminalRightClick } from "./clipboard";
 import { DETACHED_INIT, DETACHED_MESSAGE, DETACHED_OPTIONS, DETACHED_OUTPUT, type DetachedInit, type DetachedMessage, type DetachedOptions } from "./detached-windows";
 import { matchesShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
 import { matchHighlights } from "./terminal-behavior";
-import { keepFollowing } from "./terminal-follow";
+import { addTerminalFeatures } from "./terminal-features";
 import { createHighlighter } from "./terminal-highlight";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
-import { createTerminalHttpLinkProvider } from "./terminal-links";
 import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { createWheelZoom } from "./terminal-zoom";
-import { confirmAction } from "./text-prompt";
 
 /** The whole content of a window that shows one terminal of the main window. */
 export function DetachedTerminal({ id }: { id: string }) {
@@ -33,7 +31,7 @@ export function DetachedTerminal({ id }: { id: string }) {
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(host);
-    const stopFollowing = keepFollowing(terminal);
+    const removeFeatures = addTerminalFeatures(terminal);
     const highlighter = createHighlighter(terminal, matchHighlights);
 
     const apply = (next: DetachedOptions) => {
@@ -105,10 +103,6 @@ export function DetachedTerminal({ id }: { id: string }) {
     };
     const onWheel = createWheelZoom(mac, (action) => void send({ kind: "zoom", action }));
     const selectionCopy = terminal.onSelectionChange(() => { if (current?.behavior.copyOnSelect && terminal.hasSelection()) void copy(); });
-    const links = terminal.registerLinkProvider(createTerminalHttpLinkProvider(
-      (line) => terminal.buffer.active.getLine(line),
-      async (url) => { if (await confirmAction(`Open this external URL?\n\n${url}`) && !disposed) window.open(url, "_blank", "noopener,noreferrer"); },
-    ));
     host.addEventListener("paste", onPaste, true);
     host.addEventListener("contextmenu", onContextMenu, true);
     host.addEventListener("wheel", onWheel, { capture: true, passive: false });
@@ -148,9 +142,8 @@ export function DetachedTerminal({ id }: { id: string }) {
       observer.disconnect();
       input.dispose();
       selectionCopy.dispose();
-      links.dispose();
+      removeFeatures();
       highlighter.dispose();
-      stopFollowing();
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("contextmenu", onContextMenu, true);
       host.removeEventListener("wheel", onWheel, true);

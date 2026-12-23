@@ -9,13 +9,11 @@ import type { DesktopProtocol, RemoteDesktopConnectRequest } from "./connection-
 import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
 import { matchHighlights, type TerminalBehavior } from "./terminal-behavior";
-import { keepFollowing } from "./terminal-follow";
+import { addTerminalFeatures } from "./terminal-features";
 import { createHighlighter, type Highlighter } from "./terminal-highlight";
 import { listenTerminalInput } from "./terminal-input";
-import { createTerminalHttpLinkProvider } from "./terminal-links";
 import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
 import { createWheelZoom } from "./terminal-zoom";
-import { confirmAction } from "./text-prompt";
 import type { DetachedSize, LocalTerminalTarget, TerminalStatus } from "./workspace-terminal";
 
 type TerminalOutputEvent = {
@@ -153,7 +151,7 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
     const searchAddon = new SearchAddon({ highlightLimit: 1000 });
     terminal.loadAddon(searchAddon);
     terminal.open(host);
-    const stopFollowing = keepFollowing(terminal);
+    const removeFeatures = addTerminalFeatures(terminal);
     const title = terminal.onTitleChange((value) => onTitleChange(workspaceId, value));
     const bell = terminal.onBell(() => onBell(workspaceId));
     const selectionCopy = terminal.onSelectionChange(() => {
@@ -161,12 +159,6 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
       if (behaviorRef.current.copyOnSelect && selection) void navigator.clipboard?.writeText(selection).catch(() => undefined);
     });
     const searchResults = searchAddon.onDidChangeResults((event) => onSearchResults(workspaceId, event.resultIndex, event.resultCount));
-    const terminalLinks = terminal.registerLinkProvider(createTerminalHttpLinkProvider(
-      (bufferLineNumber) => terminal.buffer.active.getLine(bufferLineNumber),
-      async (url) => {
-        if (await confirmAction(`Open this external URL?\n\n${url}`) && !disposed) window.open(url, "_blank", "noopener,noreferrer");
-      },
-    ));
     const highlighter = IS_TAURI ? createHighlighter(terminal, matchHighlights) : null;
     highlighterRef.current = highlighter;
     highlighter?.update(behaviorRef.current.highlighting, terminalOptionsRef.current.theme);
@@ -355,9 +347,8 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
       bell.dispose();
       selectionCopy.dispose();
       searchResults.dispose();
-      terminalLinks.dispose();
+      removeFeatures();
       highlighter?.dispose();
-      stopFollowing();
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("contextmenu", onContextMenu, true);
       host.removeEventListener("wheel", onWheel, true);
