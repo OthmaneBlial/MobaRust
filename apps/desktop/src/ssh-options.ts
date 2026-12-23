@@ -1,7 +1,13 @@
 /** What an SSH session asks for beyond address and sign-in, as `SshOptions` in the core knows it. */
 export type SshOptions = {
   proxy?: Proxy | null;
+  agent_forwarding?: boolean;
 };
+
+/** What the status bar says about an open connection. */
+export function sshNotes(options: SshOptions | undefined): string[] {
+  return options?.agent_forwarding ? ["agent forwarded"] : [];
+}
 
 export type ProxyServer = { host: string; port: number; username?: string | null; credential_ref?: string | null };
 

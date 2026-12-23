@@ -1183,7 +1183,10 @@ impl SessionStore {
                 telnet_profile: None,
                 remote_desktop_profile: None,
                 options: SessionOptions {
-                    ssh: SshOptions { proxy },
+                    ssh: SshOptions {
+                        proxy,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
             };

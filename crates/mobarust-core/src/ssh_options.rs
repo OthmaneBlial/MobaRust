@@ -12,6 +12,9 @@ pub struct SshOptions {
     /// How the first connection of the session leaves this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proxy: Option<Proxy>,
+    /// Programs on the server may ask the agent of this computer to sign.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub agent_forwarding: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

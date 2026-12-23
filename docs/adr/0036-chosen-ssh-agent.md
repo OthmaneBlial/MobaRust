@@ -28,4 +28,20 @@ Each reconnect makes a new session identifier and therefore a new binding.
 
 Connecting to the agent times out after 5 seconds. An approval may take up to
 120 seconds, which leaves time to confirm on a phone. Agents without support for
-the extension need the option turned off. Agent forwarding is not offered.
+the extension need the option turned off.
+
+## Agent forwarding
+
+Added on 2026-12-23. A session can let its server use the agent, for a second `ssh`
+or `git` there. It is off by default, set for each session, and the form says what it
+means: whoever has full rights on the server can use the keys while the connection is
+open. The status bar of the terminal shows it.
+
+- The server gets the agent that the session signs in with, or the one of the system.
+- Only the target of the session gets it, never a jump host.
+- A server that opens an agent channel without the option is refused.
+- Before a request reaches the agent, MobaRust binds that agent connection to the
+  server and marks it as forwarded, as OpenSSH does. An agent can then limit a key to
+  certain hosts. With **Require session binding**, an agent that refuses gets no request.
+- A server uses at most 16 agent connections at the same time.
+- `ForwardAgent` in an imported OpenSSH file stays off and is listed in the report.

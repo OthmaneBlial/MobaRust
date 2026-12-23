@@ -30,9 +30,11 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+mod agent_forwarding;
 mod proxy;
 mod rsa;
 
+use agent_forwarding::ForwardedAgent;
 pub use proxy::{ProxyError, SshProxy, SshProxyServer};
 
 /// Keep a hostile keyboard-interactive server from multiplying a secret into
@@ -751,6 +753,8 @@ pub struct SshExtras {
     /// How this connection leaves the computer. Hops after the first one travel
     /// inside the hop before them and have none.
     pub proxy: Option<SshProxy>,
+    /// Programs on the server may ask the agent of this computer to sign.
+    pub agent_forwarding: bool,
 }
 
 pub struct SshConnectOptions {
@@ -827,6 +831,7 @@ struct ClientHandler {
     forwarded_channels: mpsc::Sender<SshForwardedChannel>,
     x11_channels: mpsc::Sender<SshX11Channel>,
     x11_enabled: bool,
+    forwarded_agent: Option<ForwardedAgent>,
     session_binding: SessionBinding,
 }
 
@@ -931,6 +936,29 @@ impl client::Handler for ClientHandler {
         }
     }
 
+    fn server_channel_open_agent_forward(
+        &mut self,
+        channel: Channel<client::Msg>,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> impl std::future::Future<Output = Result<(), Self::Error>> + Send {
+        let refused = match &self.forwarded_agent {
+            Some(agent) => {
+                agent.serve(channel, reply, &self.session_binding);
+                None
+            }
+            None => Some(reply),
+        };
+        async move {
+            if let Some(reply) = refused {
+                reply
+                    .reject(ChannelOpenFailure::AdministrativelyProhibited)
+                    .await;
+            }
+            Ok(())
+        }
+    }
+
     fn server_channel_open_x11(
         &mut self,
         channel: Channel<client::Msg>,
@@ -976,6 +1004,7 @@ pub struct SshConnection {
     environment: Vec<(String, String)>,
     startup_directory: Option<String>,
     startup_command: Option<String>,
+    agent_forwarding: bool,
 }
 
 // A global forward request can take effect even if its reply future is dropped.
@@ -1481,6 +1510,7 @@ impl SshConnection {
             environment,
             startup_directory,
             startup_command,
+            agent_forwarding: options.extras.agent_forwarding,
         })
     }
 
@@ -1546,6 +1576,19 @@ impl SshConnection {
                 wait_for_channel_request(
                     &mut channel,
                     "X11 forwarding",
+                    &mut pending_output,
+                    &mut buffered_bytes,
+                )
+                .await?;
+            }
+            if self.agent_forwarding {
+                channel
+                    .agent_forward(true)
+                    .await
+                    .map_err(SshError::Channel)?;
+                wait_for_channel_request(
+                    &mut channel,
+                    "agent forwarding",
                     &mut pending_output,
                     &mut buffered_bytes,
                 )
@@ -2337,14 +2380,25 @@ fn validate_fingerprint_options(options: &SshFingerprintOptions) -> Result<(), S
 }
 
 fn connection_parts(options: &SshConnectOptions) -> ConnectionParts {
-    connection_parts_for(
+    let mut parts = connection_parts_for(
         &options.host,
         options.port,
         options.host_key_policy.clone(),
         false,
         options.keepalive_interval,
         options.x11.is_some(),
-    )
+    );
+    parts.handler.forwarded_agent = options.extras.agent_forwarding.then(|| {
+        ForwardedAgent::new(match &options.credentials {
+            SshCredentials::AgentSocket {
+                path,
+                require_binding,
+                ..
+            } => Some((path.clone(), *require_binding)),
+            _ => None,
+        })
+    });
+    parts
 }
 
 fn inspection_connection_parts(options: &SshFingerprintOptions) -> ConnectionParts {
@@ -2382,6 +2436,7 @@ fn connection_parts_for(
         forwarded_channels: forwarded_sender,
         x11_channels: x11_sender,
         x11_enabled,
+        forwarded_agent: None,
         session_binding: Arc::clone(&session_binding),
     };
     let config = Arc::new(client::Config {

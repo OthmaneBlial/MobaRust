@@ -620,6 +620,7 @@ button:not(:disabled) { cursor: pointer; }
 .remote-files-docked :is(.transfer-panel-heading, .transfer-row) { padding-inline: 8px; }
 .terminal-statusbar { flex: 0 0 auto; min-height: 22px; font-size: 10.5px; }
 .terminal-statusbar .terminal-log { border-color: var(--line-strong); background: none; color: var(--text); }
+.terminal-statusbar .terminal-status-note { color: var(--text); }
 .terminal-statusbar .terminal-log-failed { border-color: currentColor; color: var(--coral); }
 .right-rail { min-height: 0; padding: 12px; overflow-y: auto; }
 .floating-sidebar-button { z-index: 5; }

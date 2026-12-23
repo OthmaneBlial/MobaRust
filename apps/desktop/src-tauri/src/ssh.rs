@@ -1945,7 +1945,10 @@ async fn connect_transport(
         environment: request.environment.clone(),
         startup_directory: request.startup_directory.clone(),
         startup_command: request.startup_command.clone(),
-        extras: SshExtras::default(),
+        extras: SshExtras {
+            agent_forwarding: request.ssh.agent_forwarding,
+            ..Default::default()
+        },
     };
     let mut jump_options = Vec::with_capacity(request.jump_hosts.len());
     for jump in &request.jump_hosts {

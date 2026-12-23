@@ -12,7 +12,8 @@ import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS } from "./saved-session";
 import { AgentSocketFields } from "./SessionEditor";
 import { parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
-import { type Proxy, proxyDraft, proxyFromDraft } from "./ssh-options";
+import { SshSwitches } from "./SshSwitches";
+import { type Proxy, proxyDraft, proxyFromDraft, type SshOptions } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { readUiPref, writeUiPref } from "./workspace-layout";
 
@@ -71,6 +72,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
   const [x11SingleConnection, setX11SingleConnection] = useState(false);
   const [serverAliveInterval, setServerAliveInterval] = useState("");
   const [environmentText, setEnvironmentText] = useState("");
+  const [sshOptions, setSshOptions] = useState<SshOptions>({});
   const [proxyForm, setProxyForm] = useState(() => proxyDraft(null));
   const [jumpHost, setJumpHost] = useState("");
   const [jumpPort, setJumpPort] = useState("22");
@@ -228,7 +230,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
       x11: x11Enabled ? { display: x11Display.trim(), singleConnection: x11SingleConnection } : undefined,
       serverAliveInterval: parsedServerAliveInterval,
       environment,
-      ssh: proxy && { proxy },
+      ssh: { ...sshOptions, proxy },
       jumpHosts,
       cols: 120,
       rows: 32,
@@ -410,6 +412,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                         </label>
                       </>
                     )}
+                    <SshSwitches options={sshOptions} onChange={setSshOptions} />
                     <label className="quick-connect-wide">
                       Known hosts file <span className="optional">optional</span>
                       <input value={knownHostsPath} onChange={(event) => setKnownHostsPath(event.target.value)} placeholder="/path/to/known_hosts" />

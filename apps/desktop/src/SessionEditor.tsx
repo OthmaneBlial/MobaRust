@@ -12,6 +12,7 @@ import { parseRemoteDesktopProfile, supportsNativeRdpClipboard } from "./remote-
 import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, type SessionOptions } from "./saved-session";
 import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
+import { SshSwitches } from "./SshSwitches";
 import { proxyDraft, proxyFromDraft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { sessionAccentOptions, type SessionAccent } from "./workspace-layout";
@@ -22,7 +23,7 @@ export function AgentSocketFields({ path, requireBinding, onPath, onRequireBindi
     <label className="quick-connect-wide">
       {windows ? "Agent pipe" : "Agent socket"}
       <input required spellCheck={false} value={path} onChange={(event) => onPath(event.target.value)} placeholder={windows ? "\\\\.\\pipe\\example-ssh-agent" : "~/.ssh/agent.sock"} />
-      <small>Only this agent is used. MobaRust never forwards it to the server.</small>
+      <small>Only this agent is used.</small>
     </label>
     <label className="quick-connect-wide quick-connect-check-row">
       <input type="checkbox" checked={requireBinding} onChange={(event) => onRequireBinding(event.target.checked)} />
@@ -260,6 +261,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
 
   const connection = <div className="session-editor-grid">
     <ProxyFields draft={proxy} onChange={setProxy} />
+    <SshSwitches options={options.ssh ?? {}} onChange={(ssh) => changeOptions({ ssh })} />
     <label className="quick-connect-wide">
       Keepalive interval <span className="optional">optional · seconds</span>
       <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
