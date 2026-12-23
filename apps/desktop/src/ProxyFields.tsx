@@ -1,4 +1,4 @@
-import { BitwardenPicker } from "./Bitwarden";
+import { PasswordPicker } from "./PasswordPicker";
 import { PROXY_PORTS, type ProxyDraft } from "./ssh-options";
 
 /** How a connection leaves this computer. */
@@ -37,7 +37,7 @@ export function ProxyFields({ draft, onChange }: { draft: ProxyDraft; onChange: 
         <input value={draft.credentialRef} onChange={(event) => change({ credentialRef: event.target.value })} placeholder="proxy-password" autoComplete="off" spellCheck={false} />
       </label>
       {draft.username.trim() && <>
-        <div className="quick-connect-wide"><BitwardenPicker onPick={(item) => change({ credentialRef: item.credentialId })} /></div>
+        <div className="quick-connect-wide"><PasswordPicker onPick={(item) => change({ credentialRef: item.credentialId })} /></div>
         <small className="quick-connect-wide">This login reaches the proxy without encryption. That is how these proxies work.</small>
       </>}
     </>}

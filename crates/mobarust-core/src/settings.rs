@@ -199,6 +199,8 @@ pub struct AppSettings {
     // can still read the file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub monitoring_servers: Vec<MonitoringServer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_logins: Vec<SavedLogin>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub logging: LoggingSettings,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -209,6 +211,24 @@ pub struct AppSettings {
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
+}
+
+/// One login that many sessions use. Its password is in the vault as
+/// `login.<id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedLogin {
+    pub id: Uuid,
+    pub name: String,
+    pub username: String,
+}
+
+impl SavedLogin {
+    fn is_valid(&self) -> bool {
+        [&self.name, &self.username].into_iter().all(|text| {
+            !text.trim().is_empty() && text.len() <= 200 && !text.chars().any(char::is_control)
+        })
+    }
 }
 
 /// A central Splunk or PRTG server. Its API key is in the vault, not here.
@@ -261,6 +281,9 @@ pub enum SettingsValidationError {
     InvalidScanConcurrency,
     #[error("a monitoring server needs an address like https://prtg.example.com")]
     InvalidMonitoringServer,
+    #[error("a saved login needs a name and a username")]
+    InvalidSavedLogin,
+
     #[error("only 20 monitoring servers can be saved")]
     TooManyMonitoringServers,
     #[error("{0}")]
@@ -305,6 +328,9 @@ impl AppSettings {
         }
         for server in &self.monitoring_servers {
             server.validate()?;
+        }
+        if self.saved_logins.len() > 500 || !self.saved_logins.iter().all(SavedLogin::is_valid) {
+            return Err(SettingsValidationError::InvalidSavedLogin);
         }
         self.logging
             .validate()
@@ -499,6 +525,7 @@ mod tests {
         }
         let saved = serde_json::to_string(&AppSettings::default()).unwrap();
         assert!(!saved.contains("monitoringServers"));
+        assert!(!saved.contains("savedLogins"));
         assert!(!saved.contains("logging"));
     }
 

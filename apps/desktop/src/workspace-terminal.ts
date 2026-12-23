@@ -27,7 +27,13 @@ export function localShellLabel(target: LocalTerminalTarget | undefined): string
 
 export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
 
-export type TerminalOrigin = { hue?: string; savedId?: string };
+export type TerminalOrigin = { hue?: string; savedId?: string; /** The tab this connection takes over. */ replaces?: string };
+
+/** The ended tab of the same saved session, which a new connection takes over. */
+export function droppedTab(tabs: WorkspaceTerminal[], savedId: string | null | undefined, replaces?: string): WorkspaceTerminal | undefined {
+  return tabs.find(({ id }) => id === replaces)
+    ?? tabs.find((tab) => savedId && (tab.savedId ?? tab.profileId) === savedId && tab.remoteProtocol && (tab.status === "closed" || tab.status === "error"));
+}
 
 export type WorkspaceTerminal = {
   id: string;

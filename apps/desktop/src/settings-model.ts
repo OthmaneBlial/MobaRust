@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { SavedLogin } from "./saved-logins";
 import type { MonitoringServer } from "./MonitoringServers";
 import type { Highlighting } from "./terminal-highlight";
 import type { OwnColorScheme } from "./color-schemes";
@@ -48,6 +49,7 @@ export type AppSettings = {
     scanConcurrency: number;
   };
   monitoringServers?: MonitoringServer[];
+  savedLogins?: SavedLogin[];
   logging: LoggingSettings;
   highlight: Highlighting;
   /** Left out of the file while there are none. */

@@ -447,6 +447,7 @@ pub struct SshManager {
     remote_forwards: Arc<Mutex<HashMap<String, String>>>,
     transfer_slots: Arc<Semaphore>,
     shutdown: watch::Sender<bool>,
+    network: watch::Sender<()>,
     authentication: Arc<Mutex<HashMap<String, PendingAuthentication>>>,
 }
 
@@ -459,6 +460,7 @@ impl Default for SshManager {
             remote_forwards: Arc::new(Mutex::new(HashMap::new())),
             transfer_slots: Arc::new(Semaphore::new(3)),
             shutdown: watch::channel(false).0,
+            network: watch::channel(()).0,
             authentication: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -762,6 +764,11 @@ impl TransferJob {
 }
 
 impl SshManager {
+    /// Asks every server now whether it is still there.
+    pub fn check_connections(&self) {
+        self.network.send_replace(());
+    }
+
     pub async fn connect(
         &self,
         app: AppHandle,
@@ -2210,8 +2217,13 @@ fn next_shell_reconnect_count(previous: u8, shell_lifetime: Duration, limit: u8)
     (previous < limit).then(|| previous + 1)
 }
 
+/// A missing network is waited for up to an hour before the attempts count.
+const NETWORK_WAIT: Duration = Duration::from_secs(5);
+const NETWORK_WAITS: u16 = 720;
+
 async fn reconnect_with_backoff<T, Before, Attempt, AttemptFuture, Delay>(
     close: &mut watch::Receiver<bool>,
+    network: &mut watch::Receiver<()>,
     initial_error: String,
     attempts: u8,
     mut before_attempt: Before,
@@ -2225,7 +2237,10 @@ where
     Delay: Fn(u8) -> Duration,
 {
     let mut last_error = initial_error;
-    for attempt_number in 1..=attempts {
+    let mut attempt_number = 1;
+    let mut waited = 0;
+    let mut network_is_missing = false;
+    while attempt_number <= attempts {
         if *close.borrow() {
             return ReconnectOutcome::Cancelled;
         }
@@ -2237,7 +2252,13 @@ where
                 }
                 continue;
             }
-            _ = tokio::time::sleep(delay_for(attempt_number)) => {}
+            // The computer woke up or has a network again.
+            Ok(()) = network.changed() => {}
+            _ = tokio::time::sleep(if network_is_missing {
+                NETWORK_WAIT
+            } else {
+                delay_for(attempt_number)
+            }) => {}
         }
 
         let result = tokio::select! {
@@ -2274,6 +2295,14 @@ where
                     };
                 }
                 last_error = error.to_string();
+                // Without a network a try says nothing about the server.
+                network_is_missing = waited < NETWORK_WAITS
+                    && matches!(&error, SshManagerError::Transport(error) if error.is_network_missing());
+                if network_is_missing {
+                    waited += 1;
+                } else {
+                    attempt_number += 1;
+                }
             }
         }
     }
@@ -2355,6 +2384,7 @@ async fn run_remote_session(
     let mut shell_started_at = Instant::now();
     let mut reconnects_since_stable_shell = 0;
     let mut workers = JoinSet::new();
+    let mut network = manager.network.subscribe();
     let mut tap = Tap::open(
         &app,
         &terminal_id,
@@ -2370,20 +2400,25 @@ async fn run_remote_session(
     }
 
     'session: loop {
-        let shell_result = run_shell_once(
-            &app,
-            &manager,
-            &terminal_id,
-            &connection,
-            &mut reader,
-            &writer,
-            &mut commands,
-            &mut close,
-            &mut size,
-            &mut workers,
-            &mut tap,
-        )
-        .await;
+        network.mark_unchanged();
+        let shell_result = tokio::select! {
+            result = run_shell_once(
+                &app,
+                &manager,
+                &terminal_id,
+                &connection,
+                &mut reader,
+                &writer,
+                &mut commands,
+                &mut close,
+                &mut size,
+                &mut workers,
+                &mut tap,
+            ) => result,
+            () = found_dead(&connection, &mut network) => ShellRunResult::Lost(
+                "the server did not answer after the computer woke up or changed its network".into(),
+            ),
+        };
         tap.interrupt();
         let discarded = manager
             .retire_command_queue(
@@ -2440,6 +2475,7 @@ async fn run_remote_session(
                 }
                 let outcome = reconnect_with_backoff(
                     &mut close,
+                    &mut network,
                     error,
                     request.reconnect_attempts,
                     |attempt, last_error| {
@@ -2814,6 +2850,35 @@ fn spawn_session_tunnel(
         command => return Some(command),
     }
     None
+}
+
+/// Returns when a check after a wake-up or network change gets no answer.
+async fn found_dead(connection: &SshConnection, network: &mut watch::Receiver<()>) {
+    loop {
+        if network.changed().await.is_err() {
+            return std::future::pending().await;
+        }
+        if !connection.responds(Duration::from_secs(8)).await {
+            return;
+        }
+    }
+}
+
+/// A lost connection looks open after sleep, so ask every server at once.
+pub fn watch_for_wake(manager: SshManager) {
+    const TICK: Duration = Duration::from_secs(5);
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let before = std::time::SystemTime::now();
+            tokio::time::sleep(TICK).await;
+            if before
+                .elapsed()
+                .is_ok_and(|passed| passed > TICK + Duration::from_secs(10))
+            {
+                manager.check_connections();
+            }
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6549,6 +6614,7 @@ mod tests {
                 let mut attempted = Vec::new();
                 let result = reconnect_with_backoff(
                     &mut close,
+                    &mut watch::channel(()).1,
                     "shell channel closed".to_owned(),
                     3,
                     |attempt, _error| attempted.push(attempt),
@@ -6595,6 +6661,7 @@ mod tests {
         let mut attempts = Vec::new();
         let result = reconnect_with_backoff(
             &mut close,
+            &mut watch::channel(()).1,
             "shell channel closed".to_owned(),
             3,
             |attempt, error| attempts.push((attempt, error.to_owned())),
@@ -6622,6 +6689,44 @@ mod tests {
                 last_error
             } if last_error == "invalid SSH request: fixture failure 3"
         ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_network_does_not_use_up_the_attempts() {
+        let (_close_sender, mut close) = watch::channel(false);
+        let (network, mut changes) = watch::channel(());
+        let tries = std::cell::Cell::new(0);
+        let started = tokio::time::Instant::now();
+        let outcome = reconnect_with_backoff(
+            &mut close,
+            &mut changes,
+            "lost".into(),
+            2,
+            |_, _| {},
+            |_| {
+                tries.set(tries.get() + 1);
+                let count = tries.get();
+                if count == 20 {
+                    network.send_replace(());
+                }
+                async move {
+                    if count <= 20 {
+                        Err(mobarust_ssh::SshError::HostUnreachable.into())
+                    } else {
+                        Err::<(), _>(mobarust_ssh::SshError::ConnectionRefused.into())
+                    }
+                }
+            },
+            |_| Duration::from_secs(1),
+        )
+        .await;
+        assert!(matches!(
+            outcome,
+            ReconnectOutcome::Failed { attempts: 2, .. }
+        ));
+        assert_eq!(tries.get(), 22);
+        // The first try and the last after 1 s, 19 waits of 5 s, one cut short.
+        assert_eq!(started.elapsed().as_secs(), 1 + 19 * 5 + 1);
     }
 
     #[test]
@@ -6691,6 +6796,7 @@ mod tests {
         let (_close_sender, mut close) = watch::channel(false);
         let result = reconnect_with_backoff(
             &mut close,
+            &mut watch::channel(()).1,
             "shell channel closed".to_owned(),
             3,
             |_attempt, _error| {},
@@ -6724,6 +6830,7 @@ mod tests {
             let mut started_sender = Some(started_sender);
             reconnect_with_backoff(
                 &mut close,
+                &mut watch::channel(()).1,
                 "shell channel closed".to_owned(),
                 3,
                 move |_attempt, _error| {

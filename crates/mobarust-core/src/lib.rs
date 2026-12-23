@@ -39,8 +39,8 @@ pub use session::{
 };
 pub use settings::{
     AppSettings, AppearanceSettings, GeneralSettings, KeyboardSettings, MonitoringServer,
-    MonitoringServerKind, NetworkSettings, SettingsValidationError, SshSettings, TerminalSettings,
-    ThemePreference,
+    MonitoringServerKind, NetworkSettings, SavedLogin, SettingsValidationError, SshSettings,
+    TerminalSettings, ThemePreference,
 };
 pub use sign_in::{MAX_SIGN_IN_STEPS, SignInStep, sign_in_steps_are_valid};
 pub use snippet::{SnippetRecord, SnippetValidationError};

@@ -1037,3 +1037,11 @@ label small { font-size: 11px; }
 .sign-in-steps > div { display: grid; grid-template-columns: 1fr 120px 1fr auto; gap: 8px; align-items: end; margin-bottom: 10px; }
 .sign-in-steps > button + p { margin: 10px 0 0; }
 @media (max-width: 760px) { .sign-in-steps > div { grid-template-columns: 1fr 1fr; } }
+
+.password-sources { margin-top: 12px; }
+.password-sources > label, .bitwarden-panel > label { display: grid; gap: 5px; color: var(--muted); font: 12px/1.4 inherit; letter-spacing: 0; text-transform: none; }
+.password-sources > label > select { height: 34px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--term-bg); color: var(--text); }
+.credential-modal-body > h3 { margin: 0; font-size: 13px; }
+
+.password-hint { position: fixed; z-index: 20; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--panel-raised); color: var(--muted); font-size: 11.5px; pointer-events: none; }
+.password-hint.warning { color: var(--text); }

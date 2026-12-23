@@ -5,12 +5,14 @@ mod bitwarden;
 mod clipboard;
 mod external;
 mod highlight;
+mod keyboard;
 mod local_shells;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_quit;
 mod monitoring_servers;
 mod network;
+mod password_managers;
 mod programs;
 mod remote_desktop;
 mod serial;
@@ -40,6 +42,7 @@ use mobarust_vault::{
     CredentialId, CredentialLookup, PlatformVault, PortableVault, SecretMaterial, VaultError,
 };
 use network::{NetworkManager, NetworkScanRequest};
+use password_managers::{ManagedItem, ManagerStatus, PasswordManagers};
 use remote_desktop::{
     RemoteDesktopConnectRequest, RemoteDesktopConnectResponse, RemoteDesktopManager, helper_program,
 };
@@ -273,6 +276,7 @@ struct PortableVaultState {
 struct CredentialResolver {
     platform: PlatformVault,
     bitwarden: Bitwarden,
+    managers: PasswordManagers,
     portable: Arc<Mutex<Option<PortableVault>>>,
 }
 
@@ -286,6 +290,12 @@ impl CredentialLookup for CredentialResolver {
         if let Some(item) = bitwarden::item_id(credential_id) {
             return tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(self.bitwarden.password(item))
+            })
+            .map_err(VaultError::External);
+        }
+        if let Some(reference) = password_managers::reference(credential_id) {
+            return tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(self.managers.password(reference))
             })
             .map_err(VaultError::External);
         }
@@ -1327,6 +1337,46 @@ async fn monitoring_server_read(
     monitoring_servers::read(&server, key).await
 }
 
+#[tauri::command]
+fn ssh_check_connections(manager: State<'_, SshManager>) {
+    manager.check_connections();
+}
+
+/// The keyboard layout, for password fields. Not async: macOS answers only on
+/// the main thread, where Tauri runs such commands.
+#[tauri::command]
+fn keyboard_layout() -> Option<String> {
+    keyboard::layout()
+}
+
+#[tauri::command]
+fn password_manager_status(managers: State<'_, PasswordManagers>, manager: &str) -> ManagerStatus {
+    managers.status(manager)
+}
+
+#[tauri::command]
+async fn password_manager_items(
+    managers: State<'_, PasswordManagers>,
+    manager: String,
+) -> Result<Vec<ManagedItem>, String> {
+    managers.items(&manager).await
+}
+
+#[tauri::command]
+async fn keepassxc_unlock(
+    managers: State<'_, PasswordManagers>,
+    path: String,
+    key_file: Option<String>,
+    payload: PortableVaultPassphraseRequest,
+) -> Result<Vec<ManagedItem>, String> {
+    managers.unlock(path, key_file, payload.passphrase).await
+}
+
+#[tauri::command]
+fn keepassxc_lock(managers: State<'_, PasswordManagers>) {
+    managers.lock();
+}
+
 /// Shows a saved password in a system dialog, so the renderer can ask for it
 /// to be displayed but never receives it.
 #[tauri::command]
@@ -1913,11 +1963,15 @@ struct SshConnectFailure {
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     observed_host_key: Option<SshHostKeyInspection>,
+    /// The saved password that the server did not accept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refused_credential: Option<String>,
 }
 
 impl SshConnectFailure {
     fn new(
         error: SshManagerError,
+        credential: Option<String>,
         untrusted_target: Option<(String, u16)>,
         untrusted_jumps: &[(String, u16)],
     ) -> Self {
@@ -1949,9 +2003,16 @@ impl SshConnectFailure {
             }),
             _ => None,
         };
+        let refused_credential = credential.filter(|_| {
+            matches!(
+                error,
+                SshManagerError::Transport(SshError::AuthenticationRejected)
+            )
+        });
         Self {
             message: error.to_string(),
             observed_host_key,
+            refused_credential,
         }
     }
 }
@@ -1965,6 +2026,16 @@ async fn ssh_connect(
     auth_events: tauri::ipc::Channel<ssh::SshAuthEvent>,
 ) -> Result<ssh::SshConnectResponse, SshConnectFailure> {
     let vault: Arc<dyn CredentialLookup> = Arc::new(vault.inner().clone());
+    // With jump hosts the refused password may be another one.
+    let credential = match &request.auth {
+        ssh::SshAuthRequest::Password { credential_id }
+        | ssh::SshAuthRequest::KeyboardInteractive { credential_id }
+            if request.jump_hosts.is_empty() =>
+        {
+            Some(credential_id.clone())
+        }
+        _ => None,
+    };
     let untrusted_target = (request.known_hosts_path.is_none()
         && request.pinned_fingerprint.is_none())
     .then(|| (request.host.clone(), request.port));
@@ -1977,7 +2048,9 @@ async fn ssh_connect(
     manager
         .connect(app, vault, request, auth_events)
         .await
-        .map_err(|error| SshConnectFailure::new(error, untrusted_target, &untrusted_jumps))
+        .map_err(|error| {
+            SshConnectFailure::new(error, credential, untrusted_target, &untrusted_jumps)
+        })
 }
 
 #[tauri::command]
@@ -2939,9 +3012,13 @@ fn main() {
             app.manage(platform_vault.clone());
             let bitwarden = Bitwarden::default();
             app.manage(bitwarden.clone());
+            let managers = PasswordManagers::default();
+            app.manage(managers.clone());
+            ssh::watch_for_wake(app.state::<SshManager>().inner().clone());
             app.manage(CredentialResolver {
                 platform: platform_vault,
                 bitwarden,
+                managers,
                 portable: Arc::clone(&portable_vault),
             });
             app.manage(SessionLogs::new(&data_dir));
@@ -3040,6 +3117,10 @@ fn main() {
             bitwarden_unlock,
             bitwarden_lock,
             bitwarden_items,
+            password_manager_status,
+            password_manager_items,
+            keepassxc_unlock,
+            keepassxc_lock,
             snippet_list,
             snippet_save,
             snippet_delete,
@@ -3075,6 +3156,8 @@ fn main() {
             ssh_resize,
             ssh_close,
             ssh_attach,
+            ssh_check_connections,
+            keyboard_layout,
             ssh_list_directory,
             remote_editor_set_open,
             ssh_open_remote_text_file,
@@ -3199,10 +3282,19 @@ mod tests {
         let rejection = || SshError::HostKeyRejected {
             fingerprint: "SHA256:fixture".into(),
         };
-        let first = SshConnectFailure::new(rejection().into(), target(), &[]);
+        let first =
+            SshConnectFailure::new(rejection().into(), Some("router".into()), target(), &[]);
+        assert!(first.refused_credential.is_none());
+        let refused = SshConnectFailure::new(
+            SshError::AuthenticationRejected.into(),
+            Some("router".into()),
+            None,
+            &[],
+        );
+        assert_eq!(refused.refused_credential.as_deref(), Some("router"));
         assert_eq!(first.observed_host_key.unwrap().port, 22633);
         assert!(
-            SshConnectFailure::new(rejection().into(), None, &[])
+            SshConnectFailure::new(rejection().into(), None, None, &[])
                 .observed_host_key
                 .is_none()
         );
@@ -3214,6 +3306,7 @@ mod tests {
                     fingerprint: "SHA256:jump".into(),
                 }
                 .into(),
+                None,
                 target(),
                 untrusted,
             )

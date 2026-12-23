@@ -39,7 +39,9 @@ import { boundedRemoteDesktopSize, enqueueRemoteDesktopPointer, mapRemoteDesktop
 import { startSessionDrag, type SessionDrop } from "./session-drag";
 import { TipsDialog } from "./TipsDialog";
 import { TransferBar } from "./TransferBar";
-import { BitwardenPanel } from "./Bitwarden";
+import { PasswordSources } from "./PasswordPicker";
+import { renewPassword } from "./renew-password";
+import { managerOf, SavedLoginsContext, type SavedLogin, withUsername } from "./saved-logins";
 import { showSavedPassword } from "./credentials";
 import { RemoteMonitorView, type MonitoredTerminal } from "./RemoteMonitor";
 import type { MonitoringServer } from "./MonitoringServers";
@@ -79,7 +81,7 @@ import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, d
 import { type ConnectionTarget, type DesktopProtocol, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
-import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -355,7 +357,7 @@ type SshHostKeyInspection = {
   port: number;
   fingerprint: string;
 };
-type SshConnectFailure = { message: string; observedHostKey?: SshHostKeyInspection };
+type SshConnectFailure = { message: string; observedHostKey?: SshHostKeyInspection; refusedCredential?: string };
 
 type NetworkScanEvent = {
   scanId: string;
@@ -1657,17 +1659,21 @@ function App() {
     setTerminalLayout({ kind: "pane", terminalId: keepId });
   }, [rememberClosed, stopBroadcast, terminalTabs]);
 
-  const closeTerminal = useCallback((workspaceId: string) => {
-    const tabs = terminalTabsRef.current;
-    const closingIndex = tabs.findIndex((terminal) => terminal.id === workspaceId);
-    if (closingIndex < 0) return;
-    rememberClosed(tabs[closingIndex]);
+  const forgetTerminal = useCallback((workspaceId: string) => {
     nativeTerminalIdsRef.current.delete(workspaceId);
     terminalAuditStateRef.current.delete(workspaceId);
     terminalGenerationsRef.current.delete(workspaceId);
     terminalConnectedAtRef.current.delete(workspaceId);
     setBroadcastTargetIds((current) => current.filter((id) => id !== workspaceId));
     if (broadcastTargetsRef.current?.includes(workspaceId)) stopBroadcast();
+  }, [stopBroadcast]);
+
+  const closeTerminal = useCallback((workspaceId: string) => {
+    const tabs = terminalTabsRef.current;
+    const closingIndex = tabs.findIndex((terminal) => terminal.id === workspaceId);
+    if (closingIndex < 0) return;
+    rememberClosed(tabs[closingIndex]);
+    forgetTerminal(workspaceId);
     const remaining = tabs.filter((terminal) => terminal.id !== workspaceId);
     terminalTabsRef.current = remaining;
     setTerminalTabs(remaining);
@@ -1678,7 +1684,7 @@ function App() {
     setTerminalLayout((current) => removeLayoutNode(current, workspaceId) ?? { kind: "pane", terminalId: nextId });
     setActiveTerminalId(nextId);
     window.requestAnimationFrame(() => requestTerminalFocus(nextId));
-  }, [activeTerminalId, rememberClosed, requestTerminalFocus, stopBroadcast, terminalLayout]);
+  }, [activeTerminalId, forgetTerminal, rememberClosed, requestTerminalFocus, terminalLayout]);
   closeTerminalRef.current = closeTerminal;
 
   const cycleTerminal = useCallback((direction: 1 | -1) => {
@@ -1922,6 +1928,16 @@ function App() {
     settingsRef.current = saved;
     setSettings(saved);
   }, []);
+
+  const saveLogins = useCallback(async (savedLogins: SavedLogin[], changed?: SavedLogin) => {
+    const saved = await settingsCommand("settings_save", { settings: { ...settingsRef.current, savedLogins } });
+    settingsRef.current = saved;
+    setSettings(saved);
+    if (!changed) return;
+    for (const update of withUsername(savedSessionsRef.current, changed)) await invoke("session_save", update);
+    refreshSavedSessions();
+  }, [refreshSavedSessions]);
+  const savedLogins = useMemo(() => ({ logins: settings.savedLogins ?? [], sessions: savedSessions, save: saveLogins }), [saveLogins, savedSessions, settings.savedLogins]);
 
   const toggleTheme = async () => {
     if (themeSaving) return;
@@ -2167,6 +2183,24 @@ function App() {
 
   // Resolves to null on success, or a failure used by direct and group opening.
   // shareFrom: native terminal id of an open SSH tab whose authenticated connection carries the new shell.
+  const addTerminalTab = useCallback((terminal: WorkspaceTerminal, replaces?: string) => {
+    const dropped = droppedTab(terminalTabsRef.current, terminal.savedId ?? terminal.profileId, replaces);
+    if (!dropped) {
+      setTerminalTabs((current) => [...current, terminal]);
+      showTerminalTab(terminal.id);
+      return;
+    }
+    forgetTerminal(dropped.id);
+    const next = dropped.pinnedLabel ? { ...terminal, label: dropped.label, pinnedLabel: true } : terminal;
+    setTerminalTabs((current) => current.map((tab) => tab.id === dropped.id ? next : tab));
+    stopBroadcast();
+    // In a split it keeps its place next to the others.
+    setTerminalLayout((current) => replaceLayoutNode(current, findLayoutPath(current, dropped.id) ?? [], { kind: "pane", terminalId: terminal.id }));
+    setActiveTerminalId(terminal.id);
+    setActiveView("terminal");
+    window.requestAnimationFrame(() => requestTerminalFocus(terminal.id));
+  }, [forgetTerminal, requestTerminalFocus, showTerminalTab, stopBroadcast]);
+
   const connectSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs | null, label?: string, origin?: TerminalOrigin, shareFrom?: string): Promise<SshConnectFailure | null> => {
     setConnectionError(null);
     setSessionNotice(null);
@@ -2208,13 +2242,12 @@ function App() {
         remoteSessionId: response.terminalId,
         remoteProtocol: "ssh",
         remoteHost: response.host,
-        reopen: { kind: "ssh", request: reopenRequest, label: terminalLabel, origin },
+        reopen: { kind: "ssh", request: reopenRequest, label: terminalLabel, origin: origin && { hue: origin.hue, savedId: origin.savedId } },
         hue: origin?.hue,
         savedId: origin?.savedId,
         unsaved: origin?.savedId ? undefined : { kind: "ssh", request: reopenRequest },
       });
-      setTerminalTabs((current) => [...current, terminal]);
-      showTerminalTab(terminal.id);
+      addTerminalTab(terminal, origin?.replaces);
       setQuickConnect(null);
       if (save) await saveTab(terminal.id, { kind: "ssh", request }, save);
       return null;
@@ -2223,10 +2256,20 @@ function App() {
       const failure = error && typeof error === "object" && "message" in error && typeof error.message === "string"
         ? error as SshConnectFailure
         : { message: String(error) };
-      setConnectionError(failure.message);
+      const manager = failure.refusedCredential && managerOf(failure.refusedCredential);
+      setConnectionError(manager ? `${failure.message} The password comes from ${manager}. Update it there.` : failure.message);
       return failure;
     }
-  }, [recordAudit, saveTab, showTerminalTab]);
+  }, [addTerminalTab, recordAudit, saveTab]);
+
+  const askRefusedPassword = useCallback(async (credentialId: string, host: string) => {
+    try {
+      return await renewPassword(credentialId, host);
+    } catch (error) {
+      setConnectionError(`The password could not be saved: ${String(error)}`);
+      return false;
+    }
+  }, []);
 
   // Every hop may present a new key, so review them one at a time.
   const acceptedHostKeysRef = useRef<ObservedHostKey[]>([]);
@@ -2234,6 +2277,7 @@ function App() {
     for (;;) {
       const failure = await connectSsh(request, save);
       if (!failure) return true;
+      if (failure.refusedCredential && await askRefusedPassword(failure.refusedCredential, request.host)) continue;
       const key = failure.observedHostKey;
       if (!key) return false;
       const history = hostKeyHistory(key, [
@@ -2250,7 +2294,7 @@ function App() {
       if (!pinned) return false;
       request = pinned;
     }
-  }, [connectSsh, savedSessions]);
+  }, [askRefusedPassword, connectSsh, savedSessions]);
 
   const connectTelnet = useCallback(async (request: TelnetConnectRequest, save?: SaveAs | null, profileId?: string): Promise<boolean> => {
     setConnectionError(null);
@@ -2271,8 +2315,7 @@ function App() {
         profileId,
         unsaved: profileId ? undefined : { kind: "telnet", request },
       });
-      setTerminalTabs((current) => [...current, terminal]);
-      showTerminalTab(terminal.id);
+      addTerminalTab(terminal);
       setQuickConnect(null);
       setSessionNotice("Connected over Telnet. This connection is unencrypted.");
       if (save) await saveTab(terminal.id, { kind: "telnet", request }, save);
@@ -2282,7 +2325,7 @@ function App() {
       setConnectionError(String(error));
       return false;
     }
-  }, [recordAudit, saveTab, showTerminalTab]);
+  }, [addTerminalTab, recordAudit, saveTab]);
 
   const connectSerial = useCallback(async (request: SerialConnectRequest, save?: SaveAs | null, profileId?: string) => {
     setConnectionError(null);
@@ -2303,8 +2346,7 @@ function App() {
         profileId,
         unsaved: profileId ? undefined : { kind: "serial", request },
       });
-      setTerminalTabs((current) => [...current, terminal]);
-      showTerminalTab(terminal.id);
+      addTerminalTab(terminal);
       setQuickConnect(null);
       setSessionNotice(`Connected to ${response.device}. Serial traffic is not encrypted by MobaRust.`);
       if (save) await saveTab(terminal.id, { kind: "serial", request }, save);
@@ -2312,7 +2354,7 @@ function App() {
       recordAudit("connectionFailed", "SERIAL");
       setConnectionError(String(error));
     }
-  }, [recordAudit, saveTab, showTerminalTab]);
+  }, [addTerminalTab, recordAudit, saveTab]);
 
   const connectRemoteDesktop = useCallback(async (request: RemoteDesktopConnectRequest, save?: SaveAs | null, profileId?: string) => {
     if (request.protocol === "vnc" && request.allowInsecureVnc && !await confirmAction("VNC over TCP is unencrypted. Continue only if this target is trusted or protected by an external tunnel?")) {
@@ -2329,12 +2371,11 @@ function App() {
       unsaved: profileId ? undefined : { kind: "desktop", request },
       remoteDesktopRequest: request,
     });
-    setTerminalTabs((current) => [...current, terminal]);
-    showTerminalTab(terminal.id);
+    addTerminalTab(terminal);
     setQuickConnect(null);
     setSessionNotice(`${request.protocol.toUpperCase()} session queued. The native helper will report its actual connection state.`);
     if (save) await saveTab(terminal.id, { kind: "desktop", request }, save);
-  }, [recordAudit, saveTab, showTerminalTab]);
+  }, [addTerminalTab, recordAudit, saveTab]);
 
   const submitConnection = useCallback(async (target: ConnectionTarget, save: SaveAs | undefined, connect: boolean) => {
     if (!connect && save) {
@@ -2630,6 +2671,7 @@ function App() {
         return { message };
       }
       const result = await connectSsh(request, null, current.name, origin);
+      if (reviewFirstKey && result?.refusedCredential && await askRefusedPassword(result.refusedCredential, request.host)) continue;
       const key = result?.observedHostKey;
       const owner = key && hostKeyOwner(key, current, catalog);
       if (!reviewFirstKey || !owner || !await reviewSavedHostKeys([{ key, sessions: [owner] }])) return result;
@@ -2645,7 +2687,15 @@ function App() {
       if (!saved) return result;
       current = saved;
     }
-  }, [connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
+  }, [askRefusedPassword, connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
+
+  const openingSessionsRef = useRef(new Set<string>());
+  /** For a click in the list: a double click must not open two tabs. */
+  const openSavedSession = useCallback(async (session: SavedSession) => {
+    if (openingSessionsRef.current.has(session.id)) return;
+    openingSessionsRef.current.add(session.id);
+    try { await connectSavedSession(session, true); } finally { window.setTimeout(() => openingSessionsRef.current.delete(session.id), 500); }
+  }, [connectSavedSession]);
 
   const reopenSpec = useCallback((spec: ReopenSpec) => {
     if (spec.kind === "ssh") void connectSsh(spec.request, null, spec.label, spec.origin);
@@ -2675,9 +2725,10 @@ function App() {
       setConnectionError("This tab cannot be reconnected automatically; reopen its saved session instead.");
       return;
     }
+    if (spec.kind === "ssh") return void connectSsh(spec.request, null, spec.label, { ...spec.origin, replaces: workspaceId });
     closeTerminal(workspaceId);
     reopenSpec(spec);
-  }, [closeTerminal, reopenSpec, terminalTabs]);
+  }, [closeTerminal, connectSsh, reopenSpec, terminalTabs]);
 
   const openSessionGroup = useCallback(async (path: string, onlyIds?: string[]) => {
     if (groupRun?.running) {
@@ -4104,7 +4155,7 @@ function App() {
     });
     const credentialId = session.auth.kind === "password" ? session.auth.credentialRef.trim() : "";
     return [
-      { label: row.type === "LOCAL" ? "Open" : "Connect", onSelect: () => void connectSavedSession(session, true) },
+      { label: row.type === "LOCAL" ? "Open" : "Connect", onSelect: () => void openSavedSession(session) },
       { label: "Edit…", onSelect: () => setEditingSession(session) },
       ...(credentialId ? [{ label: "Show password", onSelect: () => void showSavedPassword(credentialId).catch((error) => setConnectionError(`The password could not be shown: ${String(error)}`)) }] : []),
       { label: "Duplicate…", onSelect: () => void duplicateSavedSession(session).catch((error) => setConnectionError(`The session could not be copied: ${String(error)}`)) },
@@ -4140,9 +4191,9 @@ function App() {
   const localSessionCount = filteredSessions.filter((session) => session.type === "LOCAL").length;
   const remoteSessionCount = filteredSessions.filter((session) => session.type !== "LOCAL").length;
   // The session tree can hold thousands of imported rows: rebuild it only when its data changes, not on every app render.
-  const sessionActionsRef = useRef({ savedSessions, connectSavedSession, openSavedLocalSession, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup });
+  const sessionActionsRef = useRef({ savedSessions, openSavedSession, openSavedLocalSession, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup });
   useEffect(() => {
-    sessionActionsRef.current = { savedSessions, connectSavedSession, openSavedLocalSession, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup };
+    sessionActionsRef.current = { savedSessions, openSavedSession, openSavedLocalSession, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup };
   });
   const groupRunning = Boolean(groupRun?.running);
   const activeSavedId = activeTerminal?.savedId ?? activeTerminal?.profileId;
@@ -4189,7 +4240,7 @@ function App() {
                 for (const session of sessions) items.push({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: node.depth, node: (
                   <SessionRow {...session} active={session.id === activeSavedId} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
                     const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                    if (saved) void sessionActionsRef.current.connectSavedSession(saved, true);
+                    if (saved) void sessionActionsRef.current.openSavedSession(saved);
                   }} onEdit={session.id ? () => {
                     const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
                     if (saved) setEditingSession(saved);
@@ -4286,7 +4337,7 @@ function App() {
   if (closing) return <main className={`app-shell shutdown-state ${lookClass(look)}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>Closing MobaRust</h1><p>Closing local terminals and finishing SSH file cleanup before exiting.</p></section></main>;
 
   return (
-    <main className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${focusMode ? "focus-mode" : ""} ${railOpen ? "rail-open" : ""} ${lookClass(look)}`} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
+    <SavedLoginsContext value={savedLogins}><main className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${focusMode ? "focus-mode" : ""} ${railOpen ? "rail-open" : ""} ${lookClass(look)}`} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
       <header className="topbar">
         <div className="brand-lockup">
           <div className="brand-mark" aria-hidden="true">
@@ -4548,7 +4599,7 @@ function App() {
         ...(isDesktopTab ? [] : [{ label: "Command history", hint: formatShortcut("Mod+Shift+H"), icon: History, run: () => setHistoryOpen(true) }]),
         ...(isDesktopTab ? [] : ([["previous", -1, "ArrowUp"], ["next", 1, "ArrowDown"]] as const).map(([name, direction, key]) => ({ label: `Go to the ${name} prompt`, hint: formatShortcut(`Mod+${key}`), icon: TerminalIcon, run: () => jumpToPrompt(direction) }))),
         { label: "Broadcast input", hint: formatShortcut("Mod+Shift+D"), icon: Radio, run: () => { stopBroadcast(); setBroadcastOpen(true); } },
-      ]} sessions={savedSessions.map((session) => ({ label: session.name, hint: session.protocol, icon: session.protocol === "LOCAL" ? TerminalIcon : Server, run: () => void connectSavedSession(session, true) }))} onClose={() => setPaletteOpen(false)} onNewTerminal={() => startNewTerminal()} onNewShell={startExplicitShell} onNewWslTerminal={openWslTerminalPicker} onQuickConnect={() => { setQuickConnect({}); setPaletteOpen(false); }} onOpenFiles={openSftpView} onOpenSettings={() => { openSettings(); setPaletteOpen(false); }} onOpenCredentials={() => { setCredentialsOpen(true); setPaletteOpen(false); }} onOpenSnippets={() => { setSnippetsOpen(true); setPaletteOpen(false); }} onOpenMacros={() => { setMacrosOpen(true); setPaletteOpen(false); }} onOpenAudit={() => { setActiveView("audit"); setPaletteOpen(false); }} onToggleSidebar={() => { setSidebarOpen((open) => !open); setPaletteOpen(false); }} onFocusPane={focusPane} onSaveTerminalOutput={() => void saveTerminalOutput()} />}
+      ]} sessions={savedSessions.map((session) => ({ label: session.name, hint: session.protocol, icon: session.protocol === "LOCAL" ? TerminalIcon : Server, run: () => void openSavedSession(session) }))} onClose={() => setPaletteOpen(false)} onNewTerminal={() => startNewTerminal()} onNewShell={startExplicitShell} onNewWslTerminal={openWslTerminalPicker} onQuickConnect={() => { setQuickConnect({}); setPaletteOpen(false); }} onOpenFiles={openSftpView} onOpenSettings={() => { openSettings(); setPaletteOpen(false); }} onOpenCredentials={() => { setCredentialsOpen(true); setPaletteOpen(false); }} onOpenSnippets={() => { setSnippetsOpen(true); setPaletteOpen(false); }} onOpenMacros={() => { setMacrosOpen(true); setPaletteOpen(false); }} onOpenAudit={() => { setActiveView("audit"); setPaletteOpen(false); }} onToggleSidebar={() => { setSidebarOpen((open) => !open); setPaletteOpen(false); }} onFocusPane={focusPane} onSaveTerminalOutput={() => void saveTerminalOutput()} />}
       {tipsOpen && <TipsDialog onClose={closeTips} onBroadcast={() => { closeTips(); setBroadcastOpen(true); }} />}
       {helpOpen && <HelpModal keyboard={settings.keyboard} onClose={() => setHelpOpen(false)} />}
       {quickConnect && <QuickConnectDialog preset={quickConnect} folders={remoteFolders.map(({ path }) => path)} error={connectionError} onClose={() => { setQuickConnect(null); setConnectionError(null); }} onSubmit={submitConnection} />}
@@ -4592,7 +4643,7 @@ function App() {
           requestTerminalFocus(firstTarget);
         }}
       />}
-    </main>
+    </main></SavedLoginsContext>
   );
 }
 
@@ -5402,15 +5453,16 @@ function CredentialVaultModal({ portableVaultStatus, onClose, onSave, onDelete, 
   };
 
   return <Modal label="Credential vault" onClose={close}><form className="credential-modal" onSubmit={save}>
-    <div className="session-editor-heading"><div><span className="eyebrow">NATIVE SECURITY</span><h2>Credential vault</h2><p>Save an opaque reference. Stored secrets stay in native storage. Show password displays one in a system dialog.</p></div><button type="button" className="icon-button" aria-label="Close credential vault" onClick={close}><X size={17} /></button></div>
+    <div className="session-editor-heading"><div><span className="eyebrow">NATIVE SECURITY</span><h2>Credential vault</h2><p>Passwords stay in native storage. Show password displays one in a system dialog.</p></div><button type="button" className="icon-button" aria-label="Close credential vault" onClick={close}><X size={17} /></button></div>
+    <PasswordSources />
     <div className="credential-modal-body">
+      <h3>Other secrets</h3>
       <label>Credential reference<input required data-initial-focus value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" autoComplete="off" /><small>Letters, numbers, dots, dashes, and underscores only.</small></label>
       <label>Secret<input required type="password" value={secret} onChange={(event) => setSecret(event.target.value)} placeholder="Enter only for this explicit save" autoComplete="new-password" /><small>The field is cleared after the native operation. It is not persisted in app state.</small></label>
       <label>Storage backend<select value={backend} onChange={(event) => setBackend(event.target.value as VaultBackend)}><option value="platform">Platform secure store</option><option value="portable" disabled={!portableReady}>Encrypted vault file{portableReady ? "" : portableVaultStatus?.exists ? " (unlock it in Settings)" : " (turn it on in Settings)"}</option></select></label>
     </div>
     <div className="credential-modal-note"><KeyRound size={14} /><span>{backend === "portable" ? "Saved in the encrypted vault file. Unlock it in Settings before connecting." : "Uses macOS Keychain, Windows Credential Manager, or Linux Secret Service through Rust."} No vault operation runs until you confirm.</span></div>
     {error && <div className="connect-error-inline" role="alert">{error}</div>}
-    <BitwardenPanel />
     <div className="session-editor-footer"><button type="button" className="outline-button danger-button" onClick={() => void remove()} disabled={busy || !credentialId.trim() || (backend === "portable" && !portableReady)}><Trash2 size={14} /> Delete reference</button><div><button type="button" className="outline-button" onClick={() => void show()} disabled={busy || !credentialId.trim()}><Eye size={14} /> Show password</button><button type="button" className="outline-button" onClick={close} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !credentialId.trim() || !secret || (backend === "portable" && !portableReady)}>{busy ? "Saving…" : "Save secret"}</button></div></div>
   </form></Modal>;
 }

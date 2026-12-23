@@ -5,10 +5,7 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
-    process::Stdio,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 use mobarust_vault::{CredentialId, SecretMaterial};
@@ -16,10 +13,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::programs;
+use crate::programs::Tool;
 
 const REFERENCE_PREFIX: &str = "bitwarden.";
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+const BITWARDEN: Tool = Tool {
+    program: "bw",
+    name: "Bitwarden",
+};
 const LOGIN_ITEM: u8 = 1;
 const PASSWORD_VARIABLE: &str = "MOBARUST_BW_PASSWORD";
 pub const LOCKED: &str =
@@ -121,7 +121,7 @@ impl Bitwarden {
     }
 
     pub async fn status(&self) -> Result<BitwardenStatus, String> {
-        if find_program().is_none() {
+        if !BITWARDEN.is_installed() {
             return Ok(BitwardenStatus {
                 installed: false,
                 signed_in: false,
@@ -220,60 +220,26 @@ fn login_items(items: &[u8], folders: &[u8]) -> Result<Vec<BitwardenItem>, Strin
     Ok(items)
 }
 
-fn find_program() -> Option<PathBuf> {
-    programs::find("bw")
-}
-
 async fn run(
     arguments: &[&str],
     secret: Option<(&str, &str)>,
 ) -> Result<Zeroizing<Vec<u8>>, String> {
-    let program = find_program().ok_or("The Bitwarden command-line tool (bw) is not installed.")?;
-    let mut command = tokio::process::Command::new(program);
-    command
-        .args(arguments)
-        .arg("--nointeraction")
-        .env("PATH", programs::search_path())
-        .env_remove("BW_SESSION")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    let mut command = BITWARDEN.command()?;
+    command.args(arguments).arg("--nointeraction");
+    command.env_remove("BW_SESSION");
     if let Some((name, value)) = secret {
         command.env(name, value);
     }
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let output = tokio::time::timeout(COMMAND_TIMEOUT, command.output())
-        .await
-        .map_err(|_| "Bitwarden did not answer in time.".to_owned())?
-        .map_err(|error| format!("Bitwarden could not be started: {error}"))?;
-    let stdout = Zeroizing::new(output.stdout);
-    if output.status.success() {
-        return Ok(stdout);
-    }
-    Err(failure(&String::from_utf8_lossy(&output.stderr)))
+    BITWARDEN.output(command, None).await.map_err(|error| {
+        if error.contains("is locked") {
+            LOCKED.to_owned()
+        } else {
+            error
+        }
+    })
 }
 
-/// One bounded line of what `bw` printed on its error stream.
-fn failure(stderr: &str) -> String {
-    let line = stderr
-        .lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .unwrap_or("the command failed");
-    if line.contains("is locked") {
-        return LOCKED.to_owned();
-    }
-    let line: String = line
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(200)
-        .collect();
-    format!("Bitwarden: {line}")
-}
-
-fn text(output: &[u8]) -> Result<Zeroizing<String>, String> {
+pub fn text(output: &[u8]) -> Result<Zeroizing<String>, String> {
     std::str::from_utf8(output)
         .map(|value| Zeroizing::new(value.trim_end_matches(['\r', '\n']).to_owned()))
         .map_err(|_| "Bitwarden returned text that is not UTF-8.".to_owned())
@@ -325,16 +291,6 @@ mod tests {
                 .unwrap_err()
                 .contains("secret")
         );
-    }
-
-    #[test]
-    fn failures_are_one_bounded_line() {
-        assert_eq!(failure("Vault is locked.\n"), LOCKED);
-        assert_eq!(
-            failure("noise\nInvalid master password.\n\n"),
-            "Bitwarden: Invalid master password."
-        );
-        assert!(failure(&"x".repeat(900)).len() < 220);
     }
 
     #[tokio::test]

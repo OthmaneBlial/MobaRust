@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { LoaderCircle, Network, ShieldCheck, X } from "lucide-react";
-import { BitwardenPicker } from "./Bitwarden";
+import type { ManagedItem } from "./ManagedItems";
+import { PasswordPicker } from "./PasswordPicker";
 import type { ConnectionTarget, DesktopProtocol, QuickConnectPreset, RemoteDesktopConnectRequest, SaveAs, SerialConnectRequest, SshAuthRequest } from "./connection-requests";
 import { experimentalDesktopTargetError } from "./connection-safety";
 import { parseQuickConnectUri } from "./connection-uri";
@@ -55,6 +56,10 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
   const [requireBinding, setRequireBinding] = useState(true);
   const [passphraseCredentialId, setPassphraseCredentialId] = useState("");
   const [credentialId, setCredentialId] = useState("");
+  const pickPassword = (item: ManagedItem) => {
+    setCredentialId(item.credentialId);
+    if (item.username && (!username.trim() || item.credentialId.startsWith("login."))) setUsername(item.username);
+  };
   const [domain, setDomain] = useState("");
   const [gatewayEndpoint, setGatewayEndpoint] = useState("");
   const [gatewayUsername, setGatewayUsername] = useState("");
@@ -387,7 +392,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                         <input required value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" />
                         <small>{method === "keyboardInteractive" ? "The native layer answers non-echo prompts with this vault secret; echo prompts are refused." : "Only an opaque vault reference crosses IPC, never the password."}</small>
                       </label>
-                      <div className="quick-connect-wide"><BitwardenPicker onPick={(item) => { setCredentialId(item.credentialId); if (!username.trim() && item.username) setUsername(item.username); }} /></div>
+                      <div className="quick-connect-wide"><PasswordPicker onPick={pickPassword} /></div>
                       </>
                     ) : (
                       <div className="quick-connect-wide quick-connect-hint">
@@ -468,6 +473,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                       <input required={protocol === "rdp"} value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder={protocol === "rdp" ? "windows-admin-password" : "vnc-password"} />
                       <small>Only an opaque vault reference crosses IPC. The secret is handed to the isolated native helper.</small>
                     </label>
+                    <div className="quick-connect-wide"><PasswordPicker onPick={pickPassword} /></div>
                     <label>
                       Width
                       <input required inputMode="numeric" pattern="[0-9]+" value={desktopWidth} onChange={(event) => setDesktopWidth(event.target.value)} />

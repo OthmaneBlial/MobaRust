@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, Copy, ShieldCheck, Star, X } from "lucide-react";
-import { BitwardenPicker } from "./Bitwarden";
+import { PasswordPicker } from "./PasswordPicker";
 import { DialogSections } from "./DialogSections";
 import { SessionSchemeField } from "./AppearanceSettings";
 import type { OwnColorScheme } from "./color-schemes";
@@ -69,6 +69,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   );
   const [agentPath, setAgentPath] = useState(session.auth.kind === "agentSocket" ? session.auth.path : "");
   const [requireBinding, setRequireBinding] = useState(session.auth.kind !== "agentSocket" || session.auth.requireBinding);
+  const [username, setUsername] = useState(session.username ?? "");
   const [credentialRef, setCredentialRef] = useState(
     session.auth.kind === "password" || session.auth.kind === "keyboardInteractive" || session.auth.kind === "privateKey"
       ? session.auth.credentialRef ?? ""
@@ -138,6 +139,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
     }
     let remoteDesktopProfile = session.remote_desktop_profile;
     if (isRemoteDesktop) {
+      auth = credentialRef.trim() ? { kind: "password", credentialRef: credentialRef.trim() } : { kind: "none" };
       const parsedProfile = parseRemoteDesktopProfile(session.protocol === "RDP" ? "RDP" : "VNC", {
         domain: desktopDomain,
         gatewayEndpoint,
@@ -169,6 +171,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
       notes: notes.trim() || null,
       environment,
       auth,
+      username: isSsh || isRemoteDesktop ? username.trim() || null : session.username,
       remote_desktop_profile: remoteDesktopProfile,
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
       ...(isSsh ? { x11_display: x11?.display.trim() || null, x11_single_connection: x11?.singleConnection ?? false } : {}),
@@ -217,6 +220,10 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   const signIn = <>
     <div className="session-editor-grid">
       <label className="quick-connect-wide">
+        User name
+        <input required value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} />
+      </label>
+      <label className="quick-connect-wide">
         Method
         <select value={authKind} onChange={(event) => { setAuthKind(event.target.value as typeof authKind); setFormError(null); }}>
           <option value="agent">Local SSH agent</option>
@@ -239,7 +246,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
         <input required={authKind !== "privateKey"} value={credentialRef} onChange={(event) => setCredentialRef(event.target.value)} placeholder="ops-password" />
         <small>Opaque identifier only; the secret is retrieved inside Rust when connecting.</small>
       </label>}
-      {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <div className="quick-connect-wide"><BitwardenPicker onPick={(item) => setCredentialRef(item.credentialId)} /></div>}
+      {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <div className="quick-connect-wide"><PasswordPicker onPick={(item) => { setCredentialRef(item.credentialId); if (item.username && authKind !== "privateKey") setUsername(item.username); }} /></div>}
     </div>
     <div className="credential-modal-note"><ShieldCheck size={14} /><span>No password, passphrase, private-key bytes, or agent material is displayed or persisted here.</span></div>
     {steps}
@@ -292,6 +299,15 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
 
   const desktop = <>
     <div className="session-editor-grid">
+      <label>
+        User name <span className="optional">{session.protocol === "RDP" ? "" : "optional"}</span>
+        <input required={session.protocol === "RDP"} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} />
+      </label>
+      <label>
+        Credential reference <span className="optional">{session.protocol === "RDP" ? "" : "optional"}</span>
+        <input required={session.protocol === "RDP"} value={credentialRef} onChange={(event) => setCredentialRef(event.target.value)} autoComplete="off" spellCheck={false} />
+      </label>
+      <div className="quick-connect-wide"><PasswordPicker onPick={(item) => { setCredentialRef(item.credentialId); if (item.username) setUsername(item.username); }} /></div>
       {session.protocol === "RDP" && <label>
         Domain <span className="optional">optional</span>
         <input value={desktopDomain} onChange={(event) => setDesktopDomain(event.target.value)} placeholder="WORKGROUP" />

@@ -1858,6 +1858,13 @@ impl SshConnection {
         .map_err(|_| SshError::Timeout)?
     }
 
+    /// Whether the server still answers. A dead line looks open for a while.
+    pub async fn responds(&self, within: Duration) -> bool {
+        tokio::time::timeout(within, self.handle.send_ping())
+            .await
+            .is_ok_and(|sent| sent.is_ok())
+    }
+
     pub async fn disconnect(&self) -> Result<(), SshError> {
         let _guard = self.disconnect_guard.lock().await;
         let result = self.disconnect_one().await;
@@ -2639,11 +2646,20 @@ fn map_io_connect_error(error: &std::io::Error) -> SshError {
     match error.kind() {
         std::io::ErrorKind::NotFound => SshError::DnsFailure,
         std::io::ErrorKind::ConnectionRefused => SshError::ConnectionRefused,
-        std::io::ErrorKind::NetworkUnreachable | std::io::ErrorKind::HostUnreachable => {
-            SshError::HostUnreachable
-        }
+        std::io::ErrorKind::NetworkUnreachable
+        | std::io::ErrorKind::NetworkDown
+        | std::io::ErrorKind::HostUnreachable => SshError::HostUnreachable,
         std::io::ErrorKind::TimedOut => SshError::Timeout,
+        // The standard library has no kind for a failed name lookup.
+        _ if error.to_string().starts_with("failed to lookup address") => SshError::DnsFailure,
         _ => SshError::ConnectionFailed,
+    }
+}
+
+impl SshError {
+    /// The server was not even reached, as after a lost Wi-Fi connection.
+    pub fn is_network_missing(&self) -> bool {
+        matches!(self, Self::HostUnreachable | Self::DnsFailure)
     }
 }
 
@@ -5223,6 +5239,17 @@ mod tests {
             ))),
             SshError::ConnectionRefused
         ));
+        let lookup = std::io::Error::other("failed to lookup address information: fixture");
+        for (error, missing) in [
+            (lookup, true),
+            (std::io::ErrorKind::NetworkDown.into(), true),
+            (std::io::ErrorKind::ConnectionRefused.into(), false),
+        ] {
+            assert_eq!(
+                map_connect_error(anyhow::Error::new(error)).is_network_missing(),
+                missing
+            );
+        }
         assert_eq!(
             map_connect_error(anyhow::Error::new(russh::Error::ConnectionTimeout)).to_string(),
             "The SSH operation timed out. Check that the server is reachable and try again."

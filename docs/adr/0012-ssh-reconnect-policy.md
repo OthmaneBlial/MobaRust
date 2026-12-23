@@ -65,3 +65,14 @@ the same native transport and jump-channel implementation. An idle-connection
 regression completes SFTP traffic, waits beyond a two-second setup deadline
 without keepalives, and then verifies actual shell execution. Desktop TypeScript
 and native lint/build checks cover the state-event integration.
+
+## Amendment, December 2026: sleep and missing networks
+
+- After sleep or a network change every SSH connection is asked for an answer.
+  Without one in 8 seconds it reconnects, instead of waiting for three missed
+  keepalives. The clock shows the sleep: a 5 second wait that took more than 15.
+- A try that fails because there is no route or no name lookup does not use up
+  an attempt. MobaRust tries every 5 seconds for up to an hour. A returning
+  network ends the wait at once.
+- Opening a saved session whose tab has ended connects again in that tab. The
+  old output is not kept.
