@@ -10,7 +10,8 @@ import { Modal } from "./Modal";
 import { parseRemoteDesktopProfile, supportsNativeRdpClipboard } from "./remote-desktop-profile";
 import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, type SessionOptions } from "./saved-session";
-import { formatSessionEnvironment, parseSessionEnvironment } from "./session-environment";
+import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
+import { TerminalTypeField } from "./TerminalTypeField";
 import { sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 
 export function AgentSocketFields({ path, requireBinding, onPath, onRequireBinding }: { path: string; requireBinding: boolean; onPath: (path: string) => void; onRequireBinding: (required: boolean) => void }) {
@@ -235,9 +236,10 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
       </label>
       <label className="quick-connect-wide">
         {isSsh ? "Remote environment" : "Environment"} <span className="optional">optional · NAME=value per line</span>
-        <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'TERM=xterm-256color\nLANG=C.UTF-8'} rows={4} />
+        <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'LANG=C.UTF-8\nLC_TIME=C.UTF-8'} rows={4} />
         <small>{isSsh ? "Applied only to this SSH shell. " : "Applied only to this terminal. "}These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
       </label>
+      <TerminalTypeField value={terminalTypeOf(environmentText)} onChange={(type) => setEnvironmentText(withTerminalType(environmentText, type))} />
     </>}
     <SessionSchemeField value={options.color_scheme} own={colorSchemes} onChange={(color_scheme) => changeOptions({ color_scheme })} />
     <SessionHighlightField value={options.highlight} onChange={(highlight) => changeOptions({ highlight })} />

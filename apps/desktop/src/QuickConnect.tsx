@@ -10,7 +10,8 @@ import { supportsNativeRdpClipboard } from "./remote-desktop-profile";
 import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS } from "./saved-session";
 import { AgentSocketFields } from "./SessionEditor";
-import { parseSessionEnvironment } from "./session-environment";
+import { parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
+import { TerminalTypeField } from "./TerminalTypeField";
 import { readUiPref, writeUiPref } from "./workspace-layout";
 
 type SerialDeviceInfo = {
@@ -71,7 +72,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
   const [jumpHost, setJumpHost] = useState("");
   const [jumpPort, setJumpPort] = useState("22");
   const [jumpUsername, setJumpUsername] = useState("");
-  const [terminal, setTerminal] = useState("xterm-256color");
+  const [terminal, setTerminal] = useState("");
   const [encoding, setEncoding] = useState<"utf-8" | "windows-1252">("utf-8");
   const [serialDevice, setSerialDevice] = useState("");
   const [serialDevices, setSerialDevices] = useState<SerialDeviceInfo[]>([]);
@@ -132,7 +133,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
       send({ kind: "telnet", request: {
         host: host.trim(),
         port: Number(port),
-        terminal: terminal.trim(),
+        terminal: terminal || "xterm-256color",
         encoding,
         columns: 120,
         rows: 32,
@@ -413,9 +414,10 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                     </label>
                     <label className="quick-connect-wide">
                       Remote environment <span className="optional">optional · NAME=value per line</span>
-                      <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'TERM=xterm-256color\nLANG=C.UTF-8'} rows={4} />
+                      <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'LANG=C.UTF-8\nLC_TIME=C.UTF-8'} rows={4} />
                       <small>Applied only to this SSH shell. These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
                     </label>
+                    <TerminalTypeField className="quick-connect-wide" value={terminalTypeOf(environmentText)} onChange={(type) => setEnvironmentText(withTerminalType(environmentText, type))} />
                     <label className="quick-connect-wide quick-connect-check-row">
                       <input type="checkbox" checked={x11Enabled} onChange={(event) => setX11Enabled(event.target.checked)} />
                       <span>Enable SSH X11 forwarding</span>
@@ -505,10 +507,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                   </>
                 ) : (
                   <>
-                    <label className="quick-connect-wide">
-                      Terminal type
-                      <input required value={terminal} onChange={(event) => setTerminal(event.target.value)} placeholder="xterm-256color" />
-                    </label>
+                    <TerminalTypeField className="quick-connect-wide" value={terminal} onChange={setTerminal} />
                     <label className="quick-connect-wide">
                       Encoding
                       <select value={encoding} onChange={(event) => setEncoding(event.target.value as "utf-8" | "windows-1252")}>

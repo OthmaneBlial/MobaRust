@@ -275,10 +275,10 @@ button:not(:disabled) { cursor: pointer; }
 .session-editor-summary strong { color: var(--text); font-family: var(--mono); font-size: 10.5px; font-weight: 400; }
 .session-editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 11px; padding: 20px 0; }
 .session-editor-grid label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; }
-.session-editor-grid input, .session-editor-grid textarea, .session-editor-grid select { width: 100%; padding: 9px; border: 1px solid var(--line); outline: 0; background: color-mix(in srgb, var(--shade) 52%, transparent); color: var(--text); font-family: var(--mono); font-size: 11px; letter-spacing: 0; resize: vertical; text-transform: none; }
+.session-editor-grid input, .session-editor-grid textarea, .session-editor-grid select, .quick-connect-grid textarea { width: 100%; padding: 9px; border: 1px solid var(--line); outline: 0; background: color-mix(in srgb, var(--shade) 52%, transparent); color: var(--text); font-family: var(--mono); font-size: 11px; letter-spacing: 0; resize: vertical; text-transform: none; }
 .session-editor-grid input, .session-editor-grid select { height: 34px; padding-block: 0; }
-.session-editor-grid textarea { min-height: 76px; line-height: 1.45; }
-.session-editor-grid input:focus, .session-editor-grid textarea:focus, .session-editor-grid select:focus { border-color: color-mix(in srgb, var(--amber) 60%, transparent); }
+.session-editor-grid textarea, .quick-connect-grid textarea { min-height: 76px; line-height: 1.45; }
+.session-editor-grid input:focus, .session-editor-grid textarea:focus, .session-editor-grid select:focus, .quick-connect-grid textarea:focus { border-color: color-mix(in srgb, var(--amber) 60%, transparent); }
 .session-editor-grid small { color: var(--faint); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, "Ubuntu", "Cantarell", sans-serif; font-size: 10.5px; letter-spacing: 0; line-height: 1.4; text-transform: none; }
 .session-editor-auth { padding: 17px 0 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .session-editor-auth .session-editor-grid { padding: 0 0 12px; }

@@ -1487,7 +1487,15 @@ impl SshConnection {
         let mut buffered_bytes = 0;
         let setup = tokio::time::timeout_at(deadline, async {
             channel
-                .request_pty(false, "xterm-256color", cols.max(1), rows.max(1), 0, 0, &[])
+                .request_pty(
+                    false,
+                    terminal_type(&self.environment),
+                    cols.max(1),
+                    rows.max(1),
+                    0,
+                    0,
+                    &[],
+                )
                 .await
                 .map_err(SshError::Channel)?;
             if let Some(options) = &self.x11 {
@@ -2241,6 +2249,14 @@ fn validate_options(options: &SshConnectOptions) -> Result<(), SshError> {
         return Err(SshError::InvalidOptions);
     }
     Ok(())
+}
+
+/// As in OpenSSH, a TERM entry names the terminal. Servers rarely take it as a plain variable.
+fn terminal_type(environment: &[(String, String)]) -> &str {
+    environment
+        .iter()
+        .find(|(name, value)| name == "TERM" && !value.is_empty())
+        .map_or("xterm-256color", |(_, value)| value)
 }
 
 fn build_startup_input(
@@ -4762,6 +4778,15 @@ mod tests {
         assert!(!debug.contains("do-not-print-me"));
         assert!(debug.contains("startup_directory_configured: true"));
         assert!(!debug.contains("startup-secret"));
+    }
+
+    #[test]
+    fn the_session_names_the_terminal_type() {
+        let entry = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        assert_eq!(terminal_type(&[]), "xterm-256color");
+        assert_eq!(terminal_type(&[entry("TERM", "")]), "xterm-256color");
+        let named = [entry("LANG", "C"), entry("TERM", "vt220")];
+        assert_eq!(terminal_type(&named), "vt220");
     }
 
     #[test]

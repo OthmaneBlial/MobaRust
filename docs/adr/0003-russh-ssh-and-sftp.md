@@ -15,6 +15,11 @@ the shell. Environment values are session configuration rather than vault
 material: they are never included in `Debug` output or logs, and users are
 warned not to place passwords or tokens in this field.
 
+A `TERM` entry in that list is the terminal type. It goes into the request for
+the terminal, as in OpenSSH, because servers rarely accept `TERM` as a plain
+variable. Without it the type is `xterm-256color`. The terminal type field of a
+session reads and writes this entry, so there is one place that holds it.
+
 Saved SSH profiles may also define a startup directory and one startup
 command. The native layer bounds both values, quotes the directory as a
 single shell argument, and sends `cd -- <directory> && <command>` only after

@@ -57,3 +57,13 @@ export function parseSessionEnvironment(input: string): SessionEnvironmentEntry[
 export function formatSessionEnvironment(entries: readonly SessionEnvironmentEntry[]): string {
   return entries.map(([name, value]) => `${name}=${value}`).join("\n");
 }
+
+/** The terminal type is the TERM entry: the server gets it with the request for a terminal. */
+export function terminalTypeOf(input: string): string {
+  return /^TERM=(.*)$/m.exec(input)?.[1] ?? "";
+}
+
+export function withTerminalType(input: string, type: string): string {
+  const others = input.split(/\r?\n/).filter((line) => line.trim() && !line.startsWith("TERM="));
+  return (type ? [`TERM=${type}`, ...others] : others).join("\n");
+}

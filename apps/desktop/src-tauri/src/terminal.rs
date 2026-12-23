@@ -203,7 +203,7 @@ impl TerminalManager {
             })
             .map_err(|error| TerminalError::Open(anyhow::anyhow!(error)))?;
 
-        let (mut command, startup_command) = match target {
+        let (mut command, environment, startup_command) = match target {
             LocalTerminalTarget::Default {
                 shell,
                 cwd,
@@ -227,10 +227,7 @@ impl TerminalManager {
                 if let Some(cwd) = cwd {
                     command.cwd(expand_home(&cwd));
                 }
-                for (name, value) in environment {
-                    command.env(name, value);
-                }
-                (command, startup_command)
+                (command, environment, startup_command)
             }
             LocalTerminalTarget::Wsl {
                 distribution,
@@ -253,15 +250,17 @@ impl TerminalManager {
                         command.arg("--cd");
                         command.arg(cwd);
                     }
-                    for (name, value) in environment {
-                        command.env(name, value);
-                    }
-                    (command, startup_command)
+                    (command, environment, startup_command)
                 }
             }
         };
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
+        if !environment.iter().any(|(name, _)| name == "TERM") {
+            command.env("TERM", "xterm-256color");
+            command.env("COLORTERM", "truecolor");
+        }
+        for (name, value) in environment {
+            command.env(name, value);
+        }
 
         let mut child = pair
             .slave

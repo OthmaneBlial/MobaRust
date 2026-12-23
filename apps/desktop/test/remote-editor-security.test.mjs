@@ -16,6 +16,8 @@ import {
 import {
   formatSessionEnvironment,
   parseSessionEnvironment,
+  terminalTypeOf,
+  withTerminalType,
 } from "../src/session-environment.ts";
 import { createTerminalHttpLinkProvider, findTerminalHttpUrls, linkLabel, misleadingHost, webAddress } from "../src/terminal-links.ts";
 import { isMultilineTerminalPaste, shouldConfirmTerminalPaste } from "../src/terminal-paste.ts";
@@ -393,6 +395,10 @@ assert.equal(
   formatSessionEnvironment([["TERM", "xterm-256color"], ["LANG", "C.UTF-8"]]),
   "TERM=xterm-256color\nLANG=C.UTF-8",
 );
+assert.equal(terminalTypeOf("LANG=C\r\nTERM=vt100\r\nXTERM=no"), "vt100");
+assert.equal(terminalTypeOf("XTERM=no"), "");
+assert.equal(withTerminalType("LANG=C\n\nTERM=vt100\nXTERM=no", "vt220"), "TERM=vt220\nLANG=C\nXTERM=no");
+assert.equal(withTerminalType("TERM=vt100\nLANG=C", ""), "LANG=C");
 assert.throws(() => parseSessionEnvironment("BAD-NAME=value"), /shell-safe NAME/);
 assert.throws(() => parseSessionEnvironment("TERM=first\nTERM=second"), /unique/);
 assert.throws(() => parseSessionEnvironment("TERM=bad\u0000value"), /invalid or too long/);
