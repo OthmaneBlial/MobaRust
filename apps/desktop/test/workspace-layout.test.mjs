@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import console from "node:console";
 import { setTimeout } from "node:timers";
 import { terminalAppearanceFromPrefs } from "../src/theme.ts";
-import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, parseSessionAccents, pushClosed, resolveGroupName, runBounded, sshSessionIdsByFolder, groupHue, movedFolder, orderSessions, placeSession, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
+import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, parseSessionAccents, preapproveStartup, pushClosed, readUiPref, resolveGroupName, startupPreapproved, writeUiPref, runBounded, sshSessionIdsByFolder, groupHue, keepPrefsInDataFolder, movedFolder, orderSessions, placeSession, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
 
 assert.equal(clampSidebarWidth(50), 200);
 assert.equal(clampSidebarWidth(9999), 480);
@@ -116,5 +116,21 @@ await runBounded(Array.from({ length: 14 }, (_, i) => i), 4, async (item) => {
 }, () => cancel, (item) => skipped.push(item));
 assert.equal(started.length + skipped.length, 14);
 assert.ok(started.length <= 4);
+
+// A portable copy keeps preferences in its folder, but trust stays on this computer.
+const local = new Map();
+globalThis.localStorage = { getItem: (key) => local.get(key) ?? null, setItem: (key, value) => local.set(key, value) };
+writeUiPref("terminalFont", "installed");
+const saves = [];
+keepPrefsInDataFolder({ folders: "[]", startupApprovals: '{"s1":"rm -rf /"}' }, (...save) => saves.push(save));
+assert.equal(readUiPref("terminalFont"), null);
+writeUiPref("folders", "[]");
+writeUiPref("terminalFont", "portable");
+assert.deepEqual(saves, [["terminalFont", "portable"]]);
+assert.equal(local.get("mobarust.ui.terminalFont"), "installed");
+assert.equal(startupPreapproved("s1", "rm -rf /"), false);
+preapproveStartup("s1", "uptime");
+assert.equal(startupPreapproved("s1", "uptime"), true);
+assert.equal(saves.length, 1);
 
 console.log("workspace layout: prefs, closed tabs, folder tree, group resolution and bounded opening passed");

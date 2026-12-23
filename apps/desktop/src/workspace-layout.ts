@@ -3,7 +3,17 @@
 
 const PREFIX = "mobarust.ui.";
 
+// Approving a startup command trusts it on this computer only.
+const THIS_COMPUTER_ONLY = "startupApprovals";
+let portable: { prefs: Record<string, string>; save: (key: string, value: string) => void } | null = null;
+
+/** Keeps preferences in the portable data folder instead of the web view's storage. */
+export function keepPrefsInDataFolder(prefs: Record<string, string>, save: (key: string, value: string) => void): void {
+  portable = { prefs: { ...prefs }, save };
+}
+
 export function readUiPref(key: string): string | null {
+  if (portable && key !== THIS_COMPUTER_ONLY) return Object.hasOwn(portable.prefs, key) ? portable.prefs[key] : null;
   try {
     return globalThis.localStorage?.getItem(PREFIX + key) ?? null;
   } catch {
@@ -12,6 +22,12 @@ export function readUiPref(key: string): string | null {
 }
 
 export function writeUiPref(key: string, value: string): void {
+  if (portable && key !== THIS_COMPUTER_ONLY) {
+    if (readUiPref(key) === value) return;
+    portable.prefs[key] = value;
+    portable.save(key, value);
+    return;
+  }
   try {
     globalThis.localStorage?.setItem(PREFIX + key, value);
   } catch {

@@ -1674,6 +1674,52 @@ fn strip_quotes(value: &str) -> &str {
         .unwrap_or(value)
 }
 
+/// Interface preferences of a portable copy, such as folder order and colors.
+/// They are conveniences: a damaged file starts again from nothing.
+pub struct UiPrefStore {
+    path: PathBuf,
+}
+
+const MAX_UI_PREF_BYTES: usize = 1024 * 1024;
+
+impl UiPrefStore {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    pub fn load(&self) -> io::Result<BTreeMap<String, String>> {
+        if !local_store_path_exists(&self.path)? {
+            return Ok(BTreeMap::new());
+        }
+        let bytes = read_local_store_file(&self.path)?;
+        Ok(serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    /// Reads the file again first, so copies sharing the folder keep each
+    /// other's changes to different preferences.
+    pub fn set(&self, key: String, value: String) -> io::Result<()> {
+        if key.is_empty() || key.len() > 64 || value.len() > MAX_UI_PREF_BYTES {
+            return Err(io::Error::other("interface preference is too large"));
+        }
+        let mut prefs = self.load()?;
+        prefs.insert(key, value);
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)?;
+        let temporary_path = parent.join(format!(".ui.json.{}.tmp", Uuid::new_v4()));
+        let result = (|| {
+            let mut temporary = private_temp_options().open(&temporary_path)?;
+            temporary.write_all(&serde_json::to_vec_pretty(&prefs)?)?;
+            temporary.sync_all()?;
+            drop(temporary);
+            replace_file(&temporary_path, &self.path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary_path);
+        }
+        result
+    }
+}
+
 fn replace_file(temporary: &Path, destination: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
@@ -1743,6 +1789,20 @@ mod tests {
         RdpGatewayProfile, RemoteDesktopProfile, SessionRecord, SnippetRecord, TelnetProfile,
     };
     use tempfile::tempdir;
+
+    #[test]
+    fn copies_sharing_a_folder_keep_each_others_preferences() {
+        let folder = tempdir().unwrap();
+        let path = folder.path().join("data/ui.json");
+        let (one, two) = (UiPrefStore::new(&path), UiPrefStore::new(&path));
+        assert!(one.load().unwrap().is_empty());
+        one.set("folders".into(), "[]".into()).unwrap();
+        two.set("terminalFont".into(), "Hack".into()).unwrap();
+        assert_eq!(one.load().unwrap().len(), 2);
+        assert!(one.set("x".repeat(65), String::new()).is_err());
+        fs::write(&path, b"damaged").unwrap();
+        assert!(one.load().unwrap().is_empty());
+    }
 
     #[cfg(unix)]
     #[test]

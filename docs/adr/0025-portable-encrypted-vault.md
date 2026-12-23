@@ -8,13 +8,21 @@ portable packaging and cross-platform distribution evidence remain pending.
 
 ## Decision
 
-Portable mode activates only when a regular `portable.flag` file is present
-beside the executable. Symbolic-link markers are rejected so a portable launch
-cannot redirect its data root through an unexpected filesystem target. In that
-mode, the application catalog and settings are placed in a `portable-data`
-directory beside the executable; otherwise the normal Tauri application-data
-directory is used. The marker prevents a normal development or installed run
-from silently switching storage roots.
+The data directory is the first of these (issue #9):
+
+1. The folder given with `-p <path>`, created when missing. An unusable path
+   stops the start instead of falling back to other data.
+2. `portable-data` beside the application, when that folder exists or a regular
+   `portable.flag` file asks for it. "Beside" means next to the executable, the
+   macOS `.app`, or the AppImage. Symbolic links are rejected so a portable
+   launch cannot redirect its data root through an unexpected target.
+3. The normal Tauri application-data directory.
+
+In the first two cases, interface preferences such as folders, order, colors and
+font are kept in `ui.json` there instead of the web view's storage. Approvals of
+startup commands stay on each computer. The web view's cache and passwords in
+the platform credential store also stay on the computer; the encrypted vault
+below travels with the data.
 
 The encrypted vault does not depend on portable mode. Any user can turn it on in
 **Settings → Encrypted password vault**. The file is `vault.bin` in the active
@@ -49,6 +57,9 @@ The vault commands used to be refused without `portable.flag`, and the settings
 page told people to enable something it had no control for (issue #6). The
 marker now selects only the data directory. Nothing about the file format, the
 passphrase rules or the unlock boundary changed.
+
+An existing `portable-data` folder now activates portable mode by itself, and
+copies that used `portable.flag` start with default interface preferences once.
 
 ## Consequences
 

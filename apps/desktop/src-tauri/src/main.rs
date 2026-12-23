@@ -23,7 +23,7 @@ use mobarust_remote_desktop::HelperCommand;
 use mobarust_ssh::{SshError, SshFingerprintOptions, SshHostKeyInspection, inspect_host_key};
 use mobarust_store::{
     AuditStore, ImportAction, ImportDecision, MacroStore, MobaXtermPreview, OpenSshImportReport,
-    SessionImportReport, SessionStore, SettingsStore, SnippetStore, StoreError,
+    SessionImportReport, SessionStore, SettingsStore, SnippetStore, StoreError, UiPrefStore,
 };
 use mobarust_vault::{
     CredentialId, CredentialLookup, PlatformVault, PortableVault, SecretMaterial, VaultError,
@@ -38,6 +38,8 @@ use ssh::{
     SshAuthRequest, SshConnectRequest, SshDynamicForwardRequest, SshLocalForwardRequest,
     SshManager, SshManagerError, SshRemoteForwardRequest, SshTransferRequest,
 };
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -2488,19 +2490,64 @@ fn terminal_close(manager: State<'_, TerminalManager>, terminal_id: String) -> R
         .map_err(|error| error.to_string())
 }
 
-fn detect_portable_data_dir() -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
-    portable_data_dir_for(&executable)
+/// The folder given with `-p <path>`, if any.
+fn data_dir_argument(mut args: impl Iterator<Item = OsString>) -> Result<Option<PathBuf>, String> {
+    if !args.any(|argument| argument == "-p") {
+        return Ok(None);
+    }
+    let path = args
+        .next()
+        .filter(|path| !path.is_empty() && !path.to_string_lossy().starts_with('-'))
+        .ok_or("-p needs the path of a folder for the settings and data.")?;
+    std::path::absolute(&path)
+        .and_then(|path| std::fs::create_dir_all(&path).map(|()| Some(path)))
+        .map_err(|error| format!("Cannot use {} for data: {error}", path.to_string_lossy()))
 }
 
-fn portable_data_dir_for(executable: &Path) -> Option<PathBuf> {
-    let parent = executable.parent()?;
-    let marker = parent.join("portable.flag");
-    let metadata = std::fs::symlink_metadata(marker).ok()?;
-    metadata
-        .file_type()
-        .is_file()
-        .then(|| parent.join("portable-data"))
+/// Where a user sees the application: the executable, or the `.app` or
+/// AppImage it is packed in.
+fn detect_portable_data_dir(appimage: Option<OsString>) -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let bundle = executable
+        .ancestors()
+        .find(|path| path.extension().is_some_and(|extension| extension == "app"));
+    portable_data_dir_for(&executable)
+        .or_else(|| portable_data_dir_for(bundle?))
+        .or_else(|| portable_data_dir_for(Path::new(&appimage?)))
+}
+
+/// `portable-data` beside the application, once it exists or `portable.flag`
+/// asks for it. Links are refused, so neither can point somewhere else.
+fn portable_data_dir_for(application: &Path) -> Option<PathBuf> {
+    let parent = application.parent()?;
+    let data = parent.join("portable-data");
+    let kind = |path: &Path| std::fs::symlink_metadata(path).map(|metadata| metadata.file_type());
+    (kind(&data).is_ok_and(|kind| kind.is_dir())
+        || kind(&parent.join("portable.flag")).is_ok_and(|kind| kind.is_file()))
+    .then_some(data)
+}
+
+#[tauri::command]
+fn ui_prefs_load(
+    store: State<'_, Option<UiPrefStore>>,
+) -> Result<Option<BTreeMap<String, String>>, String> {
+    store
+        .as_ref()
+        .map(UiPrefStore::load)
+        .transpose()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn ui_pref_save(
+    store: State<'_, Option<UiPrefStore>>,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    match store.as_ref() {
+        Some(store) => store.set(key, value).map_err(|error| error.to_string()),
+        None => Ok(()),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2537,7 +2584,7 @@ fn cli_message(argument: Option<&str>) -> Option<String> {
     match argument {
         Some("--version") => Some(format!("MobaRust {}", env!("CARGO_PKG_VERSION"))),
         Some("--help") => {
-            Some("MobaRust desktop application\n  --version  Print the version and exit".to_owned())
+            Some("MobaRust desktop application\n  -p <path>            Keep settings and data in this folder\n  --open-group <name>  Open every SSH session of a folder\n  --version            Print the version and exit".to_owned())
         }
         _ => None,
     }
@@ -2620,6 +2667,19 @@ fn main() {
         println!("{message}");
         return;
     }
+    let data_dir_argument = match data_dir_argument(std::env::args_os().skip(1)) {
+        Ok(path) => path,
+        Err(message) => {
+            eprintln!("{message}");
+            // A Windows application has no console to print to.
+            #[cfg(windows)]
+            rfd::MessageDialog::new()
+                .set_title("MobaRust")
+                .set_description(&message)
+                .show();
+            std::process::exit(2);
+        }
+    };
     #[cfg(target_os = "macos")]
     if let Err(error) = std::env::current_exe().and_then(|path| check_ui_lab_environment(&path)) {
         eprintln!("{error}");
@@ -2694,7 +2754,16 @@ fn main() {
                     tracing::warn!(event = "macos_quit_hook_unavailable", %error);
                 }
             }
-            let portable_dir = detect_portable_data_dir();
+            #[cfg(target_os = "linux")]
+            let appimage = app.env().appimage;
+            #[cfg(not(target_os = "linux"))]
+            let appimage = None;
+            let portable_dir = data_dir_argument.or_else(|| detect_portable_data_dir(appimage));
+            app.manage(
+                portable_dir
+                    .as_ref()
+                    .map(|path| UiPrefStore::new(path.join("ui.json"))),
+            );
             let data_dir = match portable_dir {
                 Some(path) => path,
                 None => app
@@ -2760,6 +2829,8 @@ fn main() {
             session_restore,
             session_set_favorite,
             session_touch,
+            ui_prefs_load,
+            ui_pref_save,
             settings_get,
             settings_save,
             settings_reset,
@@ -3084,7 +3155,33 @@ mod tests {
             Some(root.join("portable-data"))
         );
 
+        fs::remove_file(root.join("portable.flag")).expect("remove marker");
+        fs::create_dir(root.join("portable-data")).expect("create data directory");
+        assert_eq!(
+            portable_data_dir_for(&executable),
+            Some(root.join("portable-data"))
+        );
+
         fs::remove_dir_all(root).expect("remove test directory");
+    }
+
+    #[test]
+    fn a_data_folder_argument_must_be_usable() {
+        let root = tempfile::tempdir().unwrap();
+        let read = |args: &[&std::ffi::OsStr]| {
+            super::data_dir_argument(args.iter().map(|argument| argument.to_os_string()))
+        };
+        let folder = root.path().join("new/data");
+        assert_eq!(read(&["--open-group".as_ref(), "x".as_ref()]), Ok(None));
+        assert_eq!(
+            read(&["-p".as_ref(), folder.as_os_str()]),
+            Ok(Some(folder.clone()))
+        );
+        assert!(folder.is_dir());
+        fs::write(folder.join("file"), b"").unwrap();
+        assert!(read(&["-p".as_ref(), folder.join("file").as_os_str()]).is_err());
+        assert!(read(&["-p".as_ref()]).is_err());
+        assert!(read(&["-p".as_ref(), "--open-group".as_ref()]).is_err());
     }
 
     #[cfg(target_os = "macos")]

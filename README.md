@@ -64,6 +64,16 @@ MobaRust is a preview. Most hands-on testing so far has been on a Mac. The [test
 
 The installers are not signed, so your system may show a warning. [How to open them](docs/release/preview-notes.md)
 
+### Keep your data with the app
+
+After version 0.3.0, MobaRust can keep its sessions and settings in a folder you choose, for example on a USB stick or in your backups. It uses the first of these:
+
+1. The folder you give it: `mobarust -p /path/to/folder`
+2. A folder named `portable-data` next to the app, if you create one
+3. The usual place on your system
+
+Saved passwords stay on each computer. To take them along, turn on **Encrypted password vault** in Settings.
+
 ## Build from source
 
 You need Rust 1.90 or newer, Node.js 22, pnpm 10 and the [Tauri prerequisites](CONTRIBUTING.md).
