@@ -65,3 +65,10 @@ behavior. It binds only to `127.0.0.1` on an operating-system-selected port.
   workstation;
 - claiming saved-profile support before the credential-free profile path is
   implemented.
+
+## Correction, December 2026
+
+The interface sends the encoding as `utf-8` or `windows-1252`, but the request
+expected other spellings, so no Telnet session could start from the interface.
+The names now match, the earlier spellings are still accepted, and a test covers
+the request as the interface sends it.
