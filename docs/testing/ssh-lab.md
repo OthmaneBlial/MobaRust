@@ -652,10 +652,11 @@ SHA-256. It copies the clean debug bundle into a private directory under
 that clears inherited environment variables before setting disposable HOME/ZDOTDIR,
 XDG paths and empty SSH agent/askpass values. Open the printed **`launcherApp`**
 first, then select the running native app by its printed **`bundleId`**. The
-launcher replaces itself with the native runtime; its own bundle ID can disappear
-from the running-app inventory. Check the actual native PID/environment before
-interacting with it. Opening `app` or its `mobarust` binary directly bypasses
-the environment launcher. A current-source copy checks its `ui-lab.flag` at
+launcher replaces itself with the native runtime inside a macOS sandbox (its
+rules are in `lab.sb` next to the copy). Both bundles have the same ID because a
+sandboxed app keeps the identity it was launched with. Check the actual native
+PID/environment before interacting with it. Opening `app` or its `mobarust`
+binary directly bypasses the environment launcher and the sandbox. A current-source copy checks its `ui-lab.flag` at
 startup and tells you to use the launcher when the environment is wrong.
 The launcher passes `-ApplePersistenceIgnoreState YES` for this launch only.
 This keeps AppKit's crash-recovery dialog from blocking a fresh lab window after

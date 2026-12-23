@@ -1,11 +1,31 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { prepareMacosUiLab } from './prepare-macos-ui-lab.mjs';
+import { labSandbox, prepareMacosUiLab } from './prepare-macos-ui-lab.mjs';
+
+test('the lab sandbox hides personal files, keys included', { skip: process.platform !== 'darwin' }, () => {
+  const personal = realpathSync(mkdtempSync(join(tmpdir(), 'mobarust-ui-sandbox-test-')));
+  try {
+    const lab = join(personal, "lab ' copy");
+    mkdirSync(join(personal, '.ssh'));
+    mkdirSync(lab);
+    for (const file of ['.ssh/decoy', 'notes', "lab ' copy/own"]) writeFileSync(join(personal, file), 'decoy');
+    const profile = join(lab, 'lab.sb');
+    writeFileSync(profile, labSandbox(lab, 'fixture', personal));
+    const allowed = command => spawnSync('/usr/bin/sandbox-exec', ['-f', profile, '/bin/sh', '-c', command], { cwd: lab }).status === 0;
+    assert.ok(allowed('/bin/cat own && /usr/bin/touch new && /bin/rm new'));
+    for (const command of ['/bin/cat ../.ssh/decoy', '/bin/ls ../.ssh', '/usr/bin/touch ../.ssh/new', '/bin/rm ../.ssh/decoy', '/bin/cat ../notes', '/usr/bin/touch ../new', '/bin/rm ../notes']) {
+      assert.equal(allowed(command), false, command);
+    }
+    assert.deepEqual(readdirSync(personal).sort(), ['.ssh', "lab ' copy", 'notes']);
+  } finally {
+    rmSync(personal, { recursive: true, force: true });
+  }
+});
 
 test('lab launcher isolates actual child environment, quotes paths and preserves the source', { skip: process.platform !== 'darwin' }, () => {
   const root = mkdtempSync(join(tmpdir(), 'mobarust-ui-preparation-test-'));

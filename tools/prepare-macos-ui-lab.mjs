@@ -1,7 +1,8 @@
 // Prepare only: launching and native UI observation are separate acceptance gates.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +15,21 @@ const plutil = args => {
   if (result.status !== 0) throw Error(`Lab plist preparation failed: ${result.stderr}`);
   return result.stdout;
 };
+
+/** macOS enforces this for the copy and every shell it starts. The last matching rule wins. */
+export function labSandbox(root, bundleId, personal = userInfo().homedir) {
+  const path = (...parts) => JSON.stringify(join(...parts));
+  const library = ['Caches', 'HTTPStorages', 'WebKit'].map(name => `(subpath ${path(personal, 'Library', name, bundleId)})`);
+  return `(version 1)
+(allow default)
+(deny file-write* file-read-data (subpath ${path(personal)}))
+(allow file-read-data (subpath ${path(personal, 'Library/Preferences')}) (subpath ${path(personal, 'Library/Fonts')}))
+(allow file-write* file-read-data (subpath ${path(root)}) ${library.join(' ')})
+(deny file-read* file-write* (subpath ${path(personal, '.ssh')}) (subpath ${path(personal, 'Library/Keychains')}))
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+`;
+}
 
 export function prepareMacosUiLab(bundle, outputDirectory) {
   if (process.platform !== 'darwin') throw Error('This preparation tool requires macOS.');
@@ -58,10 +74,12 @@ export function prepareMacosUiLab(bundle, outputDirectory) {
     const launcherApp = join(root, `${name} Launcher.app`);
     mkdirSync(join(launcherApp, 'Contents/MacOS'), { recursive: true, mode: 0o700 });
     const launcher = join(launcherApp, 'Contents/MacOS/MobaRustLabLauncher');
+    const sandbox = join(root, 'lab.sb');
+    writeFileSync(sandbox, labSandbox(realpathSync(root), plist.CFBundleIdentifier), { flag: 'wx', mode: 0o600 });
     // AppKit can reopen a crash-recovery dialog even for a fresh lab copy.
-    writeFileSync(launcher, `#!/bin/sh\nexec /usr/bin/env -i ${Object.entries(environment).map(([key, value]) => quote(`${key}=${value}`)).join(' ')} ${quote(binary)} "$@" -ApplePersistenceIgnoreState YES\n`, { flag: 'wx', mode: 0o700 });
+    writeFileSync(launcher, `#!/bin/sh\nexec /usr/bin/sandbox-exec -f ${quote(sandbox)} /usr/bin/env -i ${Object.entries(environment).map(([key, value]) => quote(`${key}=${value}`)).join(' ')} ${quote(binary)} "$@" -ApplePersistenceIgnoreState YES\n`, { flag: 'wx', mode: 0o700 });
     chmodSync(launcher, 0o700);
-    const launcherBundleId = `${plist.CFBundleIdentifier}.launcher`;
+    const launcherBundleId = plist.CFBundleIdentifier; // A sandboxed app keeps the identity of its launcher.
     const launcherInfo = join(launcherApp, 'Contents/Info.plist');
     writeFileSync(launcherInfo, JSON.stringify({ CFBundleIdentifier: launcherBundleId, CFBundleExecutable: 'MobaRustLabLauncher', CFBundleName: `${name} Launcher`, CFBundleDisplayName: `${name} Launcher`, CFBundlePackageType: 'APPL', CFBundleInfoDictionaryVersion: '6.0', CFBundleVersion: plist.CFBundleVersion ?? '1' }));
     plutil(['-convert', 'xml1', launcherInfo]);

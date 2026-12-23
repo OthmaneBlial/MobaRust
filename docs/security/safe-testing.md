@@ -30,6 +30,12 @@ configuration.
 - Native GUI checks use a copied portable bundle, generated profiles and a
   disposable HOME/ZDOTDIR/XDG environment with SSH-agent variables removed.
   The preparation tool marks current-source Mac copies with `ui-lab.flag`.
+  Its launcher runs the copy, and every shell the copy starts, in a macOS
+  sandbox: it can write only to the lab folder and the WebKit folders of its own
+  bundle identifier, it cannot read the rest of the home folder, `~/.ssh` or the
+  keychain files, and it can connect only to this computer. Use a container or
+  virtual machine for its SSH servers, so that a session opens a throwaway
+  account.
   The marked runtime refuses a mismatched home/configuration environment or
   an inherited agent before the desktop initializes.
   On macOS, verify the actual app PID's HOME/ZDOTDIR before connecting and after
