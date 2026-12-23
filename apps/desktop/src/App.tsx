@@ -86,6 +86,7 @@ import { middleClickPastes, type TerminalBehavior } from "./terminal-behavior";
 import type { TerminalPasteSource } from "./terminal-copy-paste";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
+import { createUnseenOutput } from "./unseen-output";
 import { useSessionLogs } from "./session-logs";
 import {
   Activity,
@@ -998,6 +999,8 @@ function App() {
   const terminalAuditStateRef = useRef(new Map<string, TerminalStatus>());
   const terminalGenerationsRef = useRef(new Map<string, number>());
   const terminalBellAtRef = useRef(new Map<string, number>());
+  const [unseenTabs, setUnseenTabs] = useState<ReadonlySet<string>>(new Set());
+  const [unseenOutput] = useState(() => createUnseenOutput(setUnseenTabs));
   const transferAuditStateRef = useRef(new Map<string, TransferState>());
   const splitResizeRef = useRef<{ direction: Exclude<SplitDirection, "none">; frame: HTMLElement; path: SplitPath } | null>(null);
   terminalTabsRef.current = terminalTabs;
@@ -1099,6 +1102,8 @@ function App() {
 
   const focusedTerminalId = activeBroadcastTargets ? broadcastFocusId : activeTerminalId;
   const activeTerminal = terminalTabs.find((terminal) => terminal.id === focusedTerminalId) ?? terminalTabs[0];
+  const shownTabs = [...(activeBroadcastTargets ?? layoutTerminalIds(terminalLayout)), ...terminalTabs.filter((terminal) => terminal.detached).map((terminal) => terminal.id)].join(" ");
+  useEffect(() => unseenOutput.show(shownTabs.split(" ")), [shownTabs, unseenOutput]);
   const selectedTerminalId = activeTerminal?.id ?? "";
   selectedTerminalIdRef.current = selectedTerminalId;
   const remoteSessionId = activeTerminal?.remoteSessionId ?? null;
@@ -4268,8 +4273,8 @@ function App() {
         <button type="button" className="primary-button" onClick={() => detachedWindowsRef.current?.close(terminal.id)}><PanelBottom size={14} /> Bring back</button>
         <button type="button" className="outline-button" onClick={() => detachTerminal(terminal.id)}><ExternalLink size={14} /> Show window</button>
       </div>
-    </div>}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} /></>;
-  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleTerminalBell, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
+    </div>}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} onOutput={unseenOutput.printed} /></>;
+  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleTerminalBell, unseenOutput, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
 
   if (closing) return <main className={`app-shell shutdown-state ${lookClass(look)}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>Closing MobaRust</h1><p>Closing local terminals and finishing SSH file cleanup before exiting.</p></section></main>;
 
@@ -4420,15 +4425,17 @@ function App() {
                   <div className="terminal-toolbar">
                     <div className="terminal-tab-strip" role="group" aria-label="Terminal sessions" onWheel={(event) => { if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}>{terminalTabs.map((terminal) => {
                       const selected = terminal.id === selectedTerminalId;
+                      const unseen = unseenTabs.has(terminal.id);
                       const accent = sessionAccentOptions[sessionAccents.get(terminal.savedId ?? terminal.profileId ?? "") ?? "default"].hue ?? terminal.hue;
                       return (
-                        <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""}`} style={accent ? { "--tab-hue": accent } as CSSProperties : undefined} title={terminal.remoteHost ? `${terminal.label} · ${terminal.remoteHost}` : terminal.label}
+                        <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""} ${unseen ? "unseen" : ""}`} style={accent ? { "--tab-hue": accent } as CSSProperties : undefined} title={[terminal.label, terminal.remoteHost, unseen && "New output"].filter(Boolean).join(" · ")}
                           onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTerminal(terminal.id); } }}
                           onContextMenu={(event) => { event.preventDefault(); setTabMenu({ id: terminal.id, x: event.clientX, y: event.clientY }); }}>
                           <button type="button" className="terminal-tab-select" aria-pressed={selected} onClick={() => showTerminalTab(terminal.id)}>
                             <span className={`terminal-tab-dot terminal-tab-dot-${terminal.status}`} />
                             <span>{terminal.label}</span>
                             <span className="terminal-tab-meta">{terminal.status === "connected" && terminal.remoteProtocol === "ssh" ? null : terminal.status === "connected" ? terminal.remoteProtocol ?? localShellLabel(terminal.localTarget) ?? "local" : terminal.status}</span>
+                            {unseen && <span className="visually-hidden">New output</span>}
                           </button>
                           <button type="button" className="terminal-tab-close" aria-label={`Close ${terminal.label}`} title={`Close ${terminal.label}`} onClick={() => closeTerminal(terminal.id)}><X size={13} /></button>
                         </div>

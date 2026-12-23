@@ -75,11 +75,12 @@ type TerminalViewportProps = {
   onTerminalPaste: (workspaceId: string, nativeId: string | null, data: TerminalPasteSource, confirmationEnabled: boolean) => Promise<boolean>;
   onTerminalReady: (workspaceId: string, terminal: Terminal) => void;
   onTerminalDisposed: (workspaceId: string) => void;
+  onOutput: (workspaceId: string) => void;
   onTitleChange: (workspaceId: string, title: string) => void;
   onBell: (workspaceId: string) => void;
 };
 
-export function TerminalViewport({ label, theme, minimumContrastRatio, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, behavior, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onTitleChange, onBell }: TerminalViewportProps) {
+export function TerminalViewport({ label, theme, minimumContrastRatio, workspaceId, instanceKey, remoteSessionId, remoteProtocol, localTarget, fontSize, fontFamily, scrollbackLines, cursorBlink, behavior, detachedSize, onZoom, onStatusChange, onNativeTerminalId, onBeforeOutput, onInput, onOutput, onTerminalPaste, onTerminalReady, onTerminalDisposed, onTitleChange, onBell }: TerminalViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalIdRef = useRef<string | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -150,6 +151,8 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     const removeFeatures = addTerminalFeatures(terminal);
     const title = terminal.onTitleChange((value) => onTitleChange(workspaceId, value));
     const bell = terminal.onBell(() => onBell(workspaceId));
+    let resizedAt = -Infinity;
+    terminal.onResize(() => { resizedAt = performance.now(); });
     const highlighter = IS_TAURI ? createHighlighter(terminal, matchHighlights) : null;
     highlighterRef.current = highlighter;
     highlighter?.update(behaviorRef.current.highlighting, terminalOptionsRef.current.theme);
@@ -234,7 +237,11 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         const outputEvent = remoteProtocol === "ssh" ? "ssh://output" : remoteProtocol === "telnet" ? "telnet://output" : remoteProtocol === "serial" ? "serial://output" : "terminal://output";
         const closedEvent = remoteProtocol === "ssh" ? "ssh://closed" : remoteProtocol === "telnet" ? "telnet://closed" : remoteProtocol === "serial" ? "serial://closed" : "terminal://closed";
         unlistenOutput = await listen<TerminalOutputEvent>(outputEvent, (event) => {
-          if (event.payload.terminalId === terminalIdRef.current) terminal.write(event.payload.data);
+          if (event.payload.terminalId !== terminalIdRef.current) return;
+          terminal.write(event.payload.data);
+          // A shell draws its prompt again after a resize, which is nothing new.
+          // shortcut: other output in that second does not mark the tab, tell them apart if that hides a result.
+          if (performance.now() - resizedAt > 1000) onOutput(workspaceId);
         });
         unlistenClosed = await listen<TerminalClosedEvent>(closedEvent, (event) => {
           if (event.payload.terminalId !== terminalIdRef.current) return;
@@ -345,7 +352,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       onTerminalDisposed(workspaceId);
       terminal.dispose();
     };
-  }, [instanceKey, localTarget, onBeforeOutput, onBell, onTerminalPaste, onInput, onNativeTerminalId, onStatusChange, onTerminalDisposed, onTerminalReady, onTitleChange, onZoom, remoteProtocol, remoteSessionId, workspaceId]);
+  }, [instanceKey, localTarget, onBeforeOutput, onBell, onTerminalPaste, onInput, onNativeTerminalId, onOutput, onStatusChange, onTerminalDisposed, onTerminalReady, onTitleChange, onZoom, remoteProtocol, remoteSessionId, workspaceId]);
 
   useEffect(() => {
     // Renaming a pane updates its input name without restarting its session.

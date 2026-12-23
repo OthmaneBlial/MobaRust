@@ -21,7 +21,7 @@ The terminal palettes live in `apps/desktop/src/theme.ts` and follow the same ra
 ## Rules
 
 - **Type:** the system UI sans for chrome, and the system mono only for terminal output, hosts, paths and key hints. Labels use 10.5px semibold sans with tracking, not mono.
-- **Lamps** (`.terminal-tab-dot-*`): 8px round lights with a soft glow. Transitions take 180ms. Connecting lamps pulse, except under reduced motion. Tabs, the session tree and the group-open meter all use them.
+- **Lamps** (`.terminal-tab-dot-*`): 8px round lights with a soft glow. Transitions take 180ms. Connecting lamps pulse, except under reduced motion. Tabs, the session tree and the group-open meter all use them. A ring around a tab's lamp, with a brighter title, means output that you have not seen yet.
 - **Group hue:** `groupHue(folder)` in `workspace-layout.ts` hashes the top-level folder to one of `--g1…--g6`. The hue appears as a 3px bar in the tree and on the top edge of tabs opened from that group.
 - **Focus:** a 2px orange `:focus-visible` outline everywhere. Selection is tinted orange. Scrollbars are thin.
 - **Shape:** buttons are 6–7px radius, and dialogs and menus are 10px.

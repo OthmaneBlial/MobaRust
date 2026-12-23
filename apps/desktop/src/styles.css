@@ -92,7 +92,7 @@ button:not(:disabled) { cursor: pointer; }
 .terminal-frame-has-layout { background: var(--line); }
 .terminal-layout-root { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .terminal-layout-guides { position: absolute; z-index: 2; inset: 0; pointer-events: none; }
-.terminal-layout-split { display: grid; width: 100%; height: 100%; min-width: 0; min-height: 0; gap: 0; background: var(--line); }
+.terminal-layout-split { display: grid; width: 100%; height: 100%; min-width: 0; min-height: 0; gap: 0; }
 .terminal-layout-pane { position: absolute; z-index: 1; display: block !important; min-width: 0; min-height: 0; padding: 15px 16px 12px; background: var(--term-bg); overflow: hidden; }
 .terminal-pane-hidden { display: none !important; }
 .terminal-frame-has-layout .terminal-layout-pane:focus-within { outline: 1px solid color-mix(in srgb, var(--amber) 70%, transparent); outline-offset: -1px; }
@@ -708,7 +708,8 @@ body { font-size: 13px; }
 /* Tabs: sans labels, lamp + group-hue edge. */
 .terminal-tab { font-family: inherit; font-size: 12px; border-top: 2px solid var(--tab-hue, transparent); border-radius: 7px 7px 0 0; }
 .terminal-tab.selected { background: var(--term-bg); color: var(--text); }
-.terminal-tab.unseen:not(.selected) .terminal-tab-dot { outline: 2px solid color-mix(in srgb, var(--text) 35%, transparent); outline-offset: 1px; }
+.terminal-tab.unseen { color: var(--text); }
+.terminal-tab.unseen .terminal-tab-dot { outline: 2px solid color-mix(in srgb, var(--text) 70%, transparent); outline-offset: 1px; }
 
 /* Session tree: hue bars per top-level group. */
 .folder-heading { font-size: 12px; font-weight: 600; color: var(--muted); }

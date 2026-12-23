@@ -40,6 +40,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Choose fonts and colors** | Any installed fixed-width font, or font files in the `fonts` folder of a portable copy. Built-in color schemes, your own, and imports from iTerm2 and Windows Terminal, also for one session. Two high-contrast themes for the whole window. |
 | **Copy from a server** | Let vim or tmux on a server copy to your clipboard. Off until you allow it, and no program can read your clipboard. |
 | **Find your commands** | Jump from prompt to prompt, see which command failed and copy the output of the last one. Needs a few lines in your [shell setup](docs/shell-integration.md). |
+| **See new output** | A tab that printed something while you were elsewhere gets a ring around its lamp and a brighter title until you open it. |
 | **Search a terminal** | Find text or a regular expression in everything a terminal still holds. Each match is marked and counted, also in new output. |
 | **Open links** | Point at a link to see where it goes, Ctrl+click or Cmd+click to open it. MobaRust asks when the text names another site. |
 | **Copy and paste as you like** | With a right click, a middle click, or Ctrl+C and Ctrl+V. The menu has both too. |
