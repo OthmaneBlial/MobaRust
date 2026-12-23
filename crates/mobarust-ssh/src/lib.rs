@@ -31,10 +31,12 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 mod agent_forwarding;
+mod certificates;
 mod proxy;
 mod rsa;
 
 use agent_forwarding::ForwardedAgent;
+pub use certificates::{CertificateInfo, CertificateState, certificate_info};
 pub use proxy::{ProxyError, SshProxy, SshProxyServer};
 
 /// Keep a hostile keyboard-interactive server from multiplying a secret into
@@ -89,6 +91,10 @@ pub enum SshError {
     },
     #[error("The server rejected SSH authentication. Check the username and selected credentials.")]
     AuthenticationRejected,
+    #[error(
+        "The server refused the key. The certificate next to it is out of date: sign the key again."
+    )]
+    CertificateOutdated,
     #[error(
         "SSH agent authentication failed. Check that the agent is running and has the right key."
     )]
@@ -2649,16 +2655,47 @@ async fn authenticate(
                     .public_key()
                     .ok_or(SshError::PrivateKey(russh::keys::Error::CouldNotReadKey))?;
                 let hash = rsa_hash(handle).await?;
-                return handle
+                let certificate = certificates::for_key(&path, &public);
+                if let Some(certificate) = &certificate {
+                    let result = handle
+                        .authenticate_certificate_with(
+                            username.clone(),
+                            certificate.clone(),
+                            hash,
+                            &mut signer,
+                        )
+                        .await
+                        .map_err(|_| SshError::AuthenticationRejected)?;
+                    if made_progress(&result) {
+                        return Ok(result);
+                    }
+                }
+                let result = handle
                     .authenticate_publickey_with(username, public, hash, &mut signer)
                     .await
-                    .map_err(|_| SshError::AuthenticationRejected);
+                    .map_err(|_| SshError::AuthenticationRejected)?;
+                return certificates::explain(result, certificate.as_ref());
             }
-            let key = decoded.map_err(map_private_key_error)?;
-            handle
-                .authenticate_publickey(username, PrivateKeyWithHashAlg::new(Arc::new(key), None))
+            let key = Arc::new(decoded.map_err(map_private_key_error)?);
+            let certificate = certificates::for_key(&path, key.public_key());
+            if let Some(certificate) = &certificate {
+                let result = handle
+                    .authenticate_openssh_cert(
+                        username.clone(),
+                        Arc::clone(&key),
+                        certificate.clone(),
+                    )
+                    .await
+                    .map_err(SshError::Transport)?;
+                if made_progress(&result) {
+                    return Ok(result);
+                }
+            }
+            let result = handle
+                .authenticate_publickey(username, PrivateKeyWithHashAlg::new(key, None))
                 .await
-                .map_err(SshError::Transport)
+                .map_err(SshError::Transport)?;
+            certificates::explain(result, certificate.as_ref())
         }
         SshCredentials::Agent { username } => {
             let agent = connect_default_agent()
@@ -2772,6 +2809,18 @@ fn private_key_is_encrypted(text: &str) -> bool {
             russh::keys::decode_secret_key(text, None),
             Err(russh::keys::Error::KeyIsEncrypted)
         )
+}
+
+/// The server took it, alone or as the first of several steps.
+fn made_progress(result: &client::AuthResult) -> bool {
+    matches!(
+        result,
+        client::AuthResult::Success
+            | client::AuthResult::Failure {
+                partial_success: true,
+                ..
+            }
+    )
 }
 
 /// SHA-2 always: servers that do not announce support still accept it.

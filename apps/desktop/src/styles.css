@@ -994,3 +994,6 @@ label small { font-size: 11px; }
 .app-shell.high-contrast ::placeholder { color: var(--faint); }
 .app-shell.high-contrast .new-button .shortcut { opacity: 1; }
 .app-shell.high-contrast .favorite-toggle.selected { background: transparent; }
+
+.quick-connect-grid .certificate-note, .session-editor-grid .certificate-note { color: var(--text); }
+.quick-connect-grid .certificate-note-problem, .session-editor-grid .certificate-note-problem { color: var(--coral); }

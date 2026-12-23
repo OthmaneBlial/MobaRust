@@ -12,6 +12,7 @@ import { parseRemoteDesktopProfile, supportsNativeRdpClipboard } from "./remote-
 import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, type SessionOptions } from "./saved-session";
 import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
+import { CertificateNote } from "./CertificateNote";
 import { SshSwitches } from "./SshSwitches";
 import { proxyDraft, proxyFromDraft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
@@ -221,6 +222,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
         Private key path or reference
         <input required value={keyRef} onChange={(event) => setKeyRef(event.target.value)} placeholder="path or approved key reference" />
         <small>Only this non-secret path crosses IPC. The key file is never opened by the editor.</small>
+        <CertificateNote path={keyRef} />
       </label>}
       {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <label className="quick-connect-wide">
         {authKind === "privateKey" ? "Passphrase credential reference" : authKind === "keyboardInteractive" ? "Response credential reference" : "Credential reference"}

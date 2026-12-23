@@ -1055,6 +1055,105 @@ fn chosen_agent_is_bound_to_each_session_or_authentication_stops() {
 }
 
 #[test]
+fn certificates_next_to_a_key_sign_in_and_name_themselves_when_outdated() {
+    let _pty = lock_macos_pty_scenario();
+    let keygen = |arguments: &[&std::ffi::OsStr]| {
+        let mut keygen = Command::new("ssh-keygen");
+        clear_credential_environment(&mut keygen);
+        let status = keygen.arg("-q").args(arguments).status();
+        assert!(status.expect("run ssh-keygen").success());
+    };
+    let runtime = tokio::runtime::Runtime::new().expect("create certificate test runtime");
+    runtime.block_on(async {
+        let fixture = LocalSshd::start().expect("start certificate SSH fixture");
+        let folder = fixture.directory.path();
+        let authority = folder.join("authority");
+        run_keygen(&authority).expect("generate signing key");
+        let public = fs::read_to_string(authority.with_extension("pub")).unwrap();
+        // The server knows only the authority, never the keys themselves.
+        fs::write(
+            folder.join("authorized_keys"),
+            format!("cert-authority {public}"),
+        )
+        .unwrap();
+        // Failed sign-ins make sshd slow down, so only the last kind fails.
+        for kind in ["rsa", "ecdsa", "ed25519"] {
+            let key = folder.join(format!("signed-{kind}"));
+            keygen(
+                &["-t", kind, "-N", "", "-f"]
+                    .map(std::ffi::OsStr::new)
+                    .iter()
+                    .copied()
+                    .chain([key.as_os_str()])
+                    .collect::<Vec<_>>(),
+            );
+            let options = || {
+                let mut options = fixture.options();
+                options.credentials = SshCredentials::private_key(
+                    fixture.username.clone(),
+                    key.clone(),
+                    None::<&str>,
+                );
+                options
+            };
+            assert!(mobarust_ssh::certificate_info(&key).is_none());
+            let sign = |validity: &str| {
+                keygen(&[
+                    "-s".as_ref(),
+                    authority.as_os_str(),
+                    "-I".as_ref(),
+                    "lab user".as_ref(),
+                    "-n".as_ref(),
+                    fixture.username.as_ref(),
+                    "-V".as_ref(),
+                    validity.as_ref(),
+                    key.with_extension("pub").as_os_str(),
+                ]);
+            };
+            sign("-5m:+10m");
+            let info = mobarust_ssh::certificate_info(&key).expect("certificate found");
+            assert_eq!(info.key_id, "lab user");
+            assert_eq!(info.principals, [fixture.username.as_str()]);
+            assert!(info.valid_until.unwrap() > info.valid_from.unwrap());
+            assert_eq!(info.state, mobarust_ssh::CertificateState::Valid);
+            let connection = SshConnection::connect(options())
+                .await
+                .unwrap_or_else(|error| panic!("{kind} certificate: {error}"));
+            connection.disconnect().await.unwrap();
+            if kind != "ed25519" {
+                continue;
+            }
+            sign("-20m:-10m");
+            let info = mobarust_ssh::certificate_info(&key).unwrap();
+            assert_eq!(info.state, mobarust_ssh::CertificateState::Expired);
+            assert!(matches!(
+                SshConnection::connect(options()).await,
+                Err(SshError::CertificateOutdated)
+            ));
+        }
+        // A certificate of another key is left alone and the key still works.
+        fs::copy(
+            folder.join("signed-ed25519-cert.pub"),
+            format!("{}-cert.pub", fixture.client_key.display()),
+        )
+        .unwrap();
+        fs::copy(
+            fixture.client_key.with_extension("pub"),
+            folder.join("authorized_keys"),
+        )
+        .unwrap();
+        assert_eq!(
+            mobarust_ssh::certificate_info(&fixture.client_key)
+                .unwrap()
+                .state,
+            mobarust_ssh::CertificateState::OtherKey
+        );
+        let connection = SshConnection::connect(fixture.options()).await.unwrap();
+        connection.disconnect().await.unwrap();
+    });
+}
+
+#[test]
 fn encrypted_keys_authenticate_and_wrong_credentials_fail_closed() {
     let _pty = lock_macos_pty_scenario();
     let runtime = tokio::runtime::Runtime::new().expect("create SSH test runtime");

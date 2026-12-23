@@ -12,6 +12,7 @@ import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS } from "./saved-session";
 import { AgentSocketFields } from "./SessionEditor";
 import { parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
+import { CertificateNote } from "./CertificateNote";
 import { SshSwitches } from "./SshSwitches";
 import { type Proxy, proxyDraft, proxyFromDraft, type SshOptions } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
@@ -372,6 +373,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                           Private key path
                           <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder="~/.ssh/server_key" />
                           <small>OpenSSH, PEM and PuTTY .ppk keys. The file stays where it is.</small>
+                          <CertificateNote path={keyPath} />
                         </label>
                         <label className="quick-connect-wide">
                           Vault name of the passphrase <span className="optional">optional</span>

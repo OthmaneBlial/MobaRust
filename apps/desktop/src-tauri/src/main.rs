@@ -16,6 +16,7 @@ mod remote_desktop;
 mod serial;
 mod session_log;
 mod ssh;
+mod ssh_keys;
 mod telnet;
 mod terminal;
 mod terminal_transfer;
@@ -2955,6 +2956,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             clipboard::clipboard_read_text,
+            ssh_keys::ssh_certificate_info,
             app_snapshot,
             diagnostic_export,
             session_list,
