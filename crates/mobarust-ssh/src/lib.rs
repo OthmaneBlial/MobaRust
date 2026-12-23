@@ -33,6 +33,7 @@ use zeroize::Zeroizing;
 mod agent_forwarding;
 mod certificates;
 mod key_files;
+mod known_hosts;
 mod proxy;
 mod rsa;
 
@@ -40,6 +41,9 @@ use agent_forwarding::ForwardedAgent;
 pub use certificates::{CertificateInfo, CertificateState, certificate_info};
 pub use key_files::{
     KeyFacts, KeyFile, KeyFileError, NewKeyKind, create_key_file, list_agent_keys, list_key_files,
+};
+pub use known_hosts::{
+    KnownHost, KnownHostsError, KnownHostsPage, list_known_hosts, remove_known_hosts,
 };
 pub use proxy::{ProxyError, SshProxy, SshProxyServer};
 

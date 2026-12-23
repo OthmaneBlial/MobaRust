@@ -42,3 +42,21 @@ export function freeKeyName(kind: NewKeyKind, taken: string[]): string {
     if (!used.has(name)) return name;
   }
 }
+
+export type KnownHost = { line: number; names: string[]; marker: string | null; algorithm: string; sha256: string };
+
+export type KnownHostsPage = { revision: string; total: number; found: number; hosts: KnownHost[] };
+
+export type KnownHostGroup = { names: string[]; marker: string | null; entries: KnownHost[] };
+
+/** A server usually has one line for each type of key: show them as one. Hidden names stay apart. */
+export function groupKnownHosts(hosts: KnownHost[]): KnownHostGroup[] {
+  const groups = new Map<string, KnownHostGroup>();
+  for (const host of hosts) {
+    const id = host.names.length ? `${host.marker ?? ""} ${host.names.join(",")}` : `line ${host.line}`;
+    const group = groups.get(id);
+    if (group) group.entries.push(host);
+    else groups.set(id, { names: host.names, marker: host.marker, entries: [host] });
+  }
+  return [...groups.values()];
+}

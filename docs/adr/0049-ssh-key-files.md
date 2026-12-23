@@ -1,4 +1,4 @@
-# ADR 0049: List and create SSH keys, and add them to servers
+# ADR 0049: SSH keys and known hosts of this computer
 
 ## Status
 
@@ -6,7 +6,7 @@ Accepted and implemented on 2026-12-23.
 
 ## Decision
 
-**Tools > SSH keys** shows the keys in `~/.ssh`, creates new ones, shows what the SSH
+**Tools > SSH keys and known hosts** shows the keys in `~/.ssh`, creates new ones, shows what the SSH
 agent holds and adds a public key to a connected server.
 
 - **Listing** reads each file of the folder up to 64 KiB and shows only the public half:
@@ -23,6 +23,13 @@ agent holds and adds a public key to a connected server.
   is already checked. A fixed script adds one line to `~/.ssh/authorized_keys` with
   `>>`. It adds a missing line end first, does nothing when the key is there, and never
   rewrites the file.
+
+**Known hosts** lists `~/.ssh/known_hosts` and the files that saved sessions name; no
+other path is accepted. Hashed names stay hidden: they are found only by the exact name,
+as with `ssh-keygen -F`. Removing a server asks first. The file is written again to a
+temporary file next to it and renamed, with its permissions, and every other line keeps
+its bytes. If the file changed since it was shown, nothing is written. MobaRust does not
+add or edit lines here: a new key is confirmed when you connect.
 
 ## Consequences
 

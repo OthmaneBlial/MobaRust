@@ -4307,7 +4307,7 @@ function App() {
             { label: "Macros", hint: formatShortcut(settings.keyboard.openMacros), onSelect: () => setMacrosOpen(true) },
             { label: "Snippets", onSelect: () => setSnippetsOpen(true) },
             { label: "Credential vault", onSelect: () => setCredentialsOpen(true) },
-            { label: "SSH keys", onSelect: () => setKeysOpen(true) },
+            { label: "SSH keys and known hosts", onSelect: () => setKeysOpen(true) },
             { label: "Network diagnostics", onSelect: () => setActiveView("diagnostics") },
             { label: "Audit history", onSelect: () => setActiveView("audit") },
             { label: "Tips", onSelect: () => setTipsOpen(true) },
@@ -4532,7 +4532,7 @@ function App() {
         { label: "Rename tab", hint: formatShortcut("Mod+Shift+R"), icon: TerminalIcon, run: () => window.setTimeout(() => void renameTerminal(selectedTerminalId)) },
         { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), icon: X, run: () => closeTerminal(selectedTerminalId) },
         { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), icon: RefreshCw, run: reopenClosedTerminal },
-        { label: "SSH keys", hint: "", icon: KeyRound, run: () => setKeysOpen(true) },
+        { label: "SSH keys and known hosts", hint: "", icon: KeyRound, run: () => setKeysOpen(true) },
         ...(IS_TAURI && !isDesktopTab && activeTerminal ? [{ label: activeTerminal.detached ? "Bring terminal back to this window" : "Move terminal to its own window", hint: "", icon: ExternalLink, run: () => toggleDetached(selectedTerminalId) }] : []),
         ...(IS_TAURI ? [
           ...(isDesktopTab ? [] : terminalOutputItems(selectedTerminalId).filter((item) => !item.disabled).map((item) => ({ label: item.checked ? `${item.label}: turn off` : item.label, hint: "", icon: FileText, run: item.onSelect }))),

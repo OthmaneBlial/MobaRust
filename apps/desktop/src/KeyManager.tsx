@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Copy, KeyRound, Lock, LockOpen, RefreshCw, X } from "lucide-react";
 import { copyText } from "./clipboard";
 import { DialogSections } from "./DialogSections";
+import { KnownHosts } from "./KnownHosts";
 import { Modal } from "./Modal";
 import { describeCertificate, freeKeyName, type KeyFacts, type KeyFile, NEW_KEY_KINDS, type NewKeyKind } from "./ssh-keys";
 
@@ -98,7 +99,7 @@ export function KeyManager({ servers, onClose }: { servers: Server[]; onClose: (
   const [found, setFound] = useState<{ folder: string; keys: KeyFile[] }>();
   const [agentKeys, setAgentKeys] = useState<KeyFacts[]>();
   const [message, setMessage] = useState<{ text: string; failed: boolean }>();
-  const say: Say = (text, failed = false) => setMessage({ text, failed });
+  const say = useCallback<Say>((text, failed = false) => setMessage({ text, failed }), []);
   const load = useCallback(() => {
     invoke<{ folder: string; keys: KeyFile[] }>("ssh_keys_list").then(setFound, (reason) => setMessage({ text: String(reason), failed: true }));
   }, []);
@@ -118,12 +119,13 @@ export function KeyManager({ servers, onClose }: { servers: Server[]; onClose: (
   </section>;
 
   return <Modal labelledBy="keys-title" onClose={onClose}><section className="settings-modal key-manager">
-    <div className="session-editor-heading"><div><h2 id="keys-title">SSH keys</h2><p>Private keys stay on this computer and are never shown here.</p></div><button type="button" className="icon-button" aria-label="Close SSH keys" onClick={onClose}><X size={17} /></button></div>
+    <div className="session-editor-heading"><div><h2 id="keys-title">SSH keys and known hosts</h2><p>Private keys stay on this computer and are never shown here.</p></div><button type="button" className="icon-button" aria-label="Close SSH keys" onClick={onClose}><X size={17} /></button></div>
     {message && <div className={message.failed ? "connect-error-inline" : "key-message"} role={message.failed ? "alert" : "status"}>{message.text}</div>}
     <DialogSections label="SSH key pages" sections={[
       { id: "keys", label: "Keys", content: keys },
       { id: "new", label: "New key", content: <NewKeyForm taken={found?.keys.map(({ name }) => name) ?? []} folder={found?.folder ?? ""} say={say} onCreated={load} /> },
       { id: "agent", label: "SSH agent", content: agent },
+      { id: "known", label: "Known hosts", content: <KnownHosts say={say} /> },
     ]} />
   </section></Modal>;
 }
