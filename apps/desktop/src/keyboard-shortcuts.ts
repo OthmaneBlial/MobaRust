@@ -56,6 +56,7 @@ export function fixedShortcuts(): Array<[string, string]> {
     ["Resize pane", `${formatShortcut(mac ? "Mod+Ctrl" : "Alt+Shift")} Arrow`],
     ["Swap with next pane", formatShortcut("Mod+Shift+X")],
     ["Broadcast input", formatShortcut("Mod+Shift+D")],
+    ["Command history", formatShortcut("Mod+Shift+H")],
     ["Focus mode", formatShortcut("Mod+Shift+Enter")],
     ["Terminal text size", `${formatShortcut("Ctrl")} scroll, ${formatShortcut("Mod")} + / − / 0`],
     ["Previous / next prompt", `${formatShortcut("Mod+ArrowUp")} / ↓`],

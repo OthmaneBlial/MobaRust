@@ -18,6 +18,8 @@ import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { approveTerminalPaste, prepareTerminalPaste, settleTerminalWrites, TerminalInputQueue } from "./terminal-input";
 import { sanitizeTerminalTitle } from "./terminal-title";
+import { followTyping } from "./command-history";
+import { CommandHistory } from "./CommandHistory";
 import { addRemoteCopy, noteTyping } from "./terminal-clipboard";
 import { NO_PROMPT_MARKS, promptMarks } from "./terminal-marks";
 import { terminalBufferText } from "./terminal-output";
@@ -71,7 +73,7 @@ import { acceptNetworkDiagnosticEvent, acceptNetworkDiagnosticResponse, beginNet
 import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, defaultSettings, settingsCommand } from "./settings-model";
 import { type ConnectionTarget, type DesktopProtocol, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
-import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, createWorkspaceTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -858,6 +860,7 @@ function App() {
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const openSettings = () => { setSettingsError(null); setSettingsOpen(true); };
   const [credentialsOpen, setCredentialsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [macrosOpen, setMacrosOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
@@ -1420,6 +1423,9 @@ function App() {
   }, [pauseBroadcast]);
 
   const recordTerminalInput = useCallback((workspaceId: string, data: string) => {
+    const terminal = terminalInstancesRef.current.get(workspaceId)?.terminal;
+    const tab = terminalTabsRef.current.find(({ id }) => id === workspaceId);
+    if (terminal && tab) followTyping(terminal, data, connectionName(tab));
     const recording = macroRecordingRef.current;
     if (!recording || recording.terminalId !== workspaceId) return;
     const next = appendMacroRecordingInput(recording, data);
@@ -3898,6 +3904,11 @@ function App() {
         void renameTerminal(selectedTerminalId);
         return;
       }
+      if (matchesShortcut(event, "Mod+Shift+H")) {
+        event.preventDefault();
+        if (terminalInstancesRef.current.has(selectedTerminalId)) setHistoryOpen(true);
+        return;
+      }
       if (matchesShortcut(event, "Mod+Shift+D")) {
         event.preventDefault();
         stopBroadcast();
@@ -4281,6 +4292,7 @@ function App() {
       ...(inTerminal ? [
         { label: "Copy", disabled: !instance?.terminal.hasSelection(), onSelect: () => void copyTerminalSelection() },
         { label: "Paste", onSelect: () => { requestTerminalFocus(id); void handleTerminalPaste(id, nativeId ?? null, readClipboardText, settings.general.confirmMultilinePaste); } },
+        { label: "Command history…", hint: formatShortcut("Mod+Shift+H"), onSelect: () => setHistoryOpen(true) },
       ] : []),
       { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), separated: true, onSelect: () => closeTerminal(id) },
       { label: "Close other tabs", disabled: terminalTabs.length < 2, onSelect: () => closeOtherTerminals(id) },
@@ -4475,6 +4487,7 @@ function App() {
                   <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /> Files</button>}<button type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Broadcast: type in several terminals at once" title="Type in several terminals at once" onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? `${activeBroadcastTargets.length} targets` : "Broadcast"}</button><button type="button" className="terminal-new-tab" aria-label="New terminal tab" title="New terminal tab" onClick={() => startNewTerminal()}><Plus size={14} /></button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><MenuButton label="More terminal actions" items={[
                     ...(IS_TAURI ? [{ label: activeTerminal?.detached ? "Bring back to this window" : "Move to its own window", disabled: isDesktopTab || !activeTerminal, onSelect: () => toggleDetached(selectedTerminalId) }] : []),
                     { label: "Find in terminal", hint: formatShortcut("Mod+F"), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
+                    { label: "Command history…", hint: formatShortcut("Mod+Shift+H"), disabled: isDesktopTab, onSelect: () => setHistoryOpen(true) },
                     { label: "Copy selection", disabled: isDesktopTab, onSelect: () => void copyTerminalSelection() },
                     { label: "Clear scrollback", disabled: isDesktopTab, onSelect: clearTerminalScrollback },
                     ...(IS_TAURI && !isDesktopTab ? terminalOutputItems(selectedTerminalId) : []),
@@ -4564,6 +4577,7 @@ function App() {
           ...(isDesktopTab ? [] : terminalOutputItems(selectedTerminalId).filter((item) => !item.disabled).map((item) => ({ label: item.checked ? `${item.label}: turn off` : item.label, hint: "", icon: FileText, run: item.onSelect }))),
           { label: "Open the session log folder", hint: "", icon: FolderOpen, run: () => openLogFolder() },
         ] : []),
+        ...(isDesktopTab ? [] : [{ label: "Command history", hint: formatShortcut("Mod+Shift+H"), icon: History, run: () => setHistoryOpen(true) }]),
         ...(isDesktopTab ? [] : ([["previous", -1, "ArrowUp"], ["next", 1, "ArrowDown"]] as const).map(([name, direction, key]) => ({ label: `Go to the ${name} prompt`, hint: formatShortcut(`Mod+${key}`), icon: TerminalIcon, run: () => jumpToPrompt(direction) }))),
         { label: "Broadcast input", hint: formatShortcut("Mod+Shift+D"), icon: Radio, run: () => { stopBroadcast(); setBroadcastOpen(true); } },
       ]} sessions={savedSessions.map((session) => ({ label: session.name, hint: session.protocol, icon: session.protocol === "LOCAL" ? TerminalIcon : Server, run: () => void connectSavedSession(session, true) }))} onClose={() => setPaletteOpen(false)} onNewTerminal={() => startNewTerminal()} onNewShell={startExplicitShell} onNewWslTerminal={openWslTerminalPicker} onQuickConnect={() => { setQuickConnect({}); setPaletteOpen(false); }} onOpenFiles={openSftpView} onOpenSettings={() => { openSettings(); setPaletteOpen(false); }} onOpenCredentials={() => { setCredentialsOpen(true); setPaletteOpen(false); }} onOpenSnippets={() => { setSnippetsOpen(true); setPaletteOpen(false); }} onOpenMacros={() => { setMacrosOpen(true); setPaletteOpen(false); }} onOpenAudit={() => { setActiveView("audit"); setPaletteOpen(false); }} onToggleSidebar={() => { setSidebarOpen((open) => !open); setPaletteOpen(false); }} onFocusPane={focusPane} onSaveTerminalOutput={() => void saveTerminalOutput()} />}
@@ -4577,6 +4591,10 @@ function App() {
       {settingsOpen && <SettingsDialog settings={settings} colorTheme={colorTheme} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
       {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
+      {historyOpen && <CommandHistory onClose={() => setHistoryOpen(false)} onPaste={(text) => {
+        requestTerminalFocus(selectedTerminalId);
+        void handleTerminalPaste(selectedTerminalId, nativeTerminalIdsRef.current.get(selectedTerminalId) ?? null, text, settings.general.confirmMultilinePaste);
+      }} />}
       {snippetsOpen && <SnippetsModal snippets={snippets} onClose={() => setSnippetsOpen(false)} onSave={saveSnippet} onDelete={deleteSnippet} onCopy={copySnippet} />}
       {macrosOpen && <MacrosModal key={recordedMacroDraft?.id ?? "macros"} initialDraft={recordedMacroDraft ?? undefined} macros={macros} terminals={terminalTabs} savedSessions={savedSessions} onClose={() => { setMacrosOpen(false); setRecordedMacroDraft(null); }} onSave={saveMacro} onDelete={deleteMacro} onRun={runMacro} />}
       {treeMenu && <MenuPopup key={treeMenu.kind} label="Session list" items={treeMenuItems(treeMenu)} x={treeMenu.x} y={treeMenu.y} onClose={() => setTreeMenu(null)} />}

@@ -35,6 +35,7 @@ These work everywhere, including at a terminal prompt, and are fixed:
 | Resize pane | `Cmd+Ctrl+Arrow` | `Alt+Shift+Arrow` |
 | Swap with next pane | `Cmd+Shift+X` | `Ctrl+Shift+X` |
 | Broadcast input | `Cmd+Shift+D` | `Ctrl+Shift+D` |
+| Command history | `Cmd+Shift+H` | `Ctrl+Shift+H` |
 | Focus mode | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
 | Previous / next prompt ([shell setup](shell-integration.md)) | `Cmd+Up` / `Cmd+Down` | `Ctrl+Up` / `Ctrl+Down` |
 | Open a link in a terminal | `Cmd`+click | `Ctrl`+click |

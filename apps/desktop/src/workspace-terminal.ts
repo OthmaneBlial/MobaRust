@@ -48,6 +48,11 @@ export type WorkspaceTerminal = {
   pinnedLabel?: boolean;
 };
 
+/** The name of the connection. The tab may show the title that the shell sets instead. */
+export function connectionName({ pinnedLabel, label, reopen, remoteHost, localTarget }: WorkspaceTerminal): string {
+  return pinnedLabel ? label : reopen?.label ?? remoteHost ?? localShellLabel(localTarget) ?? "local shell";
+}
+
 let terminalInstanceCounter = 0;
 
 export function createWorkspaceTerminal(config: Partial<Omit<WorkspaceTerminal, "id" | "instanceKey" | "status">> = {}): WorkspaceTerminal {
