@@ -1,12 +1,11 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent as ReactClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type UIEvent as ReactUIEvent, type WheelEvent as ReactWheelEvent } from "react";
-import type { RefObject } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent as ReactClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { RemoteFramebufferQueue } from "./remote-desktop-framebuffer";
 import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { parseQuickConnectUri, type QuickConnectUri } from "./connection-uri";
-import { applyRemoteEditorInput, countTextMatches, highlightRemoteCode, remoteEditorLanguage, remoteEditorSaveNotice, reloadRemoteEditorDocument, replaceTextMatches } from "./remote-editor";
+import { remoteEditorSaveNotice, reloadRemoteEditorDocument } from "./remote-editor";
 import {
   remoteDesktopCanResize,
   remoteDesktopCanReceiveClipboard,
@@ -27,12 +26,12 @@ import { terminalBufferText } from "./terminal-output";
 import { transferItems } from "./terminal-transfer";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
-import { clipboardShortcut, formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut } from "./keyboard-shortcuts";
+import { clipboardShortcut, formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut, TWO_PANELS_SHORTCUT } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
 import { parseTunnelPort } from "./tunnel-port";
 import { retainOperationHistory } from "./operation-history";
 import { findLayoutPath, layoutTerminalIds, neighborPane, paneBounds, removeLayoutNode, replaceLayoutNode, resizePane, swapWithNextPane, updateLayoutRatio, type ArrowDirection, type SplitPath, type TerminalLayoutNode } from "./terminal-layout";
-import { chooseOverwrite, confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
+import { confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
 import { useAppearance } from "./appearance";
 import { cachedTheme, lookClass, oppositeTheme, terminalAppearanceFromPrefs, terminalPaneStyle, terminalTheme } from "./theme";
 import { boundedRemoteDesktopSize, enqueueRemoteDesktopPointer, mapRemoteDesktopPoint, remoteDesktopKeyCode, remoteDesktopKeyState, remoteDesktopPointerPoint, remoteDesktopSizeChanged, type RemoteDesktopPointerQueueItem, type RemoteDesktopPoint, type RemoteDesktopSize } from "./remote-desktop-input";
@@ -48,11 +47,16 @@ import type { MonitoringServer } from "./MonitoringServers";
 import { formatBytes } from "./format";
 import { copyText, readClipboardText } from "./clipboard";
 import { DetachedWindows, type DetachedMessage, type DetachedOptions } from "./detached-windows";
-import { remoteChildPath, remoteParentPath } from "./remote-path";
-import { quoteRemotePromptPath } from "./remote-prompt";
-import { dropHitsPanel, MAX_DROPPED_UPLOADS, normalizeDroppedUploadPaths } from "./transfer-input";
+import { dropHitsPanel } from "./transfer-input";
+import { useFileActions } from "./file-copy";
+import { RemoteEditorModal } from "./RemoteEditor";
+import { RemoteFilesView, SftpDock } from "./RemoteFiles";
+import { TransferManagerView } from "./TransferPanel";
+import type { FileEntry, RemoteTextDocument, SshTransferEvent, TransferProtocol, TransferState } from "./remote-files";
+import { useFilesDock } from "./files-dock";
+import { useTerminalFolder } from "./terminal-folder";
 import desktopPackage from "../package.json";
-import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, SFTP_DOCK_DEFAULT, SFTP_DOCK_MAX, SFTP_DOCK_MIN, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
+import { broadcastTargetLabels, clampSidebarWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
 import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
 import { Modal } from "./Modal";
 import { approveSignIn } from "./sign-in-approval";
@@ -108,13 +112,10 @@ import {
   CircleX,
   Command,
   Copy,
-  Download,
   FileText,
   ExternalLink,
   Folder,
   FolderOpen,
-  FolderPlus,
-  FolderUp,
   Gauge,
   History,
   KeyRound,
@@ -144,7 +145,6 @@ import {
   Sun,
   Terminal as TerminalIcon,
   Trash2,
-  Upload,
   X,
   type LucideIcon,
   Eye,
@@ -270,54 +270,6 @@ type TelnetConnectResponse = {
 type SerialConnectResponse = {
   terminalId: string;
   device: string;
-};
-
-type RemoteEntry = {
-  name: string;
-  path: string;
-  size: number | null;
-  isDirectory: boolean;
-  isRegular: boolean;
-  isSymlink: boolean;
-  modifiedUnixSeconds?: number | null;
-  uid?: number | null;
-  owner?: string | null;
-  gid?: number | null;
-  group?: string | null;
-  permissions?: number | null;
-};
-
-type RemoteTextDocument = {
-  path: string;
-  content: string;
-  revision: string;
-  size: number;
-  modifiedUnixSeconds?: number | null;
-  permissions?: number | null;
-  encoding: "utf-8" | "windows-1252";
-  backupCleanupFailed?: boolean;
-};
-
-type TransferProtocol = "sftp" | "scp";
-type LocalUploadPickerKind = "files" | "directory";
-type RemoteFileSort = "name" | "type" | "size" | "modified";
-
-type TransferState = "queued" | "preparing" | "running" | "paused" | "cancelling" | "cancelled" | "completed" | "failed";
-
-type SshTransferEvent = {
-  transferId: string;
-  terminalId: string;
-  direction: "download" | "upload";
-  protocol: TransferProtocol;
-  source: string;
-  destination: string;
-  recursive: boolean;
-  bytesTransferred: number;
-  totalBytes?: number | null;
-  bytesPerSecond?: number | null;
-  etaSeconds?: number | null;
-  state: TransferState;
-  error?: string | null;
 };
 
 type AuditEventKind = "sessionOpened" | "connectionSucceeded" | "connectionFailed" | "disconnected" | "transferCompleted" | "transferFailed";
@@ -888,7 +840,6 @@ function App() {
   const [closing, setClosing] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 720px)").matches);
   const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(Number(readUiPref("sidebarWidth") ?? 260)));
-  const [sftpDockOpen, setSftpDockOpen] = useState(() => readUiPref("sftpDockOpen") !== "0");
   const sftpDockRef = useRef<HTMLDivElement>(null);
   const [railOpen, setRailOpen] = useState(() => readUiPref("railOpen") === "1");
   const [focusMode, setFocusMode] = useState(false);
@@ -944,7 +895,10 @@ function App() {
   const [batchEditorOpen, setBatchEditorOpen] = useState(false);
   const batchEditorButtonRef = useRef<HTMLButtonElement>(null);
   const [remotePath, setRemotePath] = useState(".");
-  const [remoteEntries, setRemoteEntries] = useState<RemoteEntry[]>([]);
+  const [withoutSftp, setWithoutSftp] = useState(false);
+  const [filesFollowTerminal, setFilesFollowTerminal] = useState(() => readUiPref("filesFollowTerminal") !== "0");
+  const [twoPanels, setTwoPanels] = useState(() => readUiPref("twoPanels") === "1");
+  const [remoteEntries, setRemoteEntries] = useState<FileEntry[]>([]);
   const [remoteListingSessionId, setRemoteListingSessionId] = useState<string | null>(null);
   const [remoteDirectoryError, setRemoteDirectoryError] = useState<string | null>(null);
   const [editingRemoteFile, setEditingRemoteFile] = useState<{ sessionId: string; document: RemoteTextDocument; stillConnected: () => boolean } | null>(null);
@@ -1113,6 +1067,9 @@ function App() {
   const remoteHost = activeTerminal?.remoteHost ?? null;
   const terminalStatus = activeTerminal?.status ?? "closed";
   const hasSshSession = remoteProtocol === "ssh" && !!remoteSessionId;
+  const savedFilesChoice = savedSessions.find((session) => session.id === (activeTerminal?.savedId ?? activeTerminal?.profileId))?.options?.ssh?.files;
+  const activeTerminalInstance = useCallback(() => terminalInstancesRef.current.get(selectedTerminalId)?.terminal, [selectedTerminalId]);
+  const [sftpDockOpen, toggleSftpDock] = useFilesDock(selectedTerminalId, savedFilesChoice ?? settings.files.panel ?? undefined, activeTerminalInstance);
   const sftpDockVisible = hasSshSession && sftpDockOpen && activeView === "terminal" && !focusMode && !broadcastEnabled;
   const remoteFilesVisible = sftpDockVisible || (hasSshSession && activeView === "files");
 
@@ -1180,11 +1137,6 @@ function App() {
   const toggleDetached = (id: string) => {
     if (terminalTabsRef.current.some((terminal) => terminal.id === id && terminal.detached)) detachedWindowsRef.current?.close(id);
     else detachTerminal(id);
-  };
-
-  const toggleSftpDock = () => {
-    setSftpDockOpen(!sftpDockOpen);
-    writeUiPref("sftpDockOpen", sftpDockOpen ? "0" : "1");
   };
 
   useEffect(() => {
@@ -2201,7 +2153,7 @@ function App() {
     window.requestAnimationFrame(() => requestTerminalFocus(terminal.id));
   }, [forgetTerminal, requestTerminalFocus, showTerminalTab, stopBroadcast]);
 
-  const connectSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs | null, label?: string, origin?: TerminalOrigin, shareFrom?: string): Promise<SshConnectFailure | null> => {
+  const connectSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs | null, label?: string, origin?: TerminalOrigin, shareFrom?: string, inStartupDirectory = false): Promise<SshConnectFailure | null> => {
     setConnectionError(null);
     setSessionNotice(null);
     if (!IS_TAURI) {
@@ -2233,7 +2185,7 @@ function App() {
         connectTimeoutMs: sshSettings.connectTimeoutMs,
       };
       const response = shareFrom
-        ? await invoke<SshConnectResponse>("ssh_open_shared", { authEvents, sourceTerminalId: shareFrom, request: connectRequest })
+        ? await invoke<SshConnectResponse>("ssh_open_shared", { authEvents, sourceTerminalId: shareFrom, request: connectRequest, inStartupDirectory })
         : await invoke<SshConnectResponse>("ssh_connect", { authEvents, request: connectRequest });
       recordAudit("sessionOpened", "SSH");
       const terminalLabel = save?.name ?? label ?? `${request.username}@${response.host}`;
@@ -2702,6 +2654,14 @@ function App() {
     else startNewTerminal(spec.target, spec.label, spec.savedId);
   }, [connectSsh, startNewTerminal]);
 
+  const openTerminalIn = useCallback((folder: string) => {
+    const terminal = terminalTabsRef.current.find((item) => item.id === selectedTerminalId);
+    if (!terminal?.remoteSessionId || terminal.reopen?.kind !== "ssh") return;
+    const { request, origin } = terminal.reopen;
+    const here = { ...request, startupDirectory: folder, startupCommand: undefined, signIn: undefined, ssh: { ...request.ssh, start: undefined } };
+    void connectSsh(here, null, folder.split("/").pop() || folder, origin, terminal.remoteSessionId, true);
+  }, [connectSsh, selectedTerminalId]);
+
   const openSharedShell = useCallback((workspaceId: string) => {
     const terminal = terminalTabsRef.current.find((item) => item.id === workspaceId);
     if (!terminal?.remoteSessionId || terminal.reopen?.kind !== "ssh") return;
@@ -2970,13 +2930,15 @@ function App() {
     setSftpStatus("loading");
     setRemoteDirectoryError(null);
     try {
-      const entries = await invoke<RemoteEntry[]>("ssh_list_directory", {
+      const listing = await invoke<{ folder: string; entries: FileEntry[]; protocol: TransferProtocol }>("ssh_list_directory", {
         terminalId: sessionId,
         path,
       });
       if (!isCurrentRequest()) return;
-      setRemoteEntries(entries);
-      setRemotePath(path);
+      lastRemoteDirectory.current = { sessionId, path: listing.folder };
+      setRemoteEntries(listing.entries);
+      setRemotePath(listing.folder);
+      setWithoutSftp(listing.protocol === "scp");
       setSftpStatus("ready");
     } catch (error) {
       if (!isCurrentRequest()) return;
@@ -3000,7 +2962,7 @@ function App() {
     };
   }, []);
 
-  const openRemoteTextFile = useCallback(async (entry: RemoteEntry, encoding: RemoteTextDocument["encoding"]) => {
+  const openRemoteTextFile = useCallback(async (entry: FileEntry, encoding: RemoteTextDocument["encoding"]) => {
     if (!remoteSessionId || !entry.isRegular || editingRemoteFile) return;
     const sessionId = remoteSessionId;
     const stillConnected = pinRemoteFileConnection(sessionId);
@@ -3092,92 +3054,34 @@ function App() {
     }
   }, [editingRemoteFile, loadRemoteDirectory, remotePath]);
 
-  const startDownload = useCallback(async (entry: RemoteEntry, protocol: TransferProtocol) => {
-    if (!remoteSessionId) return;
-    const stillConnected = pinRemoteFileConnection(remoteSessionId);
-    if (!stillConnected()) return;
-    let localPath: string | null = null;
-    if (IS_TAURI) {
-      try {
-        localPath = await invoke<string | null>("local_pick_download_path", {
-          kind: entry.isDirectory ? "directory" : "file",
-          suggestedName: entry.name,
-        });
-      } catch (error) {
-        setConnectionError(`Local destination picker failed: ${String(error)}`);
-        return;
-      }
-    } else {
-      localPath = await promptText(entry.isDirectory ? "Local destination directory" : "Local destination path", entry.name);
-    }
-    if (!localPath?.trim() || !stillConnected()) return;
-    if (remoteSessionIdRef.current !== remoteSessionId) {
-      setSessionNotice("Download setup stopped because the active SSH session changed.");
-      return;
-    }
-    const overwrite = await chooseOverwrite(entry.isDirectory ? "Choose how existing files inside this directory should be handled." : "Choose how an existing local destination should be handled.");
-    if (overwrite === null || !stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-    try {
-      await invoke("ssh_download", {
-        terminalId: remoteSessionId,
-        request: { remotePath: entry.path, localPath, protocol, overwrite, recursive: entry.isDirectory },
-      });
-      setConnectionError(null);
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, [pinRemoteFileConnection, remoteSessionId]);
-
-  const startUpload = useCallback(async (protocol: TransferProtocol, pickerKind: LocalUploadPickerKind = "files", droppedPaths: string[] = []) => {
-    if (!remoteSessionId) return;
-    const stillConnected = pinRemoteFileConnection(remoteSessionId);
-    if (!stillConnected()) return;
-    if (remoteListingSessionId !== remoteSessionId || sftpStatus !== "ready") {
-      setConnectionError("Wait for remote files to load before uploading.");
-      return;
-    }
-    let paths = normalizeDroppedUploadPaths(droppedPaths);
-    if (!paths) {
-      setConnectionError(`Drop up to ${MAX_DROPPED_UPLOADS} files or folders at a time. Split this selection into smaller groups and try again.`);
-      return;
-    }
-    if (paths.length === 0 && IS_TAURI) {
-      try {
-        paths = await invoke<string[]>("local_pick_upload_paths", { kind: pickerKind });
-      } catch (error) {
-        setConnectionError(`Local file picker failed: ${String(error)}`);
-        return;
-      }
-    }
-    if (paths.length === 0 && !IS_TAURI) {
-      const localPath = await promptText("Local file or directory to upload", "");
-      paths = localPath?.trim() ? [localPath] : [];
-    }
-    for (const localPath of paths) {
-      if (!stillConnected()) return;
-      if (remoteSessionIdRef.current !== remoteSessionId) {
-        setSessionNotice("Upload setup stopped because the active SSH session changed.");
-        return;
-      }
-      const fallbackName = localPath.split(/[\\/]/).pop() || "upload.bin";
-      const defaultRemotePath = remoteChildPath(remotePath, fallbackName);
-      const destination = await promptText("Remote destination path", defaultRemotePath);
-      if (!destination?.trim()) break;
-      if (!stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-      const overwrite = await chooseOverwrite("Choose how existing remote files should be handled. Create only refuses replacement.");
-      if (overwrite === null || !stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-      try {
-        await invoke("ssh_upload", {
-          terminalId: remoteSessionId,
-          request: { remotePath: destination, localPath, protocol, overwrite, recursive: protocol === "sftp" },
-        });
-        setConnectionError(null);
-      } catch (error) {
-        setConnectionError(`Upload could not start: ${String(error)}. Remaining files were not queued; select them again after resolving the error.`);
-        return;
-      }
-    }
-  }, [pinRemoteFileConnection, remoteListingSessionId, remotePath, remoteSessionId, sftpStatus]);
+  const reloadRemoteDirectory = useCallback(() => loadRemoteDirectory(remotePath), [loadRemoteDirectory, remotePath]);
+  const fileActions = useFileActions({
+    sessionId: remoteSessionId,
+    sessionIdRef: remoteSessionIdRef,
+    path: remotePath,
+    entries: remoteEntries,
+    ready: remoteListingSessionId === remoteSessionId && sftpStatus === "ready",
+    settings: settings.files,
+    pin: pinRemoteFileConnection,
+    reload: reloadRemoteDirectory,
+    report: setConnectionError,
+    notify: setSessionNotice,
+  });
+  const { upload: startUpload } = fileActions;
+  const goToTerminalFolder = useTerminalFolder({
+    sessionId: remoteSessionId,
+    terminalOf: activeTerminalInstance,
+    ready: remoteFilesVisible && terminalStatus === "connected" && remoteListingSessionId === remoteSessionId && sftpStatus === "ready",
+    follow: filesFollowTerminal,
+    path: remotePath,
+    navigate: navigateRemote,
+    notify: setSessionNotice,
+  });
+  const changeTwoPanels = useCallback((on: boolean) => {
+    setTwoPanels(on);
+    writeUiPref("twoPanels", on ? "1" : "0");
+    if (on) setActiveView("files");
+  }, []);
 
   useEffect(() => {
     if (!IS_TAURI || !remoteFilesVisible || terminalStatus !== "connected") {
@@ -3216,128 +3120,6 @@ function App() {
       unlistenDragDrop?.();
     };
   }, [activeView, remoteFilesVisible, startUpload, terminalStatus]);
-
-  const retryTransfer = useCallback(async (transfer: SshTransferEvent) => {
-    if (!IS_TAURI) {
-      setConnectionError("Transfer retry requires the desktop runtime.");
-      return;
-    }
-    const stillConnected = pinRemoteFileConnection(transfer.terminalId);
-    if (!stillConnected()) return;
-    const remotePath = transfer.direction === "download" ? transfer.source : transfer.destination;
-    const localPath = transfer.direction === "download" ? transfer.destination : transfer.source;
-    const overwrite = await confirmAction(`Retry this transfer and allow replacing the destination?\n\n${quoteRemotePromptPath(remotePath)}`);
-    if (!overwrite || !stillConnected()) return;
-    const command = transfer.direction === "download" ? "ssh_download" : "ssh_upload";
-    try {
-      await invoke(command, {
-        terminalId: transfer.terminalId,
-        request: {
-          remotePath,
-          localPath,
-          protocol: transfer.protocol,
-          overwrite: true,
-          recursive: transfer.recursive,
-        },
-      });
-      setConnectionError(null);
-      setSessionNotice(`Retry queued for ${remotePath}.`);
-    } catch (error) {
-      setConnectionError(`Transfer retry failed: ${String(error)}`);
-    }
-  }, [pinRemoteFileConnection]);
-
-  const createRemoteDirectory = useCallback(async () => {
-    if (!remoteSessionId) return;
-    const stillConnected = pinRemoteFileConnection(remoteSessionId);
-    if (!stillConnected()) return;
-    const defaultPath = remoteChildPath(remotePath, "new-folder");
-    const path = await promptText("Remote folder path", defaultPath);
-    if (!path?.trim() || !stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-    try {
-      await invoke("ssh_create_remote_directory", { terminalId: remoteSessionId, path });
-      setConnectionError(null);
-      await loadRemoteDirectory(remotePath);
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, [loadRemoteDirectory, pinRemoteFileConnection, remotePath, remoteSessionId]);
-
-  const renameRemote = useCallback(async (entry: RemoteEntry) => {
-    if (!remoteSessionId) return;
-    const stillConnected = pinRemoteFileConnection(remoteSessionId);
-    if (!stillConnected()) return;
-    const nextName = await promptText(`New remote name or path for ${quoteRemotePromptPath(entry.path)}`, entry.name);
-    if (!nextName?.trim() || !stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-    const target = nextName.includes("/") ? nextName : remoteChildPath(remoteParentPath(entry.path), nextName);
-    try {
-      await invoke("ssh_rename_remote", { terminalId: remoteSessionId, from: entry.path, to: target });
-      setConnectionError(null);
-      await loadRemoteDirectory(remotePath);
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, [loadRemoteDirectory, pinRemoteFileConnection, remotePath, remoteSessionId]);
-
-  const deleteRemote = useCallback(async (entry: RemoteEntry) => {
-    if (!remoteSessionId) return;
-    const stillConnected = pinRemoteFileConnection(remoteSessionId);
-    const kind = entry.isSymlink ? "symbolic link" : entry.isDirectory ? "directory" : "file";
-    const details = entry.isSymlink ? "\n\nThe link itself will be removed; its target will be kept." : entry.isDirectory ? "\n\nOnly empty directories can be deleted." : "";
-    if (!stillConnected() || !await confirmAction(`Delete remote ${kind} ${quoteRemotePromptPath(entry.path)}?${details}`) || !stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-    try {
-      await invoke("ssh_delete_remote", { terminalId: remoteSessionId, path: entry.path });
-      setConnectionError(null);
-      await loadRemoteDirectory(remotePath);
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, [loadRemoteDirectory, pinRemoteFileConnection, remotePath, remoteSessionId]);
-
-  const setRemotePermissions = useCallback(async (entry: RemoteEntry) => {
-    if (!remoteSessionId) return;
-    const stillConnected = pinRemoteFileConnection(remoteSessionId);
-    if (!stillConnected()) return;
-    if (entry.isSymlink) {
-      setConnectionError("Select the link target explicitly to change its permissions.");
-      return;
-    }
-    const current = entry.permissions == null ? "644" : (entry.permissions & 0o7777).toString(8).padStart(3, "0");
-    const value = await promptText(`Set POSIX mode for ${quoteRemotePromptPath(entry.path)} (octal 0000–7777)`, current);
-    if (value === null || !stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-    const normalized = value.trim();
-    if (!/^[0-7]{3,4}$/.test(normalized)) {
-      setConnectionError("Permissions must be an octal mode with 3 or 4 digits, for example 640.");
-      return;
-    }
-    if (!await confirmAction(`Apply mode ${normalized} to ${quoteRemotePromptPath(entry.path)}?`) || !stillConnected() || remoteSessionIdRef.current !== remoteSessionId) return;
-    try {
-      await invoke("ssh_set_remote_permissions", {
-        terminalId: remoteSessionId,
-        path: entry.path,
-        permissions: Number.parseInt(normalized, 8),
-      });
-      setConnectionError(null);
-      setSessionNotice(`Updated permissions for ${entry.name} to ${normalized}.`);
-      await loadRemoteDirectory(remotePath);
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, [loadRemoteDirectory, pinRemoteFileConnection, remotePath, remoteSessionId]);
-
-  const copyRemotePath = useCallback(async (entry: RemoteEntry) => {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(entry.path);
-        setSessionNotice(`Copied remote path ${entry.path}.`);
-      } else {
-        setSessionNotice(null);
-        await promptText("Copy remote path", entry.path, { multiline: true, readOnly: true });
-      }
-    } catch (error) {
-      setConnectionError(`Remote path could not be copied: ${String(error)}`);
-    }
-  }, []);
 
   const cancelTransfer = useCallback(async (transferId: string) => {
     try {
@@ -3907,6 +3689,13 @@ function App() {
         if (terminalInstancesRef.current.get(selectedTerminalId)?.terminal.hasSelection()) void copyTerminalSelection();
         return;
       }
+      if (matchesShortcut(event, TWO_PANELS_SHORTCUT)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (hasSshSession) changeTwoPanels(!(twoPanels && activeView === "files"));
+        else setSessionNotice("The file manager needs an open SSH session.");
+        return;
+      }
       if (matchesShortcut(event, "Mod+Shift+R")) {
         event.preventDefault();
         void renameTerminal(selectedTerminalId);
@@ -4032,7 +3821,7 @@ function App() {
       window.removeEventListener("keydown", onTerminalKeyDown, true);
       window.removeEventListener("keydown", onPageKeyDown);
     };
-  }, [activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminal, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
+  }, [changeTwoPanels, hasSshSession, twoPanels, activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminal, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
 
   const rowFolder = (row: SessionListItem) => normalizeFolder(row.folder, "Unfiled");
   const remoteFolders = useMemo(() => folderTree(sessionRows.filter((row) => row.type !== "LOCAL").map((row) => normalizeFolder(row.folder, "Unfiled")), createdFolders), [createdFolders, sessionRows]);
@@ -4272,7 +4061,16 @@ function App() {
   const listingMatches = remoteListingSessionId === remoteSessionId;
   const visibleSftpStatus = terminalStatus !== "connected" ? "idle" : listingMatches ? sftpStatus : "loading";
   const remoteFiles = remoteFilesVisible && <RemoteFilesView
+    key={remoteSessionId}
     docked={sftpDockVisible}
+    twoPanels={twoPanels}
+    server={remoteHost ?? "Server"}
+    withoutSftp={withoutSftp}
+    followsTerminal={filesFollowTerminal}
+    onFollowTerminal={(follow) => { setFilesFollowTerminal(follow); writeUiPref("filesFollowTerminal", follow ? "1" : "0"); }}
+    onTerminalFolder={() => void goToTerminalFolder()}
+    onOpenTerminal={openTerminalIn}
+    onTwoPanels={changeTwoPanels}
     entries={visibleSftpStatus === "ready" ? remoteEntries : []}
     path={listingMatches ? remotePath : "."}
     status={visibleSftpStatus}
@@ -4281,16 +4079,17 @@ function App() {
     transfers={transfers.filter((transfer) => transfer.terminalId === remoteSessionId)}
     onSwitchView={() => setActiveView(sftpDockVisible ? "files" : "terminal")}
     onNavigate={navigateRemote}
-    onDownload={startDownload}
-    onUpload={startUpload}
-    onCreateDirectory={createRemoteDirectory}
-    onRename={renameRemote}
-    onDelete={deleteRemote}
-    onSetPermissions={setRemotePermissions}
-    onCopyPath={copyRemotePath}
+    onDownload={fileActions.download}
+    onUpload={fileActions.upload}
+    onCreateDirectory={fileActions.createDirectory}
+    onRename={fileActions.rename}
+    onDelete={fileActions.remove}
+    onMove={fileActions.move}
+    onSetPermissions={fileActions.setPermissions}
+    onCopyPath={fileActions.copyPaths}
     onEdit={openRemoteTextFile}
     onCancelTransfer={cancelTransfer}
-    onRetryTransfer={retryTransfer}
+    onRetryTransfer={fileActions.retry}
   />;
 
   const pasteClipboard = (id: string) => {
@@ -4557,7 +4356,7 @@ function App() {
               ) : activeView === "monitor" && sshTerminals.length > 0 ? (
                 <RemoteMonitorView terminals={sshTerminals} servers={settings.monitoringServers ?? NO_MONITORING_SERVERS} onServersChange={saveMonitoringServers} currentId={selectedTerminalId} onOpenTerminal={showTerminalTab} />
               ) : activeView === "transfers" ? (
-                <TransferManagerView transfers={transfers} onCancelTransfer={cancelTransfer} onRetryTransfer={retryTransfer} />
+                <TransferManagerView transfers={transfers} onCancelTransfer={cancelTransfer} onRetryTransfer={fileActions.retry} />
               ) : activeView === "audit" ? (
                 <AuditHistoryView events={auditEvents} onClear={() => void clearAudit()} />
               ) : activeView === "diagnostics" ? (
@@ -4587,6 +4386,7 @@ function App() {
       {paletteOpen && <CommandPalette keyboard={settings.keyboard} actions={[
         { label: "Split right", hint: formatShortcut(settings.keyboard.splitRight), icon: PanelRight, run: () => openSplit("right") },
         { label: "Split down", hint: formatShortcut(settings.keyboard.splitDown), icon: PanelRight, run: () => openSplit("down") },
+        ...(hasSshSession ? [{ label: "Two-panel file manager", hint: formatShortcut(TWO_PANELS_SHORTCUT), icon: FolderOpen, run: () => changeTwoPanels(true) }] : []),
         { label: "Rename tab", hint: formatShortcut("Mod+Shift+R"), icon: TerminalIcon, run: () => window.setTimeout(() => void renameTerminal(selectedTerminalId)) },
         { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), icon: X, run: () => closeTerminal(selectedTerminalId) },
         { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), icon: RefreshCw, run: reopenClosedTerminal },
@@ -4823,256 +4623,6 @@ function SessionRow({ id, name, detail, type, active, favorite, accent = "defaul
   return <div data-session-id={id} data-local={type === "LOCAL" || undefined} className={`session-row ${active ? "active" : ""}`} style={hue ? { "--session-accent": hue } as CSSProperties : undefined} title={hue ? `${name} · ${detail} · ${label}` : `${name} · ${detail}`}><button className="session-row-main" onClick={onSelect}><span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}>{type === "LOCAL" ? <TerminalIcon size={14} /> : <Server size={14} />}</span><span className="session-copy"><strong>{name}</strong><small>{detail}</small></span>{type !== "SSH" && type !== "LOCAL" && <span className="session-type">{type}</span>}</button><div className="session-row-actions">{onEdit && <button className="session-action" onClick={onEdit} aria-label={`Edit ${name}`} title="Edit session"><Pencil size={12} /></button>}{onDelete && <button className="session-action danger" onClick={onDelete} aria-label={`Delete ${name}`} title="Delete session"><Trash2 size={12} /></button>}<button className={`session-favorite ${favorite ? "selected" : ""}`} onClick={onToggleFavorite} aria-label={`${favorite ? "Remove" : "Add"} ${name} ${favorite ? "from" : "to"} favorites`} title={favorite ? "Remove from favorites" : "Add to favorites"}><Star size={13} fill={favorite ? "currentColor" : "none"} /></button></div></div>;
 }
 
-function SftpDock({ panelRef, children }: { panelRef: RefObject<HTMLDivElement | null>; children: ReactNode }) {
-  const [width, setWidth] = useState(() => clampSftpDockWidth(Number(readUiPref("sftpDockWidth") ?? SFTP_DOCK_DEFAULT)));
-  const latestWidth = useRef(width);
-  const resize = (width: number) => {
-    latestWidth.current = clampSftpDockWidth(width);
-    setWidth(latestWidth.current);
-  };
-  const persistWidth = () => writeUiPref("sftpDockWidth", String(latestWidth.current));
-  return <>
-    <div className="sftp-dock-divider" role="separator" aria-label="Resize file panel" aria-controls="sftp-dock"
-      tabIndex={0} aria-orientation="vertical" aria-valuemin={SFTP_DOCK_MIN} aria-valuemax={SFTP_DOCK_MAX} aria-valuenow={width}
-      onPointerDown={(event) => {
-        if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
-        if (bounds?.width) resize((bounds.right - event.clientX) * 100 / bounds.width);
-      }}
-      onLostPointerCapture={persistWidth}
-      onDoubleClick={() => { resize(SFTP_DOCK_DEFAULT); persistWidth(); }}
-      onKeyDown={(event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        event.preventDefault();
-        resize(width + (event.key === "ArrowLeft" ? 4 : -4));
-        persistWidth();
-      }}
-    />
-    <div id="sftp-dock" className="sftp-dock" style={{ width: `${width}%` }} ref={panelRef}>{children}</div>
-  </>;
-}
-
-function RemoteFilesView({ docked, entries, path, status, error, localDropActive, transfers, onSwitchView, onNavigate, onDownload, onUpload, onCreateDirectory, onRename, onDelete, onSetPermissions, onCopyPath, onEdit, onCancelTransfer, onRetryTransfer }: {
-  docked: boolean;
-  entries: RemoteEntry[];
-  path: string;
-  status: "idle" | "loading" | "ready" | "error";
-  error: string | null;
-  localDropActive: boolean;
-  transfers: SshTransferEvent[];
-  onSwitchView: () => void;
-  onNavigate: (path: string) => void;
-  onDownload: (entry: RemoteEntry, protocol: TransferProtocol) => void;
-  onUpload: (protocol: TransferProtocol, pickerKind?: LocalUploadPickerKind) => void;
-  onCreateDirectory: () => void;
-  onRename: (entry: RemoteEntry) => void;
-  onDelete: (entry: RemoteEntry) => void;
-  onSetPermissions: (entry: RemoteEntry) => void;
-  onCopyPath: (entry: RemoteEntry) => void;
-  onEdit: (entry: RemoteEntry, encoding: RemoteTextDocument["encoding"]) => void;
-  onCancelTransfer: (transferId: string) => void;
-  onRetryTransfer: (transfer: SshTransferEvent) => void;
-}) {
-  const [transferProtocol, setTransferProtocol] = useState<TransferProtocol>("sftp");
-  const [openEncoding, setOpenEncoding] = useState<RemoteTextDocument["encoding"]>("utf-8");
-  const [sort, setSort] = useState<RemoteFileSort>("name");
-  const [showHidden, setShowHidden] = useState(!docked);
-  const parentPath = remoteParentPath(path);
-  const visibleEntries = useMemo(() => entries
-    .filter((entry) => showHidden || !entry.name.startsWith("."))
-    .slice()
-    .sort((first, second) => {
-      if (sort === "type" && first.isDirectory !== second.isDirectory) return first.isDirectory ? -1 : 1;
-      if (sort === "size" && first.size !== second.size) {
-        if (first.size == null) return 1;
-        if (second.size == null) return -1;
-        return second.size > first.size ? 1 : -1;
-      }
-      if (sort === "modified" && first.modifiedUnixSeconds !== second.modifiedUnixSeconds) return (second.modifiedUnixSeconds ?? 0) > (first.modifiedUnixSeconds ?? 0) ? 1 : -1;
-      return first.name.localeCompare(second.name, undefined, { sensitivity: "base", numeric: true });
-    }), [entries, showHidden, sort]);
-  return <section className={`remote-files${docked ? " remote-files-docked" : ""}`} aria-label="Remote files">
-      <div className="remote-files-toolbar">
-      <div>{!docked && <span className="eyebrow">SFTP</span>}<strong title={path}>{docked && path === "." ? "Home folder" : path}</strong></div>
-      <div className="remote-files-toolbar-actions">
-        <button className="outline-button" aria-label={docked ? "Expand files" : "Open terminal"} title={docked ? "Expand files" : "Open terminal"} onClick={onSwitchView}>{docked ? <Maximize2 size={14} /> : <TerminalIcon size={14} />}<span>{docked ? "Expand files" : "Open terminal"}</span></button>
-        {!docked && <>
-        <label className="transfer-protocol-select">Transport<select aria-label="Transfer transport" value={transferProtocol} onChange={(event) => setTransferProtocol(event.target.value as TransferProtocol)}><option value="sftp">SFTP · recommended</option><option value="scp">SCP · legacy files</option></select></label>
-        <label className="transfer-protocol-select">Sort<select aria-label="Sort remote files" value={sort} onChange={(event) => setSort(event.target.value as RemoteFileSort)}><option value="name">Name</option><option value="type">Type</option><option value="size">Size</option><option value="modified">Modified</option></select></label>
-        <label className="transfer-protocol-select">Open text as<select aria-label="Encoding for opening remote text files" value={openEncoding} onChange={(event) => setOpenEncoding(event.target.value as RemoteTextDocument["encoding"])}><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252</option></select></label>
-        <label className="remote-files-hidden"><input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} /> Hidden</label>
-        </>}
-        <button className="outline-button" aria-label="New folder" title="New folder" onClick={onCreateDirectory} disabled={status !== "ready"}><FolderPlus size={14} /><span>New folder</span></button>
-        <button className="outline-button" aria-label="Upload files" title="Upload files" onClick={() => onUpload(transferProtocol, "files")} disabled={status !== "ready"}><Upload size={14} /><span>Upload files</span></button>
-        <button className="outline-button" aria-label="Upload folder" title="Upload folder" onClick={() => onUpload("sftp", "directory")} disabled={status !== "ready"}><FolderUp size={14} /><span>Upload folder</span></button>
-        <button className="outline-button" aria-label="Refresh directory" title="Refresh directory" onClick={() => onNavigate(path)} disabled={status === "loading" || status === "idle"}><RefreshCw size={14} /><span>{status === "loading" ? "Refreshing" : "Refresh"}</span></button>
-      </div>
-    </div>
-    <div className="remote-files-meta"><span>{status === "ready" ? `${visibleEntries.length}${visibleEntries.length === entries.length ? "" : ` of ${entries.length}`} entries` : status === "error" ? "Unable to list directory" : status === "idle" ? "Waiting for SSH connection" : "Loading files"}</span>{!docked && <span className="remote-files-safe"><ShieldCheck size={13} /> Native transport · bounded transfers</span>}</div>
-    {localDropActive && <div className="remote-files-drop-zone" role="status"><Upload size={16} /><strong>Drop files or folders to upload with SFTP</strong><span>The destination and overwrite decision will still be confirmed.</span></div>}
-    {error && <div className="remote-files-error" role="alert"><CircleX size={14} /><span>{error}</span></div>}
-    <div className="remote-files-list">
-      <div className="remote-file-row parent"><button className="remote-file-main" aria-label="Parent directory" title="Parent directory" onClick={() => onNavigate(parentPath)} disabled={status !== "ready"}><span className="remote-file-icon"><Folder size={15} /></span><span>..</span><small>parent directory</small></button></div>
-      {visibleEntries.map((entry) => <div className={`remote-file-row ${entry.isDirectory ? "directory" : ""}`} key={entry.path}>
-        <button className="remote-file-main" onClick={() => entry.isDirectory ? onNavigate(entry.path) : undefined} onDoubleClick={() => entry.isRegular && onEdit(entry, openEncoding)} aria-label={entry.isDirectory ? `Open ${entry.name}` : entry.name} title={entry.isRegular ? `${entry.name} · double-click to edit` : entry.name}>
-          <span className="remote-file-icon">{entry.isDirectory ? <Folder size={15} /> : <FileText size={15} />}</span><span>{entry.name}</span><small>{docked ? (entry.isRegular && entry.size != null ? formatBytes(entry.size) : "") : remoteEntryDetails(entry)}</small>
-        </button>
-        <button className="remote-file-action" onClick={() => onDownload(entry, entry.isDirectory ? "sftp" : transferProtocol)} title={`${entry.isDirectory ? "Download directory" : "Download"} ${entry.name}`} aria-label={`${entry.isDirectory ? "Download directory" : "Download"} ${entry.name}`}><Download size={14} /></button>
-        {entry.isRegular && <button className="remote-file-action" onClick={() => onEdit(entry, openEncoding)} title={`Edit ${entry.name} as ${openEncoding}`} aria-label={`Edit ${entry.name}`}><Pencil size={14} /></button>}
-        {!docked && <>
-        <button className="remote-file-action" onClick={() => onCopyPath(entry)} title={`Copy path for ${entry.name}`} aria-label={`Copy path for ${entry.name}`}><Copy size={14} /></button>
-        <button className="remote-file-action" onClick={() => onSetPermissions(entry)} title={`Change permissions for ${entry.name}`} aria-label={`Change permissions for ${entry.name}`}><Settings2 size={14} /></button>
-        <button className="remote-file-action" onClick={() => onRename(entry)} title={`Rename ${entry.name}`} aria-label={`Rename ${entry.name}`}><Pencil size={14} /></button>
-        <button className="remote-file-action danger" onClick={() => onDelete(entry)} title={`Delete ${entry.name}`} aria-label={`Delete ${entry.name}`}><Trash2 size={14} /></button>
-        </>}
-      </div>)}
-      {status === "ready" && entries.length === 0 && <div className="remote-files-empty">This directory is empty.</div>}
-    </div>
-    {transfers.length > 0 && <TransferPanel transfers={transfers} onCancelTransfer={onCancelTransfer} onRetryTransfer={onRetryTransfer} />}
-    {!docked && <div className="remote-files-note">SFTP is the default and supports bounded recursive transfers. SCP is available for single-file compatibility transfers; directories always use SFTP. Individual files commit from temporary local or remote paths, and cancellation never presents a partial local file as complete.</div>}
-  </section>;
-}
-
-function RemoteEditorModal({ document, quitBlocked, onClose, onReload, onSave, onSaveAs }: { document: RemoteTextDocument; quitBlocked: boolean; onClose: () => Promise<void>; onReload: (dirty: boolean) => Promise<RemoteTextDocument | null>; onSave: (content: string, encoding: RemoteTextDocument["encoding"]) => Promise<void>; onSaveAs: (path: string, content: string, encoding: RemoteTextDocument["encoding"], overwrite: boolean) => Promise<void> }) {
-  const highlightRef = useRef<HTMLPreElement>(null);
-  const editorInputRef = useRef<HTMLTextAreaElement>(null);
-  const [content, setContent] = useState(document.content);
-  const [encoding, setEncoding] = useState<RemoteTextDocument["encoding"]>(document.encoding);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [replacement, setReplacement] = useState("");
-  const [matchCase, setMatchCase] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [localDraftSaved, setLocalDraftSaved] = useState(false);
-  const dirty = content !== document.content || encoding !== document.encoding;
-  const editorText = content.replace(/\r\n?/g, "\n");
-  const lineCount = editorText.split("\n").length;
-  const matchCount = countTextMatches(content, searchQuery, matchCase);
-  const language = remoteEditorLanguage(document.path);
-
-  useLayoutEffect(() => {
-    const input = editorInputRef.current;
-    if (!busy && input?.closest("dialog[open]") && globalThis.document.activeElement === globalThis.document.body) {
-      input.focus({ preventScroll: true });
-    }
-  }, [busy]);
-
-  const close = async () => {
-    if (busy) return;
-    if (dirty && !await confirmAction("Discard unsaved remote changes?")) return;
-    setBusy(true);
-    try {
-      await onClose();
-    } catch (closeError) {
-      setError(String(closeError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const reload = async () => {
-    setBusy(true);
-    try {
-      const reloaded = await onReload(dirty);
-      if (!reloaded) return;
-      // The same server revision keeps this component mounted: reset it too.
-      setContent(reloaded.content);
-      setEncoding(reloaded.encoding);
-      setError(null);
-      setLocalDraftSaved(false);
-    } catch (reloadError) {
-      setError(String(reloadError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const save = async () => {
-    if (!dirty) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(content, encoding);
-    } catch (saveError) {
-      setError(String(saveError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const replaceAll = () => {
-    if (!searchQuery) return;
-    setContent((current) => replaceTextMatches(current, searchQuery, replacement, matchCase));
-    setLocalDraftSaved(false);
-  };
-
-  const saveAs = async () => {
-    const target = await promptText("Remote target path", document.path);
-    if (!target?.trim() || target === document.path) return;
-    const overwrite = await chooseOverwrite("Choose how an existing remote target should be handled. Replace promotes a complete file with a recovery copy; Create only refuses an existing target.");
-    if (overwrite === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onSaveAs(target, content, encoding, overwrite);
-    } catch (saveError) {
-      setError(String(saveError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveDraftLocally = async () => {
-    setBusy(true);
-    setError(null);
-    setLocalDraftSaved(false);
-    try {
-      setLocalDraftSaved(await invoke<boolean>("local_export_text", {
-        suggestedName: `${document.path}.draft.txt`,
-        text: content,
-      }));
-    } catch (saveError) {
-      setError(String(saveError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const syncHighlightScroll = (event: ReactUIEvent<HTMLTextAreaElement>) => {
-    if (!highlightRef.current) return;
-    highlightRef.current.scrollTop = event.currentTarget.scrollTop;
-    highlightRef.current.scrollLeft = event.currentTarget.scrollLeft;
-  };
-
-  return <Modal label={`Edit ${document.path}`} onClose={close}><section className="remote-editor-modal">
-    <div className="session-editor-heading"><div><h2>{document.path.split("/").pop()}</h2><p title={document.revision}>{document.path} · {formatBytes(document.size)}</p></div><button type="button" className="icon-button" aria-label="Close remote editor" onClick={close} disabled={busy}><X size={17} /></button></div>
-    <div className="remote-editor-toolbar"><div className="remote-editor-search"><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Find" aria-label="Find in remote file" /><input value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder="Replace with" aria-label="Replacement text" /><label className="remote-editor-case"><input type="checkbox" aria-label="Match case" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} /> Aa</label><button type="button" className="outline-button" onClick={replaceAll} disabled={!searchQuery || matchCount === 0 || busy}>Replace all</button>{searchQuery && <span>{matchCount.toLocaleString()} match{matchCount === 1 ? "" : "es"}</span>}</div><div className="remote-editor-meta"><label>Save encoding<select value={encoding} onChange={(event) => setEncoding(event.target.value as RemoteTextDocument["encoding"])} aria-label="Remote file save encoding" disabled={busy}><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252</option></select></label><span>{lineCount.toLocaleString()} lines</span><span className={dirty ? "remote-editor-dirty" : ""}>{dirty ? "Unsaved changes" : "No local changes"}</span></div></div>
-    {error && <div className="connect-error remote-editor-error" role="alert"><CircleX size={14} /><span>{error.includes("changed since") ? "The remote file changed after it was opened. Reload it before saving to avoid overwriting someone else’s work." : error.includes("target already exists") ? "That remote target already exists. Choose Replace when using Save as if overwriting is intentional." : error}</span></div>}
-    {quitBlocked && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>Close this file before quitting. Save any edits you want to keep.</span></div>}
-    {document.backupCleanupFailed && <div className="remote-editor-save-warning" role="status"><ShieldCheck size={14} /><span>{remoteEditorSaveNotice(document.path, true)}</span></div>}
-    {localDraftSaved && <div className="workspace-notice remote-editor-draft-saved" role="status"><CheckCircle2 size={14} /><span>UTF-8 draft saved on this computer.</span></div>}
-    <div className="remote-editor-code-shell">
-      <pre ref={highlightRef} className="remote-editor-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlightRemoteCode(editorText, language) }} />
-      <textarea ref={editorInputRef} className="remote-editor-textarea" value={editorText} onChange={({ currentTarget: { value } }) => { setContent((current) => applyRemoteEditorInput(current, value, document.content)); setLocalDraftSaved(false); }} onScroll={syncHighlightScroll} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="Remote file contents" disabled={busy} />
-    </div>
-    <div className="session-editor-footer"><span className="remote-editor-safety"><ShieldCheck size={13} /> Saving checks for changes made by others</span><div><button type="button" className="outline-button" onClick={close} disabled={busy}>Close</button><button type="button" className="outline-button" onClick={() => void reload()} disabled={busy}>Reload from server</button><button type="button" className="outline-button" onClick={() => void saveDraftLocally()} disabled={busy || !dirty}>Save local draft…</button><button type="button" className="outline-button" onClick={() => void saveAs()} disabled={busy}>{busy ? "Working…" : "Save as"}</button><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !dirty}>{busy ? "Saving…" : "Save remote file"}</button></div></div>
-  </section></Modal>;
-}
-
-function TransferManagerView({ transfers, onCancelTransfer, onRetryTransfer }: { transfers: SshTransferEvent[]; onCancelTransfer: (transferId: string) => void; onRetryTransfer: (transfer: SshTransferEvent) => void }) {
-  const active = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
-  const completed = transfers.filter((transfer) => transfer.state === "completed").length;
-  return <section className="transfer-manager" aria-label="Global transfer manager">
-    <div className="transfer-manager-heading"><div><span className="eyebrow">WORKSPACE / TRANSFERS</span><strong>Global transfer manager</strong><p>All SFTP and SCP jobs share one bounded queue. Each job can be cancelled without presenting a partial file as complete.</p></div><div className="transfer-manager-summary"><span><b>{active}</b> active</span><span><b>{completed}</b> completed</span><span><b>{transfers.length}</b> retained</span></div></div>
-    <div className="transfer-manager-meta"><span>Latest jobs across every SSH session</span><span className="remote-files-safe"><ShieldCheck size={13} /> Native transport · bounded concurrency</span></div>
-    <TransferPanel transfers={transfers} onCancelTransfer={onCancelTransfer} onRetryTransfer={onRetryTransfer} />
-    <div className="transfer-manager-note">Transfers are retained in memory for the current application run. Source and destination paths are displayed for operator review; secrets are never included in transfer events.</div>
-  </section>;
-}
-
 function AuditHistoryView({ events, onClear }: { events: AuditEvent[]; onClear: () => void }) {
   return <section className="audit-manager" aria-label="Local audit history">
     <div className="audit-manager-heading"><div><span className="eyebrow">LOCAL / AUDIT</span><strong>Audit history</strong><p>Bounded lifecycle facts only. Terminal commands, remote paths, hostnames, errors, and credential material are never recorded.</p></div><button type="button" className="outline-button danger-button" onClick={onClear} disabled={events.length === 0}><Trash2 size={14} /> Clear history</button></div>
@@ -5089,15 +4639,6 @@ function auditEventLabel(kind: AuditEventKind): string {
   if (kind === "disconnected") return "Disconnected";
   if (kind === "transferCompleted") return "Transfer completed";
   return "Transfer failed";
-}
-
-function TransferPanel({ transfers, onCancelTransfer, onRetryTransfer }: { transfers: SshTransferEvent[]; onCancelTransfer: (transferId: string) => void; onRetryTransfer: (transfer: SshTransferEvent) => void }) {
-  return <section className="transfer-panel" aria-label="Transfers"><div className="transfer-panel-heading"><span className="eyebrow">TRANSFER QUEUE</span><span>{transfers.length} retained</span></div>{transfers.length === 0 && <div className="transfer-empty"><ArrowDownToLine size={20} /><strong>No transfers yet</strong><span>Start an upload or download from a connected SSH session. Jobs will appear here across all sessions.</span></div>}{transfers.slice().reverse().map((transfer) => {
-    const percent = transfer.totalBytes && transfer.totalBytes > 0 ? Math.min(100, Math.round((transfer.bytesTransferred / transfer.totalBytes) * 100)) : null;
-    const active = !["completed", "cancelled", "failed"].includes(transfer.state);
-    const retryable = transfer.state === "failed" || transfer.state === "cancelled";
-    return <div className="transfer-row" key={transfer.transferId}><div className="transfer-row-icon">{transfer.state === "completed" ? <CheckCircle2 size={15} /> : transfer.state === "failed" ? <CircleX size={15} /> : <LoaderCircle className={active ? "spin" : ""} size={15} />}</div><div className="transfer-row-copy"><strong>{transfer.direction === "download" ? "↓" : "↑"} {transfer.destination.split(/[\\/]/).pop() || transfer.destination}</strong><small>{transfer.protocol.toUpperCase()} · {transfer.state} · {formatBytes(transfer.bytesTransferred)}{transfer.totalBytes ? ` / ${formatBytes(transfer.totalBytes)}` : ""}{percent === null ? "" : ` · ${percent}%`}{transfer.bytesPerSecond ? ` · ${formatBytesPerSecond(transfer.bytesPerSecond)}` : ""}{active && transfer.etaSeconds != null ? ` · ETA ${formatTransferEta(transfer.etaSeconds)}` : ""}</small><small className="transfer-paths" title={`${transfer.source} → ${transfer.destination}`}>{transfer.source} → {transfer.destination}</small>{transfer.error && <small className="transfer-error">{transfer.error}</small>}<div className="transfer-progress"><span style={{ width: `${percent ?? (active ? 8 : 100)}%` }} /></div></div>{active ? <button className="transfer-cancel" onClick={() => onCancelTransfer(transfer.transferId)} aria-label="Cancel transfer" title="Cancel transfer"><CircleX size={14} /></button> : retryable ? <button className="transfer-cancel" onClick={() => onRetryTransfer(transfer)} aria-label="Retry transfer" title="Retry transfer"><RefreshCw size={14} /></button> : null}</div>;
-  })}</section>;
 }
 
 function TunnelDialog({ kind, onClose, onStart }: { kind: "local" | "remote" | "dynamic"; onClose: () => void; onStart: (request: { bindHost: string; bindPort: number; targetHost?: string; targetPort?: number }) => Promise<void> }) {
@@ -5228,45 +4769,6 @@ function NetworkDiagnosticsView({ host, port, timeout, status, addresses, result
     </section>
     <div className="diagnostics-note"><ShieldCheck size={14} /><span>Safety boundary: target, range, hop limit, concurrency, timeout, and action are explicit. SSH key inspection uses no credentials, agent, personal key, or known_hosts file; results are diagnostics only.</span></div>
   </section>;
-}
-
-function formatRemoteModified(seconds?: number | null) {
-  if (seconds == null || !Number.isFinite(seconds)) return "modified unknown";
-  const date = new Date(seconds * 1000);
-  return Number.isNaN(date.getTime()) ? "modified unknown" : `modified ${date.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })}`;
-}
-
-function remoteEntryDetails(entry: RemoteEntry) {
-  const details = [
-    entry.isDirectory ? "directory" : entry.isSymlink ? "symlink" : entry.isRegular ? (entry.size == null ? "size unknown" : formatBytes(entry.size)) : "special file",
-    formatRemoteModified(entry.modifiedUnixSeconds),
-    formatRemotePermissions(entry.permissions),
-    formatRemoteOwner(entry),
-  ].filter(Boolean);
-  return details.join(" · ");
-}
-
-function formatRemotePermissions(permissions?: number | null) {
-  if (permissions == null || !Number.isFinite(permissions)) return null;
-  return `mode ${((permissions >>> 0) & 0o7777).toString(8).padStart(4, "0")}`;
-}
-
-function formatRemoteOwner(entry: RemoteEntry) {
-  const owner = entry.owner?.trim() || (entry.uid != null ? `uid ${entry.uid}` : null);
-  const group = entry.group?.trim() || (entry.gid != null ? `gid ${entry.gid}` : null);
-  return owner && group ? `${owner}:${group}` : owner || group;
-}
-
-function formatBytesPerSecond(bytes: number) {
-  return `${formatBytes(bytes)}/s`;
-}
-
-function formatTransferEta(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return "—";
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = Math.round(seconds % 60);
-  return `${minutes}m ${String(remainingSeconds).padStart(2, "0")}s`;
 }
 
 function EmptyProtocolView({ view, onAction }: { view: "files" | "tunnels" | "monitor"; onAction?: () => void }) {

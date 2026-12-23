@@ -51,6 +51,8 @@ export function terminalShortcut(shortcut: string): string {
 
 export const matchesTerminalShortcut = (event: KeyboardEvent, shortcut: string) => matchesShortcut(event, terminalShortcut(shortcut));
 
+export const TWO_PANELS_SHORTCUT = "Mod+Shift+E";
+
 /** Shortcuts that are not configurable: [action, keys]. */
 export function fixedShortcuts(): Array<[string, string]> {
   const mac = usesMacShortcuts();
@@ -65,6 +67,8 @@ export function fixedShortcuts(): Array<[string, string]> {
     ["Broadcast input", formatShortcut("Mod+Shift+D")],
     ["Command history", formatShortcut("Mod+Shift+H")],
     ["Focus mode", formatShortcut("Mod+Shift+Enter")],
+    ["Two-panel file manager", formatShortcut(TWO_PANELS_SHORTCUT)],
+    ["In file lists", "Shift ↑ ↓, Space, F2, F5 copy to the other side, F6 other side"],
     ["Terminal text size", `${formatShortcut("Ctrl")} scroll, ${formatShortcut("Mod")} + / − / 0`],
     ["Previous / next prompt", `${formatShortcut("Mod+ArrowUp")} / ↓`],
     ["Open a link in the terminal", `${formatShortcut("Mod")} click`],

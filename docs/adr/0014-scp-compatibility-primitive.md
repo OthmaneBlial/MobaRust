@@ -3,7 +3,8 @@
 ## Status
 
 Accepted and implemented for bounded single-file jobs in the native SSH crate
-and desktop transfer manager.
+and desktop transfer manager. ADR 0054 changes three points: folders are copied
+too, SFTP is no longer needed to finish an upload, and `-O` is no longer sent.
 
 ## Decision
 

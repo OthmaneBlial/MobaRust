@@ -1,0 +1,40 @@
+import { invoke } from "@tauri-apps/api/core";
+import { FolderOpen } from "lucide-react";
+import { useState } from "react";
+import { CONFLICT_LABELS } from "./file-copy";
+import { IS_TAURI } from "./runtime";
+import type { FileSettings } from "./settings-model";
+
+export function FileSettingsFields({ value, onChange }: { value: FileSettings; onChange: (value: FileSettings) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const update = (change: Partial<FileSettings>) => onChange({ ...value, ...change });
+  const pickFolder = async () => {
+    try {
+      const folder = await invoke<string | null>("local_pick_folder", { title: "Choose the folder for downloads" });
+      if (folder) update({ downloadFolder: folder });
+      setError(null);
+    } catch (failure) {
+      setError(String(failure));
+    }
+  };
+  return <div className="settings-section">
+    <div className="settings-grid">
+      <label className="settings-check settings-wide"><input type="checkbox" checked={value.askDownloadFolder} onChange={(event) => update({ askDownloadFolder: event.target.checked })} /> Ask where to save each download</label>
+      <label className="settings-wide">Download folder<span className="settings-input-row"><input spellCheck={false} disabled={value.askDownloadFolder} value={value.downloadFolder ?? ""} placeholder="The Downloads folder of this computer" onChange={(event) => update({ downloadFolder: event.target.value || null })} />
+        <button type="button" className="outline-button" disabled={!IS_TAURI || value.askDownloadFolder} onClick={() => void pickFolder()}><FolderOpen size={14} /> Browse…</button></span>
+        {error && <small className="connect-error-inline" role="alert">{error}</small>}</label>
+      <label className="settings-wide">When files with the same name exist<select value={value.conflict} onChange={(event) => update({ conflict: event.target.value as FileSettings["conflict"] })}>
+        <option value="ask">Ask once for each copy</option>
+        {Object.entries(CONFLICT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+      <label className="settings-check settings-wide"><input type="checkbox" checked={value.verify} onChange={(event) => update({ verify: event.target.checked })} /> Compare SHA-256 sums after copying</label>
+      <label className="settings-check settings-wide"><input type="checkbox" checked={value.keepAttributes} onChange={(event) => update({ keepAttributes: event.target.checked })} /> Keep the date and permissions of the original</label>
+      <label className="settings-wide">Files beside an SSH terminal<select value={value.panel ?? ""} onChange={(event) => update({ panel: (event.target.value || null) as FileSettings["panel"] })}>
+        <option value="">Open or closed, as you left them</option>
+        <option value="always">Open with every session</option>
+        <option value="never">Closed until you open them</option>
+      </select></label>
+    </div>
+    <small className="settings-section-note">The server calculates its own SHA-256 sum, which reads each file once more. A server without sha256sum or shasum only allows a comparison of the size, and the transfer list says so.</small>
+  </div>;
+}

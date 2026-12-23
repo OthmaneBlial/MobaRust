@@ -20,7 +20,7 @@ uses synthetic state; a working preview alone does not prove native behavior.
 | Location | Responsibility |
 | --- | --- |
 | `crates/mobarust-core` | Secret-free session/settings/snippet/macro/audit models; connection/transfer state transitions; terminal batching |
-| `crates/mobarust-ssh` | russh transport, per-hop trust/authentication, PTY channels, SFTP/SCP, forwarding, bounded remote editing/monitoring, X11 channels |
+| `crates/mobarust-ssh` | russh transport, per-hop trust/authentication, PTY channels, SFTP/SCP, files through a shell where SFTP is missing, SHA-256 on the server, forwarding, bounded remote editing/monitoring, X11 channels |
 | `crates/mobarust-store` | Versioned atomic persistence; OpenSSH and profile import/export; validation and corruption refusal |
 | `crates/mobarust-vault` | Native OS credential store and separate Argon2id/AES-GCM portable vault; zeroizing secret material |
 | `crates/mobarust-network` | Bounded DNS/TCP/scan/ping/traceroute primitives |

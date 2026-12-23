@@ -35,14 +35,18 @@ use zeroize::Zeroizing;
 mod agent_forwarding;
 mod algorithms;
 mod certificates;
+mod checksum;
 mod key_files;
 mod known_hosts;
 mod proxy;
 mod rsa;
+mod shell_files;
+mod terminal_folder;
 mod x11;
 
 use agent_forwarding::ForwardedAgent;
 pub use certificates::{CertificateInfo, CertificateState, certificate_info};
+pub use checksum::{Hashing, RemoteHasher};
 pub use key_files::{
     KeyFacts, KeyFile, KeyFileError, NewKeyKind, create_key_file, list_agent_keys, list_key_files,
 };
@@ -50,6 +54,8 @@ pub use known_hosts::{
     KnownHost, KnownHostsError, KnownHostsPage, list_known_hosts, remove_known_hosts,
 };
 pub use proxy::{ProxyError, SshProxy, SshProxyServer};
+pub use shell_files::ShellFiles;
+pub use terminal_folder::TerminalFolder;
 pub use x11::{X11Server, find_x11_servers, x11_hint};
 
 /// Keep a hostile keyboard-interactive server from multiplying a secret into
@@ -264,6 +270,37 @@ pub enum SshError {
     RemoteTextEncodingUnsupported,
     #[error("SCP operation failed")]
     Scp(String),
+    #[error("The server offers neither SFTP nor a shell to work with files.")]
+    NoFileAccess,
+    #[error("The server has neither SFTP nor the scp program, so files cannot be copied.")]
+    NoCopyProgram,
+    #[error("Something with this name already exists at the destination.")]
+    CopyDestinationExists,
+    #[error("The destination is a folder.")]
+    CopyDestinationFolder,
+    #[error("The destination is a symbolic link.")]
+    CopyDestinationLink,
+    #[error("The copy does not match the original (SHA-256), so it was not kept. Try again.")]
+    CopyDiffers,
+    #[error(
+        "The copy does not have the size of the original, so it was not kept. Check the free space, then try again."
+    )]
+    CopySizeDiffers,
+    #[error(
+        "It changed on the server since the list was read, so it was kept. Refresh the list first."
+    )]
+    DeleteTargetChanged,
+    #[error("The folder to move to does not exist.")]
+    MoveTargetMissing,
+    #[error("Folders were not included in this copy.")]
+    CopySourceFolder,
+    #[error("{failed} of {total} files were not copied. {name}: {reason}")]
+    CopyIncomplete {
+        failed: usize,
+        total: usize,
+        name: String,
+        reason: String,
+    },
     #[error("upload source is a symbolic link; select a regular file or directory")]
     LocalUploadSymlink,
     #[error("{}", local_file_error_message(.0))]
@@ -1048,6 +1085,8 @@ pub struct SshConnection {
     startup_command: Option<String>,
     start: ShellStart,
     agent_forwarding: bool,
+    /// Learned once: asking again would delay every copy.
+    no_hasher: std::sync::atomic::AtomicBool,
 }
 
 // A global forward request can take effect even if its reply future is dropped.
@@ -1555,6 +1594,7 @@ impl SshConnection {
             startup_directory,
             startup_command,
             agent_forwarding: options.extras.agent_forwarding,
+            no_hasher: false.into(),
             start: options.extras.start,
         })
     }
@@ -1565,6 +1605,17 @@ impl SshConnection {
 
     pub async fn open_shell(&self, cols: u32, rows: u32) -> Result<SshShell, SshError> {
         self.open_shell_with_command(cols, rows, self.startup_command.as_deref())
+            .await
+    }
+
+    /// Opens a plain login shell in a folder of the user's choice.
+    pub async fn open_shell_in(
+        &self,
+        folder: &str,
+        cols: u32,
+        rows: u32,
+    ) -> Result<SshShell, SshError> {
+        self.open_shell_as(cols, rows, ShellStart::Shell, Some(folder), None)
             .await
     }
 
@@ -1583,7 +1634,25 @@ impl SshConnection {
         rows: u32,
         command: Option<&str>,
     ) -> Result<SshShell, SshError> {
-        let program = startup_program(self.start, self.startup_directory.as_deref(), command);
+        self.open_shell_as(
+            cols,
+            rows,
+            self.start,
+            self.startup_directory.as_deref(),
+            command,
+        )
+        .await
+    }
+
+    async fn open_shell_as(
+        &self,
+        cols: u32,
+        rows: u32,
+        start: ShellStart,
+        startup_directory: Option<&str>,
+        command: Option<&str>,
+    ) -> Result<SshShell, SshError> {
+        let program = startup_program(start, startup_directory, command);
         let deadline = tokio::time::Instant::now() + self.connect_timeout;
         let mut channel = tokio::time::timeout_at(deadline, self.handle.channel_open_session())
             .await
@@ -1678,7 +1747,7 @@ impl SshConnection {
         };
         let writer = SshShellWriter { channel: writer };
         if program.is_none()
-            && let Some(startup) = build_startup_input(self.startup_directory.as_deref(), command)
+            && let Some(startup) = build_startup_input(startup_directory, command)
         {
             let write = tokio::time::timeout_at(
                 deadline,
@@ -1948,7 +2017,7 @@ impl SshConnection {
     {
         let remote_path = remote_path.into();
         let file_name = scp_file_name(&remote_path)?;
-        let command = format!("scp -O -t {}", shell_quote(&remote_path)?);
+        let command = format!("scp -t {}", shell_quote(&remote_path)?);
         let mut channel = tokio::select! {
             _ = &mut *cancel => return Err(SshError::Cancelled),
             result = self.open_scp_channel(command.into_bytes()) => result?,
@@ -2013,7 +2082,7 @@ impl SshConnection {
         F: FnMut(u64, u64),
     {
         let remote_path = remote_path.into();
-        let command = format!("scp -O -f {}", shell_quote(&remote_path)?);
+        let command = format!("scp -f {}", shell_quote(&remote_path)?);
         let mut channel = tokio::select! {
             _ = &mut *cancel => return Err(SshError::Cancelled),
             result = self.open_scp_channel(command.into_bytes()) => result?,
@@ -3238,6 +3307,22 @@ pub struct RemoteTextDocument {
     pub backup_cleanup_failed: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteKind {
+    File,
+    Directory,
+    Symlink,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteFacts {
+    pub kind: RemoteKind,
+    pub size: Option<u64>,
+    pub modified: Option<u32>,
+    pub permissions: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteEntry {
@@ -3414,6 +3499,54 @@ impl SftpConnection {
             russh_sftp::protocol::FileType::Dir => Ok((metadata.size, true)),
             _ => Err(SshError::RemoteDownloadSourceUnsupported),
         }
+    }
+
+    /// What is at `path`, without following a final link. `None`: nothing.
+    pub async fn facts(
+        &self,
+        path: impl Into<String>,
+        follow_link: bool,
+    ) -> Result<Option<RemoteFacts>, SshError> {
+        use russh_sftp::protocol::FileType;
+        let path = path.into();
+        let found = if follow_link {
+            self.session.metadata(path).await
+        } else {
+            self.session.symlink_metadata(path).await
+        };
+        match found.map_err(map_sftp_error) {
+            Ok(found) => Ok(Some(RemoteFacts {
+                kind: match found.file_type() {
+                    FileType::File => RemoteKind::File,
+                    FileType::Dir => RemoteKind::Directory,
+                    FileType::Symlink => RemoteKind::Symlink,
+                    FileType::Other => RemoteKind::Other,
+                },
+                size: found.size,
+                modified: found.mtime,
+                permissions: found.permissions.map(|mode| mode & 0o7777),
+            })),
+            Err(SshError::SftpPathMissing) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Gives a finished copy the date and permissions of its source.
+    pub async fn set_attributes(
+        &self,
+        path: impl Into<String>,
+        modified: Option<u32>,
+        permissions: Option<u32>,
+    ) -> Result<(), SshError> {
+        let mut metadata = russh_sftp::client::fs::Metadata::empty();
+        // The protocol knows both times only together.
+        metadata.atime = modified;
+        metadata.mtime = modified;
+        metadata.permissions = permissions;
+        self.session
+            .set_metadata(path, metadata)
+            .await
+            .map_err(map_sftp_error)
     }
 
     pub async fn is_real_directory(&self, path: impl Into<String>) -> Result<bool, SshError> {
@@ -4102,6 +4235,13 @@ impl SftpConnection {
         }
     }
 
+    /// Gives back the channel that `read_dir` keeps open. Servers allow few.
+    pub async fn finish_listing(&self) {
+        if let Some(session) = self.listing_session.lock().await.take() {
+            let _ = session.close_session();
+        }
+    }
+
     pub async fn close(&self) -> Result<(), SshError> {
         if let Some(session) = self.listing_session.lock().await.take() {
             session.close_session().map_err(map_sftp_error)?;
@@ -4134,13 +4274,16 @@ fn saved_text_document(
 }
 
 fn text_revision(content: &[u8]) -> String {
+    format!("sha256:{}", hex_digest(&Sha256::digest(content)))
+}
+
+fn hex_digest(digest: &[u8]) -> String {
     use std::fmt::Write as _;
-    let digest = Sha256::digest(content);
-    let mut revision = String::from("sha256:");
+    let mut text = String::with_capacity(digest.len() * 2);
     for byte in digest {
-        let _ = write!(revision, "{byte:02x}");
+        let _ = write!(text, "{byte:02x}");
     }
-    revision
+    text
 }
 
 fn decode_remote_text(bytes: &[u8], encoding: RemoteTextEncoding) -> Result<String, SshError> {

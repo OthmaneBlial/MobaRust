@@ -6,6 +6,7 @@ export type SshOptions = {
   old_algorithms?: Partial<Record<OldAlgorithm, boolean>>;
   x11_limited?: boolean;
   start?: ShellStart;
+  files?: "always" | "never";
 };
 
 export const SHELL_STARTS = {

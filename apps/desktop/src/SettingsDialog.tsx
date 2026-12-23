@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, Download, X } from "lucide-react";
 import { AppearanceSettingsFields } from "./AppearanceSettings";
 import { DialogSections, NumberInput } from "./DialogSections";
+import { FileSettingsFields } from "./FileSettingsFields";
 import { HighlightSettingsFields } from "./HighlightSettings";
 import { shortcutFromText, shortcutToText, usesMacShortcuts } from "./keyboard-shortcuts";
 import { LogSettingsFields } from "./LogSettings";
@@ -156,6 +157,7 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
           { id: "terminal", label: "Terminal", content: terminal },
           { id: "appearance", label: "Fonts and colors", content: <AppearanceSettingsFields settings={draft} look={look} appearance={appearance} onSettings={(change) => setDraft((current) => ({ ...current, ...change }))} onAppearance={(change) => setAppearance((current) => ({ ...current, ...change }))} /> },
           { id: "highlight", label: "Highlighting", content: <HighlightSettingsFields value={draft.highlight} theme={terminalTheme([appearance.palette], look, draft.colorSchemes)} onChange={(highlight) => setDraft((current) => ({ ...current, highlight }))} /> },
+          { id: "files", label: "Files", content: <FileSettingsFields value={draft.files} onChange={(files) => setDraft((current) => ({ ...current, files }))} /> },
           { id: "logs", label: "Session logs", content: <LogSettingsFields value={draft.logging} onChange={(logging) => setDraft((current) => ({ ...current, logging }))} /> },
           { id: "keyboard", label: "Keyboard", content: keyboard },
           { id: "connections", label: "Connections", content: connections },

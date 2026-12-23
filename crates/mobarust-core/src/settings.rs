@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{ColorScheme, HighlightSettings, LoggingSettings};
+use crate::{ColorScheme, FileSettings, HighlightSettings, LoggingSettings};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -203,6 +203,8 @@ pub struct AppSettings {
     pub saved_logins: Vec<SavedLogin>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub logging: LoggingSettings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub files: FileSettings,
     #[serde(default, skip_serializing_if = "is_default")]
     pub highlight: HighlightSettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -527,6 +529,7 @@ mod tests {
         assert!(!saved.contains("monitoringServers"));
         assert!(!saved.contains("savedLogins"));
         assert!(!saved.contains("logging"));
+        assert!(!saved.contains("files"));
     }
 
     #[test]

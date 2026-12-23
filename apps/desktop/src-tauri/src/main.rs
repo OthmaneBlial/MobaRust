@@ -4,8 +4,10 @@ mod appearance;
 mod bitwarden;
 mod clipboard;
 mod external;
+mod file_copy;
 mod highlight;
 mod keyboard;
+mod local_files;
 mod local_shells;
 mod logging;
 #[cfg(target_os = "macos")]
@@ -15,6 +17,7 @@ mod network;
 mod password_managers;
 mod programs;
 mod remote_desktop;
+mod remote_files;
 mod serial;
 mod session_log;
 mod sign_in;
@@ -2061,10 +2064,29 @@ async fn ssh_open_shared(
     source_terminal_id: String,
     request: SshConnectRequest,
     auth_events: tauri::ipc::Channel<ssh::SshAuthEvent>,
+    in_startup_directory: Option<bool>,
 ) -> Result<ssh::SshConnectResponse, String> {
     let vault: Arc<dyn CredentialLookup> = Arc::new(vault.inner().clone());
     manager
-        .connect_shared(app, vault, &source_terminal_id, request, auth_events)
+        .connect_shared(
+            app,
+            vault,
+            &source_terminal_id,
+            request,
+            auth_events,
+            in_startup_directory.unwrap_or(false),
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn ssh_terminal_folder(
+    manager: State<'_, SshManager>,
+    terminal_id: String,
+) -> Result<mobarust_ssh::TerminalFolder, String> {
+    manager
+        .terminal_folder(&terminal_id)
         .await
         .map_err(|error| error.to_string())
 }
@@ -2144,7 +2166,7 @@ async fn ssh_list_directory(
     manager: State<'_, SshManager>,
     terminal_id: String,
     path: String,
-) -> Result<Vec<mobarust_ssh::RemoteEntry>, String> {
+) -> Result<ssh::RemoteFolder, String> {
     manager
         .list_directory(&terminal_id, path)
         .await
@@ -2237,6 +2259,31 @@ async fn ssh_delete_remote(
 ) -> Result<(), String> {
     manager
         .delete_remote(&terminal_id, path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn ssh_delete_many(
+    manager: State<'_, SshManager>,
+    terminal_id: String,
+    entries: Vec<ssh::DeleteEntry>,
+) -> Result<Vec<ssh::FileProblem>, String> {
+    manager
+        .delete_many(&terminal_id, entries)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn ssh_move_many(
+    manager: State<'_, SshManager>,
+    terminal_id: String,
+    paths: Vec<String>,
+    folder: String,
+) -> Result<Vec<ssh::FileProblem>, String> {
+    manager
+        .move_many(&terminal_id, paths, folder)
         .await
         .map_err(|error| error.to_string())
 }
@@ -3151,6 +3198,7 @@ fn main() {
             remote_desktop_stop,
             ssh_connect,
             ssh_open_shared,
+            ssh_terminal_folder,
             ssh_authentication_answer,
             ssh_write,
             ssh_resize,
@@ -3168,6 +3216,13 @@ fn main() {
             ssh_save_remote_text_file_as,
             ssh_rename_remote,
             ssh_delete_remote,
+            ssh_delete_many,
+            local_files::local_download_folder,
+            local_files::local_names_in_use,
+            local_files::local_list_folder,
+            local_files::local_create_folder,
+            local_files::local_rename,
+            ssh_move_many,
             ssh_create_remote_directory,
             ssh_set_remote_permissions,
             ssh_download,

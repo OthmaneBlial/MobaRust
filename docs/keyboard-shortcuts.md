@@ -37,6 +37,7 @@ These work everywhere, including at a terminal prompt, and are fixed:
 | Broadcast input | `Cmd+Shift+D` | `Ctrl+Shift+D` |
 | Command history | `Cmd+Shift+H` | `Ctrl+Shift+H` |
 | Focus mode | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
+| Two-panel file manager | `Cmd+Shift+E` | `Ctrl+Shift+E` |
 | Previous / next prompt ([shell setup](shell-integration.md)) | `Cmd+Up` / `Cmd+Down` | `Ctrl+Up` / `Ctrl+Down` |
 | Open a link in a terminal | `Cmd`+click | `Ctrl`+click |
 | Copy / paste in a terminal | `Cmd+C` / `Cmd+V` | `Ctrl+Shift+C` / `Ctrl+Shift+V`, or `Ctrl+Insert` / `Shift+Insert` |
@@ -137,3 +138,22 @@ action; it never sends data to a terminal.
 Shortcut handling is UI-only. It does not expose credentials, shell access, or
 remote protocol bytes to the frontend. Settings migration supplies these
 defaults when an older settings document has no keyboard section.
+
+## File lists
+
+A click chooses a file. `Cmd` click (`Ctrl` click on Windows and Linux) adds or
+removes one, and `Shift` click takes everything in between.
+
+| Keys | Action |
+| --- | --- |
+| Arrows, `PageUp`, `PageDown`, `Home`, `End` | Move; with `Shift` choose a range |
+| `Space` | Add or remove the current file |
+| `Cmd+A` / `Ctrl+A` | Choose all |
+| `Enter` | Open a folder or edit a file |
+| `Backspace` | Parent folder |
+| `F2` | Rename |
+| `F5` | Copy to the other side of the two-panel file manager |
+| `F6` | Go to the other side |
+| `Delete`, or `Cmd+Backspace` on a Mac | Delete on the server, after a question |
+| `Shift+F10` | Menu of the chosen files |
+| Letters | Go to the next name that starts with them |

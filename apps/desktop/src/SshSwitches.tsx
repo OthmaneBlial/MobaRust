@@ -15,6 +15,11 @@ export function SshSwitches({ options, onChange }: { options: SshOptions; onChan
       <input type="checkbox" checked={options.compression ?? false} onChange={(event) => onChange({ ...options, compression: event.target.checked || undefined })} />
       <span>Compress the connection <small>Helps with text on slow lines. On a fast network it is slower.</small></span>
     </label>
+    <label className="quick-connect-wide">Files beside the terminal<select value={options.files ?? ""} onChange={(event) => onChange({ ...options, files: (event.target.value || undefined) as SshOptions["files"] })}>
+      <option value="">As in the settings</option>
+      <option value="always">Open with this session</option>
+      <option value="never">Closed until you open them</option>
+    </select></label>
     <details className="quick-connect-wide old-devices">
       <summary>Old devices{allowed ? ` · ${allowed} on` : ""}</summary>
       <p>These algorithms are weak. Turn on only what the device needs, in a network you trust. MobaRust uses them only when the device knows nothing better.</p>

@@ -26,6 +26,16 @@ pub struct SshOptions {
     pub x11_limited: bool,
     #[serde(skip_serializing_if = "ShellStart::is_default")]
     pub start: ShellStart,
+    /// Files beside the terminal. Without a choice the settings decide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<FilesPanel>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FilesPanel {
+    Always,
+    Never,
 }
 
 /// What runs in the terminal after the sign-in.

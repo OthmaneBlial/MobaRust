@@ -735,7 +735,7 @@ fn place(temporary: NamedTempFile, folder: &Path, name: &str) -> io::Result<Stri
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
-fn split_extension(name: &str) -> (&str, &str) {
+pub(crate) fn split_extension(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(at) if at > 0 => name.split_at(at),
         _ => (name, ""),

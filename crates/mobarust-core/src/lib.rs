@@ -3,6 +3,7 @@
 
 pub mod audit;
 pub mod color_scheme;
+pub mod files;
 pub mod highlight;
 pub mod lifecycle;
 pub mod logging;
@@ -19,6 +20,7 @@ pub mod transfer;
 
 pub use audit::{AuditEvent, AuditEventKind};
 pub use color_scheme::ColorScheme;
+pub use files::{FileConflict, FileSettings};
 pub use highlight::{HighlightSet, HighlightSettings};
 pub use lifecycle::{ConnectionEvent, ConnectionLifecycle, ConnectionState, TransitionError};
 pub use logging::{LOG_NAME_FIELDS, LogFormat, LogTimestamps, LoggingSettings};
@@ -45,7 +47,7 @@ pub use settings::{
 pub use sign_in::{MAX_SIGN_IN_STEPS, SignInStep, sign_in_steps_are_valid};
 pub use snippet::{SnippetRecord, SnippetValidationError};
 pub use ssh_options::{
-    OldAlgorithms, Proxy, ProxyServer, ShellStart, SshOptions, split_simple_command,
+    FilesPanel, OldAlgorithms, Proxy, ProxyServer, ShellStart, SshOptions, split_simple_command,
 };
 pub use terminal::{
     MAX_TERMINAL_INPUT_BYTES, OutputBatcher, OutputChunk, TerminalInputError, Utf8OutputDecoder,

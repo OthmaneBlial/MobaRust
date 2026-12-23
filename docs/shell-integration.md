@@ -53,3 +53,19 @@ function _mark_end --on-event fish_postexec; printf '\e]133;D;%s\a' $status; end
   command cleared the screen, it copies from the top of the screen.
 - MobaRust uses these codes only for the features above. A server that sends
   wrong ones can misplace a mark and nothing more.
+
+## Folder of the terminal
+
+The file panel follows `cd`. On Linux servers this works without any setup. For
+other servers, or with two terminals on one connection, let the shell report its
+folder (OSC 7). fish does it by itself. For Bash and Zsh add:
+
+```bash
+_report_folder() { printf '\e]7;file://%s%s\e\\' "$(uname -n)" "${PWD// /%20}"; }
+# Bash
+PROMPT_COMMAND="_report_folder${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+# Zsh
+precmd_functions+=(_report_folder)
+```
+
+MobaRust ignores a report from another host, for example after a second `ssh`.

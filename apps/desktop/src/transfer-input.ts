@@ -1,4 +1,4 @@
-export const MAX_DROPPED_UPLOADS = 16;
+export const MAX_DROPPED_UPLOADS = 10_000;
 
 export function dropHitsPanel(
   position: { x: number; y: number },

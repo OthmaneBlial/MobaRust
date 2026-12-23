@@ -30,7 +30,10 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | | |
 | --- | --- |
 | **Open a whole folder** | Connect to every server in a folder with one click. Retry the ones that fail. |
-| **Edit remote files** | Files sit next to the terminal. Double-click one, change it and save it back. |
+| **Edit remote files** | Files sit next to the terminal and follow its `cd`. Double-click one, change it and save it back. |
+| **Copy whole selections** | Choose many files and folders, copy them in one go and say once what happens to names in use. MobaRust compares SHA-256 sums afterwards and keeps dates and permissions. |
+| **Two-panel file manager** | This computer on the left, the server on the right, over the open connection. `F5` copies, `F6` changes sides. |
+| **Servers without SFTP** | Browse and copy through SCP by itself, with the terminal still open. |
 | **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
 | **Broadcast a command** | Pick several terminals and type once. Escape stops it. |
 | **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |

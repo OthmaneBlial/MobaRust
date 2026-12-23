@@ -5,8 +5,8 @@ use mobarust_core::{
 };
 use mobarust_ssh::{
     HostKeyPolicy, KeyboardInteractiveChallenge, MAX_KEYBOARD_INTERACTIVE_RESPONSE_BYTES,
-    Secret as SshSecret, Socks5ReplyCode, SshConnectOptions, SshConnection, SshCredentials,
-    SshError, SshExtras, SshOutput, SshProxy, SshProxyServer, X11ForwardingOptions,
+    RemoteKind, Secret as SshSecret, Socks5ReplyCode, SshConnectOptions, SshConnection,
+    SshCredentials, SshError, SshExtras, SshOutput, SshProxy, SshProxyServer, X11ForwardingOptions,
     negotiate_socks5, send_socks5_reply, validate_forward_host,
 };
 use mobarust_vault::{CredentialId, CredentialLookup, VaultError};
@@ -22,7 +22,9 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
 
+use crate::file_copy::{Conflict, Copy, CopyOptions, CopyOutcome, CopyPath};
 use crate::programs;
+use crate::remote_files::RemoteFiles;
 use tokio::fs::{self, OpenOptions};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
@@ -221,6 +223,22 @@ pub struct SshTransferRequest {
     pub overwrite: bool,
     #[serde(default)]
     pub recursive: bool,
+    /// Wins over `overwrite`.
+    #[serde(default)]
+    pub conflict: Option<Conflict>,
+    /// Compare SHA-256 sums when the server can.
+    #[serde(default = "yes")]
+    pub verify: bool,
+    #[serde(default = "yes")]
+    pub keep_attributes: bool,
+    /// Several files or folders at once. The path on the other side is then the
+    /// folder that receives them, each under its own name.
+    #[serde(default)]
+    pub sources: Vec<String>,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -324,6 +342,10 @@ struct SshTransferEvent {
     source: String,
     destination: String,
     recursive: bool,
+    /// Files and folders chosen for this one copy.
+    items: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outcome: Option<CopyOutcome>,
     bytes_transferred: u64,
     total_bytes: Option<u64>,
     bytes_per_second: Option<u64>,
@@ -361,11 +383,20 @@ struct SshX11Event {
     error: Option<String>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteFolder {
+    /// The full path when the server tells it.
+    folder: String,
+    entries: Vec<mobarust_ssh::RemoteEntry>,
+    protocol: TransferProtocol,
+}
+
 enum SshCommand {
     Write(Vec<u8>),
     ListDirectory {
         path: String,
-        reply: oneshot::Sender<Result<Vec<mobarust_ssh::RemoteEntry>, String>>,
+        reply: oneshot::Sender<Result<RemoteFolder, String>>,
     },
     OpenTextFile {
         path: String,
@@ -398,7 +429,7 @@ enum SshCommand {
     },
     FileOperation {
         operation: SshFileOperation,
-        reply: oneshot::Sender<Result<(), String>>,
+        reply: oneshot::Sender<Result<Vec<FileProblem>, String>>,
     },
     StartLocalForward {
         job: LocalForwardJob,
@@ -421,6 +452,29 @@ enum SshFileOperation {
     Delete { path: String },
     CreateDirectory { path: String },
     SetPermissions { path: String, permissions: u32 },
+    DeleteMany { entries: Vec<DeleteEntry> },
+    MoveMany { paths: Vec<String>, folder: String },
+}
+
+/// What the user saw when choosing to delete.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeleteEntry {
+    pub path: String,
+    pub is_directory: bool,
+    pub is_symlink: bool,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub modified: Option<u32>,
+}
+
+/// One file of several that could not be changed.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileProblem {
+    pub path: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Error)]
@@ -726,10 +780,8 @@ struct TransferJob {
     terminal_id: String,
     direction: TransferDirection,
     protocol: TransferProtocol,
-    remote_path: String,
-    local_path: PathBuf,
-    overwrite: bool,
-    recursive: bool,
+    paths: Vec<CopyPath>,
+    options: CopyOptions,
     source: String,
     destination: String,
     created_at: Instant,
@@ -752,7 +804,9 @@ impl TransferJob {
             protocol: self.protocol,
             source: self.source.clone(),
             destination: self.destination.clone(),
-            recursive: self.recursive,
+            recursive: self.options.recursive,
+            items: self.paths.len(),
+            outcome: None,
             bytes_transferred,
             total_bytes,
             bytes_per_second,
@@ -816,6 +870,7 @@ impl SshManager {
         source_terminal_id: &str,
         request: SshConnectRequest,
         auth_events: Channel<SshAuthEvent>,
+        in_startup_directory: bool,
     ) -> Result<SshConnectResponse, SshManagerError> {
         let mut shutdown = self.shutdown.subscribe();
         if *shutdown.borrow() {
@@ -824,10 +879,19 @@ impl SshManager {
         validate_ssh_connection_policy(&request)?;
         let connection = self.session_connection(source_terminal_id)?;
         let (size, size_receiver) = watch::channel((request.cols.max(1), request.rows.max(1)));
+        let open = async {
+            match request.startup_directory.as_deref() {
+                Some(folder) if in_startup_directory => {
+                    let (cols, rows) = *size_receiver.borrow();
+                    connection.open_shell_in(folder, cols, rows).await
+                }
+                _ => open_shell_at_current_size(&connection, &size_receiver).await,
+            }
+        };
         let shell = tokio::select! {
             biased;
             _ = shutdown.changed() => return Err(SshManagerError::Closed),
-            result = open_shell_at_current_size(&connection, &size_receiver) => result?,
+            result = open => result?,
         };
         // X11 channels arrive on the transport; the source tab's bridge serves them.
         self.start_session(
@@ -911,6 +975,16 @@ impl SshManager {
         });
 
         Ok(SshConnectResponse { terminal_id, host })
+    }
+
+    pub async fn terminal_folder(
+        &self,
+        terminal_id: &str,
+    ) -> Result<mobarust_ssh::TerminalFolder, SshManagerError> {
+        Ok(self
+            .session_connection(terminal_id)?
+            .terminal_folder()
+            .await?)
     }
 
     fn session_connection(&self, terminal_id: &str) -> Result<Arc<SshConnection>, SshManagerError> {
@@ -1095,7 +1169,7 @@ impl SshManager {
         &self,
         terminal_id: &str,
         path: String,
-    ) -> Result<Vec<mobarust_ssh::RemoteEntry>, SshManagerError> {
+    ) -> Result<RemoteFolder, SshManagerError> {
         let path = validate_remote_directory_path(&path)?;
         let (reply, response) = oneshot::channel();
         let sender = self.sender(terminal_id)?;
@@ -1240,6 +1314,7 @@ impl SshManager {
         let to = validate_remote_mutation_path(&to)?;
         self.run_file_operation(terminal_id, SshFileOperation::Rename { from, to })
             .await
+            .map(drop)
     }
 
     pub async fn delete_remote(
@@ -1250,6 +1325,7 @@ impl SshManager {
         let path = validate_remote_mutation_path(&path)?;
         self.run_file_operation(terminal_id, SshFileOperation::Delete { path })
             .await
+            .map(drop)
     }
 
     pub async fn create_remote_directory(
@@ -1260,6 +1336,7 @@ impl SshManager {
         let path = validate_remote_mutation_path(&path)?;
         self.run_file_operation(terminal_id, SshFileOperation::CreateDirectory { path })
             .await
+            .map(drop)
     }
 
     pub async fn set_remote_permissions(
@@ -1279,13 +1356,40 @@ impl SshManager {
             SshFileOperation::SetPermissions { path, permissions },
         )
         .await
+        .map(drop)
+    }
+
+    pub async fn delete_many(
+        &self,
+        terminal_id: &str,
+        entries: Vec<DeleteEntry>,
+    ) -> Result<Vec<FileProblem>, SshManagerError> {
+        for entry in &entries {
+            validate_remote_mutation_path(&entry.path)?;
+        }
+        self.run_file_operation(terminal_id, SshFileOperation::DeleteMany { entries })
+            .await
+    }
+
+    pub async fn move_many(
+        &self,
+        terminal_id: &str,
+        paths: Vec<String>,
+        folder: String,
+    ) -> Result<Vec<FileProblem>, SshManagerError> {
+        for path in &paths {
+            validate_remote_mutation_path(path)?;
+        }
+        let folder = validate_remote_directory_path(&folder)?;
+        self.run_file_operation(terminal_id, SshFileOperation::MoveMany { paths, folder })
+            .await
     }
 
     async fn run_file_operation(
         &self,
         terminal_id: &str,
         operation: SshFileOperation,
-    ) -> Result<(), SshManagerError> {
+    ) -> Result<Vec<FileProblem>, SshManagerError> {
         let (reply, response) = oneshot::channel();
         let sender = self.sender(terminal_id)?;
         Self::reserve_command(&sender)?.send(SshCommand::FileOperation { operation, reply });
@@ -1546,13 +1650,16 @@ impl SshManager {
         request: SshTransferRequest,
     ) -> Result<SshTransferResponse, SshManagerError> {
         let sender = self.sender(&terminal_id)?;
-        let remote_path = validate_remote_file_path(&request.remote_path)?;
+        let remote_path = validate_remote_directory_path(&request.remote_path)?;
         let local_path = validate_local_file_path(&request.local_path)?;
-        if request.protocol == TransferProtocol::Scp && request.recursive {
-            return Err(SshManagerError::InvalidRequest(
-                "SCP transfer manager supports single files only; use SFTP for directories".into(),
-            ));
-        }
+        let paths = copy_paths(&direction, &remote_path, &local_path, &request.sources)?;
+        // One file or folder shows its own name, several the folder they share.
+        let (remote_shown, local_shown) = match paths.as_slice() {
+            [only] => (only.remote.as_str(), only.local.as_path()),
+            _ => (remote_path.as_str(), local_path.as_path()),
+        };
+        let source = transfer_source(&direction, remote_shown, local_shown);
+        let destination = transfer_destination(&direction, remote_shown, local_shown);
         let permit = Self::reserve_command(&sender)?;
         let transfer_id = Uuid::new_v4().to_string();
         let (cancel, cancel_receiver) = oneshot::channel();
@@ -1561,12 +1668,19 @@ impl SshManager {
             terminal_id: terminal_id.clone(),
             direction: direction.clone(),
             protocol: request.protocol,
-            remote_path: remote_path.clone(),
-            local_path: local_path.clone(),
-            overwrite: request.overwrite,
-            recursive: request.recursive,
-            source: transfer_source(&direction, &remote_path, &local_path),
-            destination: transfer_destination(&direction, &remote_path, &local_path),
+            paths,
+            options: CopyOptions {
+                conflict: request.conflict.unwrap_or(if request.overwrite {
+                    Conflict::Overwrite
+                } else {
+                    Conflict::Refuse
+                }),
+                recursive: request.recursive,
+                verify: request.verify,
+                keep_attributes: request.keep_attributes,
+            },
+            source,
+            destination,
             created_at: Instant::now(),
         };
 
@@ -2745,7 +2859,7 @@ fn spawn_session_operation(
     match command {
         SshCommand::ListDirectory { path, reply } => {
             workers.spawn(async move {
-                let result = list_remote_directory(&connection, path).await;
+                let result = list_remote_directory(connection, path).await;
                 let _ = reply.send(result);
             });
         }
@@ -2815,7 +2929,7 @@ fn spawn_session_operation(
         }
         SshCommand::FileOperation { operation, reply } => {
             workers.spawn(async move {
-                let result = run_file_operation(&connection, operation).await;
+                let result = run_file_operation(connection, operation).await;
                 let _ = reply.send(result);
             });
         }
@@ -2992,16 +3106,26 @@ async fn run_shell_once(
 }
 
 async fn list_remote_directory(
-    connection: &SshConnection,
+    connection: Arc<SshConnection>,
     path: String,
-) -> Result<Vec<mobarust_ssh::RemoteEntry>, String> {
-    let sftp = connection
-        .open_sftp()
+) -> Result<RemoteFolder, String> {
+    let remote = RemoteFiles::open(connection, TransferProtocol::Sftp)
         .await
         .map_err(|error| error.to_string())?;
-    let result = sftp.read_dir(path).await.map_err(|error| error.to_string());
-    let _ = sftp.close().await;
-    result
+    let protocol = remote.protocol();
+    let result = async {
+        // A server that cannot name the folder can still list it.
+        let folder = remote.full_path(&path).await.unwrap_or(path);
+        let entries = remote.read_dir(&folder).await?;
+        Ok(RemoteFolder {
+            folder,
+            entries,
+            protocol,
+        })
+    }
+    .await;
+    remote.close().await;
+    result.map_err(|error: SshError| error.to_string())
 }
 
 async fn read_remote_text_file(
@@ -3060,34 +3184,108 @@ async fn save_remote_text_file_as(
 }
 
 async fn run_file_operation(
-    connection: &SshConnection,
+    connection: Arc<SshConnection>,
     operation: SshFileOperation,
-) -> Result<(), String> {
-    let sftp = connection
-        .open_sftp()
+) -> Result<Vec<FileProblem>, String> {
+    let remote = RemoteFiles::open(connection, TransferProtocol::Sftp)
         .await
         .map_err(|error| error.to_string())?;
-    let result = match operation {
-        SshFileOperation::Rename { from, to } => sftp
-            .rename(from, to)
-            .await
-            .map_err(|error| error.to_string()),
-        SshFileOperation::CreateDirectory { path } => sftp
-            .create_dir(path)
-            .await
-            .map_err(|error| error.to_string()),
-        SshFileOperation::SetPermissions { path, permissions } => sftp
-            .set_permissions(path, permissions)
-            .await
-            .map_err(|error| error.to_string()),
-        SshFileOperation::Delete { path } => sftp
-            .remove_path(path)
-            .await
-            .map_err(|error| error.to_string()),
+    let mut problems = Vec::new();
+    let mut note = |path: String, result: Result<(), SshError>| {
+        if let Err(error) = result {
+            problems.push(FileProblem {
+                path,
+                reason: error.to_string(),
+            });
+        }
     };
-    let close_result = sftp.close().await;
-    result?;
-    close_result.map_err(|error| error.to_string())
+    let result = match operation {
+        SshFileOperation::Rename { from, to } => remote.rename(&from, &to).await,
+        SshFileOperation::CreateDirectory { path } => remote.create_dir(&path).await,
+        SshFileOperation::SetPermissions { path, permissions } => {
+            remote.set_permissions(&path, permissions).await
+        }
+        SshFileOperation::Delete { path } => remote.remove(&path).await,
+        SshFileOperation::DeleteMany { entries } => {
+            for entry in entries {
+                let result = delete_as_seen(&remote, &entry).await;
+                note(entry.path, result);
+            }
+            Ok(())
+        }
+        SshFileOperation::MoveMany { paths, folder } => {
+            for path in paths {
+                let result = move_into(&remote, &path, &folder).await;
+                note(path, result);
+            }
+            Ok(())
+        }
+    };
+    remote.close().await;
+    result.map_err(|error| error.to_string())?;
+    Ok(problems)
+}
+
+/// Deletes an entry only while it still is what the user saw in the list.
+async fn delete_as_seen(remote: &RemoteFiles, seen: &DeleteEntry) -> Result<(), SshError> {
+    let found = remote
+        .facts(&seen.path, false)
+        .await?
+        .ok_or(SshError::SftpPathMissing)?;
+    let same_kind = seen.is_directory == (found.kind == RemoteKind::Directory)
+        && seen.is_symlink == (found.kind == RemoteKind::Symlink);
+    let changed =
+        |seen: Option<u64>, now: Option<u64>| seen.is_some() && now.is_some() && seen != now;
+    if !same_kind
+        || found.kind == RemoteKind::File
+            && (changed(seen.size, found.size)
+                || changed(seen.modified.map(u64::from), found.modified.map(u64::from)))
+    {
+        return Err(SshError::DeleteTargetChanged);
+    }
+    if found.kind != RemoteKind::Directory {
+        return remote.remove(&seen.path).await;
+    }
+    // Folders come after what is in them. A link is removed, never followed.
+    let mut folders = vec![seen.path.clone()];
+    let mut at = 0;
+    let mut count = 0;
+    while let Some(folder) = folders.get(at).cloned() {
+        at += 1;
+        for entry in remote.read_dir(&folder).await? {
+            count += 1;
+            if count > MAX_RECURSIVE_ENTRIES {
+                return Err(SshError::SftpLimit);
+            }
+            let path = remote_child_path(&folder, &entry.name);
+            if entry.is_directory {
+                folders.push(path);
+            } else {
+                remote.remove(&path).await?;
+            }
+        }
+    }
+    for folder in folders.iter().rev() {
+        remote.remove(folder).await?;
+    }
+    Ok(())
+}
+
+async fn move_into(remote: &RemoteFiles, path: &str, folder: &str) -> Result<(), SshError> {
+    let name = path.trim_end_matches('/').rsplit('/').next();
+    let target = remote_child_path(folder, name.unwrap_or(path));
+    if target == path {
+        return Ok(());
+    }
+    match remote.facts(folder, true).await? {
+        Some(found) if found.kind == RemoteKind::Directory => {}
+        _ => return Err(SshError::MoveTargetMissing),
+    }
+    // Some servers replace an existing file without a word.
+    if remote.facts(&target, false).await?.is_some() {
+        return Err(SshError::CopyDestinationExists);
+    }
+    remote.rename(path, &target).await
 }
 
 // Count accepted payload writes, not reads or protocol handshakes. The shared
@@ -3610,63 +3808,37 @@ async fn run_transfer(
         }
     };
 
-    let result = match (&job.protocol, &job.direction) {
-        (TransferProtocol::Sftp, TransferDirection::Download) => {
-            run_download(
-                &connection,
-                &job.remote_path,
-                &job.local_path,
-                job.overwrite,
-                job.recursive,
-                &mut cancel,
-                &mut emit_progress,
-            )
-            .await
+    let copy = Copy::start(
+        &connection,
+        job.protocol,
+        &job.options,
+        &mut cancel,
+        &mut emit_progress,
+    )
+    .await;
+    let (bytes, outcome, result) = match copy {
+        Ok(copy) => match job.direction {
+            TransferDirection::Download => copy.download(&job.paths).await,
+            TransferDirection::Upload => copy.upload(&job.paths).await,
+        },
+        Err(error) => (0, CopyOutcome::default(), Err(error)),
+    };
+    let finished = |mut event: SshTransferEvent| {
+        if job.paths.len() == 1
+            && let Some(renamed) = &outcome.renamed
+        {
+            event.destination.clone_from(renamed);
         }
-        (TransferProtocol::Sftp, TransferDirection::Upload) => {
-            run_upload(
-                &connection,
-                &job.remote_path,
-                &job.local_path,
-                job.overwrite,
-                job.recursive,
-                &mut cancel,
-                &mut emit_progress,
-            )
-            .await
-        }
-        (TransferProtocol::Scp, TransferDirection::Download) => {
-            run_scp_download(
-                &connection,
-                &job.remote_path,
-                &job.local_path,
-                job.overwrite,
-                job.recursive,
-                &mut cancel,
-                &mut emit_progress,
-            )
-            .await
-        }
-        (TransferProtocol::Scp, TransferDirection::Upload) => {
-            run_scp_upload(
-                &connection,
-                &job.remote_path,
-                &job.local_path,
-                job.overwrite,
-                job.recursive,
-                &mut cancel,
-                &mut emit_progress,
-            )
-            .await
-        }
+        event.outcome = Some(outcome.clone());
+        event
     };
 
     match result {
-        Ok(bytes) => {
+        Ok(()) => {
             let _ = lifecycle.apply(TransferEvent::Complete);
             manager.emit_transfer(
                 &app,
-                job.event(bytes, Some(bytes).or(total_bytes), lifecycle.state(), None),
+                finished(job.event(bytes, Some(bytes), lifecycle.state(), None)),
             );
         }
         Err(SshError::Cancelled) => {
@@ -3678,338 +3850,28 @@ async fn run_transfer(
             let _ = lifecycle.apply(TransferEvent::Cancelled);
             manager.emit_transfer(
                 &app,
-                job.event(transferred, total_bytes, lifecycle.state(), None),
+                finished(job.event(transferred, total_bytes, lifecycle.state(), None)),
             );
         }
         Err(error) => {
             let _ = lifecycle.apply(TransferEvent::Fail);
             manager.emit_transfer(
                 &app,
-                job.event(
+                finished(job.event(
                     transferred,
                     total_bytes,
                     lifecycle.state(),
                     Some(error.to_string()),
-                ),
+                )),
             );
         }
     }
     manager.finish_transfer(&job.transfer_id);
 }
 
-async fn run_scp_download<F>(
-    connection: &SshConnection,
-    remote_path: &str,
-    destination: &Path,
-    overwrite: bool,
-    recursive: bool,
-    cancel: &mut oneshot::Receiver<()>,
-    mut on_progress: F,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    if recursive {
-        return Err(SshError::Scp(
-            "recursive SCP transfers are not supported; use SFTP".into(),
-        ));
-    }
-    let destination_metadata = fs::metadata(destination).await;
-    match destination_metadata {
-        Ok(metadata) if metadata.is_dir() => {
-            return Err(SshError::Scp("download destination is a directory".into()));
-        }
-        Ok(_) if !overwrite => {
-            return Err(SshError::Scp(
-                "download destination already exists; enable overwrite explicitly".into(),
-            ));
-        }
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            return Err(SshError::LocalIo(error));
-        }
-        _ => {}
-    }
+pub(crate) const MAX_RECURSIVE_ENTRIES: usize = 100_000;
 
-    let temporary = local_part_path(destination)?;
-    let mut file = create_local_download_file(&temporary).await?;
-    let copied = match connection
-        .scp_download_with_cancel(remote_path, &mut file, cancel, |bytes, total| {
-            on_progress(bytes, Some(total));
-        })
-        .await
-    {
-        Ok(copied) => copied,
-        Err(error) => {
-            remove_partial_download(file, &temporary).await?;
-            return Err(error);
-        }
-    };
-    if let Err(error) = file.sync_all().await {
-        remove_partial_download(file, &temporary).await?;
-        return Err(SshError::LocalIo(error));
-    }
-    drop(file);
-    if !overwrite && download_destination_exists(destination, &temporary).await? {
-        remove_partial_download_path(&temporary).await?;
-        return Err(SshError::Scp(
-            "download destination appeared during transfer".into(),
-        ));
-    }
-    if let Err(error) = commit_local_file(&temporary, destination, overwrite, cancel) {
-        remove_partial_download_path(&temporary).await?;
-        return Err(error);
-    }
-    Ok(copied)
-}
-
-async fn run_scp_upload<F>(
-    connection: &SshConnection,
-    remote_path: &str,
-    source: &Path,
-    overwrite: bool,
-    recursive: bool,
-    cancel: &mut oneshot::Receiver<()>,
-    mut on_progress: F,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    if recursive {
-        return Err(SshError::Scp(
-            "recursive SCP transfers are not supported; use SFTP".into(),
-        ));
-    }
-    let metadata = local_upload_metadata(source).await?;
-    if !metadata.is_file() {
-        return Err(SshError::LocalIo(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "SCP upload source is not a regular file",
-        )));
-    }
-
-    let mut file = open_local_upload_file(source).await?;
-    let source_size = file.metadata().await.map_err(SshError::LocalIo)?.len();
-    let sftp = connection.open_sftp().await?;
-    if sftp.try_exists(remote_path).await? {
-        if let Err(error) = sftp.check_upload_destination(remote_path).await {
-            let _ = sftp.close().await;
-            return Err(error);
-        }
-        if !overwrite {
-            let _ = sftp.close().await;
-            return Err(SshError::Scp(
-                "upload destination already exists; enable overwrite explicitly".into(),
-            ));
-        }
-    }
-
-    let temporary = remote_part_path(remote_path, &Uuid::new_v4().to_string())?;
-    if let Err(error) = sftp.prepare_upload_temporary(&temporary, cancel).await {
-        let _ = sftp.close().await;
-        return Err(error);
-    }
-    let copied = match connection
-        .scp_upload_with_cancel(&temporary, source_size, &mut file, cancel, |bytes| {
-            on_progress(bytes, Some(source_size))
-        })
-        .await
-    {
-        Ok(copied) => copied,
-        Err(error) => {
-            let cleanup = sftp.cleanup_temporary_file(&temporary).await;
-            let _ = sftp.close().await;
-            cleanup?;
-            return Err(error);
-        }
-    };
-    if !overwrite && upload_destination_exists(&sftp, remote_path, &temporary).await? {
-        let cleanup = sftp.cleanup_temporary_file(&temporary).await;
-        let _ = sftp.close().await;
-        cleanup?;
-        return Err(SshError::Scp(
-            "upload destination appeared during transfer".into(),
-        ));
-    }
-    let promotion = sftp
-        .promote_uploaded_file_with_cancel(&temporary, remote_path, overwrite, cancel)
-        .await;
-    let _ = sftp.close().await;
-    promotion?;
-    Ok(copied)
-}
-
-async fn run_download<F>(
-    connection: &SshConnection,
-    remote_path: &str,
-    destination: &Path,
-    overwrite: bool,
-    recursive: bool,
-    cancel: &mut oneshot::Receiver<()>,
-    mut on_progress: F,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    let sftp = connection.open_sftp().await?;
-    let result = async {
-        let (total, is_directory) = sftp.file_info(remote_path).await?;
-        if is_directory {
-            if !recursive {
-                return Err(SshError::RemoteDownloadSourceDirectory);
-            }
-            return download_directory(
-                &sftp,
-                remote_path,
-                destination,
-                overwrite,
-                cancel,
-                &mut on_progress,
-            )
-            .await;
-        }
-        let destination_metadata = fs::metadata(destination).await;
-        match destination_metadata {
-            Ok(metadata) if metadata.is_dir() => {
-                return Err(SshError::Sftp("download destination is a directory".into()));
-            }
-            Ok(_) if !overwrite => {
-                return Err(SshError::Sftp(
-                    "download destination already exists; enable overwrite explicitly".into(),
-                ));
-            }
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(SshError::LocalIo(error));
-            }
-            _ => {}
-        }
-
-        let temporary = local_part_path(destination)?;
-        let mut file = create_local_download_file(&temporary).await?;
-        let copied = match sftp
-            .download_to_with_cancel(remote_path, &mut file, cancel, |bytes| {
-                on_progress(bytes, total);
-            })
-            .await
-        {
-            Ok(copied) => copied,
-            Err(error) => {
-                remove_partial_download(file, &temporary).await?;
-                return Err(error);
-            }
-        };
-        if let Err(error) = file.sync_all().await {
-            remove_partial_download(file, &temporary).await?;
-            return Err(SshError::LocalIo(error));
-        }
-        drop(file);
-        if !overwrite && download_destination_exists(destination, &temporary).await? {
-            remove_partial_download_path(&temporary).await?;
-            return Err(SshError::Sftp(
-                "download destination appeared during transfer".into(),
-            ));
-        }
-        if let Err(error) = commit_local_file(&temporary, destination, overwrite, cancel) {
-            remove_partial_download_path(&temporary).await?;
-            return Err(error);
-        }
-        Ok(copied)
-    }
-    .await;
-    // File closes and local commits decide the transfer result. Session-close
-    // failure after a commit must not relabel completed files as failed.
-    let _ = sftp.close().await;
-    result
-}
-
-async fn run_upload<F>(
-    connection: &SshConnection,
-    remote_path: &str,
-    source: &Path,
-    overwrite: bool,
-    recursive: bool,
-    cancel: &mut oneshot::Receiver<()>,
-    mut on_progress: F,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    let metadata = local_upload_metadata(source).await?;
-    if metadata.is_dir() {
-        if !recursive {
-            return Err(SshError::LocalIo(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "upload source is a directory; enable recursive transfer",
-            )));
-        }
-        let sftp = connection.open_sftp().await?;
-        let result = upload_directory(
-            &sftp,
-            source,
-            remote_path,
-            overwrite,
-            cancel,
-            &mut on_progress,
-        )
-        .await;
-        let close_result = sftp.close().await;
-        let copied = result?;
-        close_result?;
-        return Ok(copied);
-    }
-    if !metadata.is_file() {
-        return Err(SshError::LocalIo(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "upload source is not a regular file",
-        )));
-    }
-    let mut file = open_local_upload_file(source).await?;
-    let source_size = file.metadata().await.map_err(SshError::LocalIo)?.len();
-    let sftp = connection.open_sftp().await?;
-    if sftp.try_exists(remote_path).await? {
-        if let Err(error) = sftp.check_upload_destination(remote_path).await {
-            let _ = sftp.close().await;
-            return Err(error);
-        }
-        if !overwrite {
-            let _ = sftp.close().await;
-            return Err(SshError::Sftp(
-                "upload destination already exists; enable overwrite explicitly".into(),
-            ));
-        }
-    }
-
-    let temporary = remote_part_path(remote_path, &Uuid::new_v4().to_string())?;
-    let copied = match sftp
-        .upload_temporary_from_with_cancel(&mut file, &temporary, cancel, |bytes| {
-            on_progress(bytes, Some(source_size));
-        })
-        .await
-    {
-        Ok(copied) => copied,
-        Err(error) => {
-            let _ = sftp.close().await;
-            return Err(error);
-        }
-    };
-    if !overwrite && upload_destination_exists(&sftp, remote_path, &temporary).await? {
-        let cleanup = sftp.cleanup_temporary_file(&temporary).await;
-        let _ = sftp.close().await;
-        cleanup?;
-        return Err(SshError::Sftp(
-            "upload destination appeared during transfer".into(),
-        ));
-    }
-    let promotion = sftp
-        .promote_uploaded_file_with_cancel(&temporary, remote_path, overwrite, cancel)
-        .await;
-    let _ = sftp.close().await;
-    promotion?;
-    Ok(copied)
-}
-
-const MAX_RECURSIVE_ENTRIES: usize = 100_000;
-
-async fn local_upload_metadata(source: &Path) -> Result<std::fs::Metadata, SshError> {
+pub(crate) async fn local_upload_metadata(source: &Path) -> Result<std::fs::Metadata, SshError> {
     let metadata = fs::symlink_metadata(source)
         .await
         .map_err(SshError::LocalIo)?;
@@ -4019,7 +3881,7 @@ async fn local_upload_metadata(source: &Path) -> Result<std::fs::Metadata, SshEr
     Ok(metadata)
 }
 
-async fn open_local_upload_file(source: &Path) -> Result<fs::File, SshError> {
+pub(crate) async fn open_local_upload_file(source: &Path) -> Result<fs::File, SshError> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -4040,12 +3902,13 @@ async fn open_local_upload_file(source: &Path) -> Result<fs::File, SshError> {
     Ok(file)
 }
 
-type RemoteDownloadFile = (String, PathBuf, Option<u64>);
-type LocalUploadFile = (PathBuf, String, u64);
-type LocalDownloadIdentity = (u64, u128);
+pub(crate) type LocalUploadFile = (PathBuf, String, u64);
+pub(crate) type LocalDownloadIdentity = (u64, u128);
 
 #[cfg(unix)]
-async fn local_download_identity(path: &Path) -> Result<LocalDownloadIdentity, SshError> {
+pub(crate) async fn local_download_identity(
+    path: &Path,
+) -> Result<LocalDownloadIdentity, SshError> {
     use std::os::unix::fs::MetadataExt;
     let metadata = fs::symlink_metadata(path)
         .await
@@ -4054,7 +3917,9 @@ async fn local_download_identity(path: &Path) -> Result<LocalDownloadIdentity, S
 }
 
 #[cfg(windows)]
-async fn local_download_identity(path: &Path) -> Result<LocalDownloadIdentity, SshError> {
+pub(crate) async fn local_download_identity(
+    path: &Path,
+) -> Result<LocalDownloadIdentity, SshError> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
@@ -4096,7 +3961,7 @@ async fn local_download_identity(path: &Path) -> Result<LocalDownloadIdentity, S
     ))
 }
 
-async fn remember_download_destination(
+pub(crate) async fn remember_download_destination(
     used: &mut HashSet<LocalDownloadIdentity>,
     path: &Path,
 ) -> Result<(), SshError> {
@@ -4107,83 +3972,7 @@ async fn remember_download_destination(
     }
 }
 
-struct FileTransferProgress<'a, F> {
-    base: u64,
-    total: Option<u64>,
-    cancel: &'a mut oneshot::Receiver<()>,
-    on_progress: &'a mut F,
-}
-
-async fn download_directory<F>(
-    sftp: &mobarust_ssh::SftpConnection,
-    remote_root: &str,
-    local_root: &Path,
-    overwrite: bool,
-    cancel: &mut oneshot::Receiver<()>,
-    on_progress: &mut F,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    check_transfer_cancelled(cancel)?;
-    match fs::symlink_metadata(local_root).await {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            return Err(SshError::Sftp(
-                "recursive download refuses a symlink destination".into(),
-            ));
-        }
-        Ok(metadata) if !metadata.is_dir() => {
-            return Err(SshError::Sftp(
-                "recursive download destination is not a directory".into(),
-            ));
-        }
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            return Err(SshError::LocalIo(error));
-        }
-        _ => {}
-    }
-    fs::create_dir_all(local_root)
-        .await
-        .map_err(SshError::LocalIo)?;
-
-    let (files, directories, total) =
-        collect_remote_files(sftp, remote_root, local_root, cancel).await?;
-    let mut used = HashSet::new();
-    for directory in directories {
-        check_transfer_cancelled(cancel)?;
-        ensure_local_download_directory(&directory).await?;
-        remember_download_destination(&mut used, &directory).await?;
-    }
-
-    let mut transferred = 0_u64;
-    on_progress(0, total);
-    for (remote_path, local_path, size) in files {
-        check_transfer_cancelled(cancel)?;
-        let mut progress = FileTransferProgress {
-            base: transferred,
-            total,
-            cancel,
-            on_progress,
-        };
-        let copied = download_file_atomically(
-            sftp,
-            &remote_path,
-            &local_path,
-            size,
-            overwrite,
-            &used,
-            &mut progress,
-        )
-        .await?;
-        remember_download_destination(&mut used, &local_path).await?;
-        transferred = transferred.saturating_add(copied);
-        on_progress(transferred, total);
-    }
-    check_transfer_cancelled(cancel)?;
-    Ok(transferred)
-}
-
-async fn ensure_local_download_directory(path: &Path) -> Result<(), SshError> {
+pub(crate) async fn ensure_local_download_directory(path: &Path) -> Result<(), SshError> {
     match fs::symlink_metadata(path).await {
         Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => return Ok(()),
         Ok(_) => {
@@ -4208,172 +3997,7 @@ async fn ensure_local_download_directory(path: &Path) -> Result<(), SshError> {
     }
 }
 
-async fn collect_remote_files(
-    sftp: &mobarust_ssh::SftpConnection,
-    remote_root: &str,
-    local_root: &Path,
-    cancel: &mut oneshot::Receiver<()>,
-) -> Result<(Vec<RemoteDownloadFile>, Vec<PathBuf>, Option<u64>), SshError> {
-    let mut pending = VecDeque::from([(remote_root.to_owned(), local_root.to_owned())]);
-    let mut files = Vec::new();
-    let mut directories = vec![local_root.to_owned()];
-    let mut total = Some(0_u64);
-    let mut seen = 0_usize;
-
-    while let Some((remote_directory, local_directory)) = pending.pop_front() {
-        check_transfer_cancelled(cancel)?;
-        let entries = tokio::select! {
-            _ = &mut *cancel => return Err(SshError::Cancelled),
-            result = sftp.read_dir(remote_directory.clone()) => result?,
-        };
-        for entry in entries {
-            seen = seen.saturating_add(1);
-            if seen > MAX_RECURSIVE_ENTRIES {
-                return Err(SshError::Sftp(format!(
-                    "recursive transfer exceeds the {MAX_RECURSIVE_ENTRIES} entry limit"
-                )));
-            }
-            validate_download_component(&entry.name, cfg!(windows))?;
-            let remote_path = remote_child_path(&remote_directory, &entry.name);
-            let local_path = local_directory.join(&entry.name);
-            if entry.is_directory {
-                directories.push(local_path.clone());
-                pending.push_back((remote_path, local_path));
-            } else if entry.is_regular {
-                total = add_transfer_size(total, entry.size);
-                files.push((remote_path, local_path, entry.size));
-            } else {
-                return Err(SshError::Sftp(
-                    "recursive download supports regular files and directories only".into(),
-                ));
-            }
-        }
-    }
-    Ok((files, directories, total))
-}
-
-async fn download_file_atomically<F>(
-    sftp: &mobarust_ssh::SftpConnection,
-    remote_path: &str,
-    destination: &Path,
-    total_size: Option<u64>,
-    overwrite: bool,
-    used: &HashSet<LocalDownloadIdentity>,
-    progress: &mut FileTransferProgress<'_, F>,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    match fs::symlink_metadata(destination).await {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            return Err(SshError::Sftp(
-                "recursive download refuses a symlink destination".into(),
-            ));
-        }
-        Ok(metadata) if metadata.is_dir() => {
-            return Err(SshError::Sftp("download destination is a directory".into()));
-        }
-        Ok(_) if !overwrite => {
-            return Err(SshError::Sftp(
-                "download destination already exists; enable overwrite explicitly".into(),
-            ));
-        }
-        Ok(_) => {
-            if used.contains(&local_download_identity(destination).await?) {
-                return Err(SshError::LocalDownloadNameCollision);
-            }
-        }
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            return Err(SshError::LocalIo(error));
-        }
-        Err(_) => {}
-    }
-    if let Some(parent) = destination.parent() {
-        ensure_local_download_directory(parent).await?;
-    }
-    let temporary = local_part_path(destination)?;
-    let mut file = create_local_download_file(&temporary).await?;
-    let copied = match sftp
-        .download_to_with_cancel(remote_path, &mut file, progress.cancel, |bytes| {
-            (progress.on_progress)(
-                progress.base.saturating_add(bytes),
-                progress
-                    .total
-                    .map(|total| total.max(total_size.unwrap_or_default())),
-            );
-        })
-        .await
-    {
-        Ok(copied) => copied,
-        Err(error) => {
-            remove_partial_download(file, &temporary).await?;
-            return Err(error);
-        }
-    };
-    if let Err(error) = file.sync_all().await {
-        remove_partial_download(file, &temporary).await?;
-        return Err(SshError::LocalIo(error));
-    }
-    drop(file);
-    if !overwrite && download_destination_exists(destination, &temporary).await? {
-        remove_partial_download_path(&temporary).await?;
-        return Err(SshError::Sftp(
-            "download destination appeared during transfer".into(),
-        ));
-    }
-    if let Err(error) = commit_local_file(&temporary, destination, overwrite, progress.cancel) {
-        remove_partial_download_path(&temporary).await?;
-        return Err(error);
-    }
-    Ok(copied)
-}
-
-async fn upload_directory<F>(
-    sftp: &mobarust_ssh::SftpConnection,
-    local_root: &Path,
-    remote_root: &str,
-    overwrite: bool,
-    cancel: &mut oneshot::Receiver<()>,
-    on_progress: &mut F,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    let (files, directories, total) = collect_local_files(local_root, remote_root, cancel).await?;
-    check_transfer_cancelled(cancel)?;
-    ensure_remote_directory(sftp, remote_root).await?;
-    for directory in directories {
-        check_transfer_cancelled(cancel)?;
-        ensure_remote_directory(sftp, &directory).await?;
-    }
-
-    let mut transferred = 0_u64;
-    on_progress(0, Some(total));
-    for (local_path, remote_path, size) in files {
-        check_transfer_cancelled(cancel)?;
-        let mut progress = FileTransferProgress {
-            base: transferred,
-            total: Some(total),
-            cancel,
-            on_progress,
-        };
-        let copied = upload_file_atomically(
-            sftp,
-            &local_path,
-            &remote_path,
-            size,
-            overwrite,
-            &mut progress,
-        )
-        .await?;
-        transferred = transferred.saturating_add(copied);
-        on_progress(transferred, Some(total));
-    }
-    check_transfer_cancelled(cancel)?;
-    Ok(transferred)
-}
-
-async fn collect_local_files(
+pub(crate) async fn collect_local_files(
     local_root: &Path,
     remote_root: &str,
     cancel: &mut oneshot::Receiver<()>,
@@ -4437,48 +4061,8 @@ async fn collect_local_files(
     Ok((files, directories, total))
 }
 
-async fn upload_file_atomically<F>(
-    sftp: &mobarust_ssh::SftpConnection,
-    source: &Path,
-    remote_path: &str,
-    total_size: u64,
-    overwrite: bool,
-    progress: &mut FileTransferProgress<'_, F>,
-) -> Result<u64, SshError>
-where
-    F: FnMut(u64, Option<u64>),
-{
-    if sftp.try_exists(remote_path).await? {
-        sftp.check_upload_destination(remote_path).await?;
-        if !overwrite {
-            return Err(SshError::Sftp(
-                "upload destination already exists; enable overwrite explicitly".into(),
-            ));
-        }
-    }
-    let temporary = remote_part_path(remote_path, &Uuid::new_v4().to_string())?;
-    let mut file = open_local_upload_file(source).await?;
-    let copied = sftp
-        .upload_temporary_from_with_cancel(&mut file, &temporary, progress.cancel, |bytes| {
-            (progress.on_progress)(
-                progress.base.saturating_add(bytes),
-                progress.total.map(|total| total.max(total_size)),
-            );
-        })
-        .await?;
-    if !overwrite && upload_destination_exists(sftp, remote_path, &temporary).await? {
-        sftp.cleanup_temporary_file(&temporary).await?;
-        return Err(SshError::Sftp(
-            "upload destination appeared during transfer".into(),
-        ));
-    }
-    sftp.promote_uploaded_file_with_cancel(&temporary, remote_path, overwrite, progress.cancel)
-        .await?;
-    Ok(copied)
-}
-
-async fn ensure_remote_directory(
-    sftp: &mobarust_ssh::SftpConnection,
+pub(crate) async fn ensure_remote_directory(
+    remote: &RemoteFiles,
     path: &str,
 ) -> Result<(), SshError> {
     if path.trim().is_empty() || path == "." || path == "/" {
@@ -4507,10 +4091,12 @@ async fn ensure_remote_directory(
         } else {
             format!("{current}/{component}")
         };
-        if !sftp.try_exists(current.clone()).await? {
-            sftp.create_dir(current.clone()).await?;
+        if remote.facts(&current, true).await?.is_none() {
+            remote.create_dir(&current).await?;
         }
-        if !sftp.is_real_directory(current.clone()).await? {
+        if remote.facts(&current, false).await?.map(|found| found.kind)
+            != Some(RemoteKind::Directory)
+        {
             return Err(SshError::Sftp(
                 "recursive upload refuses a remote symlink or non-directory component".into(),
             ));
@@ -4573,44 +4159,17 @@ fn local_transfer_name(name: std::ffi::OsString) -> Result<String, SshError> {
         .map_err(|_| SshError::Sftp("recursive upload requires UTF-8 local file names".into()))
 }
 
-fn add_transfer_size(total: Option<u64>, size: Option<u64>) -> Option<u64> {
+pub(crate) fn add_transfer_size(total: Option<u64>, size: Option<u64>) -> Option<u64> {
     total?.checked_add(size?)
 }
 
-fn remote_child_path(parent: &str, name: &str) -> String {
+pub(crate) fn remote_child_path(parent: &str, name: &str) -> String {
     if parent == "/" {
         format!("/{name}")
     } else if parent.ends_with('/') {
         format!("{parent}{name}")
     } else {
         format!("{parent}/{name}")
-    }
-}
-
-async fn upload_destination_exists(
-    sftp: &mobarust_ssh::SftpConnection,
-    remote_path: &str,
-    temporary: &str,
-) -> Result<bool, SshError> {
-    match sftp.try_exists(remote_path).await {
-        Ok(exists) => Ok(exists),
-        Err(error) => {
-            sftp.cleanup_temporary_file(temporary).await?;
-            Err(error)
-        }
-    }
-}
-
-async fn download_destination_exists(
-    destination: &Path,
-    temporary: &Path,
-) -> Result<bool, SshError> {
-    match fs::try_exists(destination).await {
-        Ok(exists) => Ok(exists),
-        Err(error) => {
-            remove_partial_download_path(temporary).await?;
-            Err(SshError::LocalIo(error))
-        }
     }
 }
 
@@ -4646,7 +4205,7 @@ fn validate_local_file_path(path: &str) -> Result<PathBuf, SshManagerError> {
     Ok(PathBuf::from(path))
 }
 
-fn local_part_path(destination: &Path) -> Result<PathBuf, SshError> {
+pub(crate) fn local_part_path(destination: &Path) -> Result<PathBuf, SshError> {
     let name = destination
         .file_name()
         .ok_or_else(|| SshError::Sftp("download destination must include a file name".into()))?
@@ -4654,7 +4213,7 @@ fn local_part_path(destination: &Path) -> Result<PathBuf, SshError> {
     Ok(destination.with_file_name(format!(".{name}.mobarust-{}.part", Uuid::new_v4())))
 }
 
-async fn create_local_download_file(temporary: &Path) -> Result<fs::File, SshError> {
+pub(crate) async fn create_local_download_file(temporary: &Path) -> Result<fs::File, SshError> {
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
     #[cfg(unix)]
@@ -4662,12 +4221,7 @@ async fn create_local_download_file(temporary: &Path) -> Result<fs::File, SshErr
     options.open(temporary).await.map_err(SshError::LocalIo)
 }
 
-async fn remove_partial_download(file: fs::File, temporary: &Path) -> Result<(), SshError> {
-    drop(file);
-    remove_partial_download_path(temporary).await
-}
-
-async fn remove_partial_download_path(temporary: &Path) -> Result<(), SshError> {
+pub(crate) async fn remove_partial_download_path(temporary: &Path) -> Result<(), SshError> {
     match fs::remove_file(temporary).await {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -4675,7 +4229,7 @@ async fn remove_partial_download_path(temporary: &Path) -> Result<(), SshError> 
     }
 }
 
-fn remote_part_path(remote_path: &str, transfer_id: &str) -> Result<String, SshError> {
+pub(crate) fn remote_part_path(remote_path: &str, transfer_id: &str) -> Result<String, SshError> {
     let trimmed = remote_path.trim_end_matches('/');
     let (parent, name) = trimmed.rsplit_once('/').unwrap_or((".", trimmed));
     if name.is_empty() {
@@ -4686,14 +4240,14 @@ fn remote_part_path(remote_path: &str, transfer_id: &str) -> Result<String, SshE
     Ok(format!("{parent}/.{name}.mobarust-{transfer_id}.part"))
 }
 
-fn check_transfer_cancelled(cancel: &mut oneshot::Receiver<()>) -> Result<(), SshError> {
+pub(crate) fn check_transfer_cancelled(cancel: &mut oneshot::Receiver<()>) -> Result<(), SshError> {
     match cancel.try_recv() {
         Err(oneshot::error::TryRecvError::Empty) => Ok(()),
         _ => Err(SshError::Cancelled),
     }
 }
 
-fn commit_local_file(
+pub(crate) fn commit_local_file(
     temporary: &Path,
     destination: &Path,
     overwrite: bool,
@@ -4723,9 +4277,17 @@ fn commit_local_file(
     #[cfg(unix)]
     if !overwrite {
         // Linking a complete sibling fails if another process created the destination.
-        std::fs::hard_link(temporary, destination).map_err(SshError::LocalIo)?;
-        std::fs::remove_file(temporary).map_err(SshError::LocalIo)?;
-        return Ok(());
+        match std::fs::hard_link(temporary, destination) {
+            Ok(()) => return std::fs::remove_file(temporary).map_err(SshError::LocalIo),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(SshError::CopyDestinationExists);
+            }
+            // Memory sticks and network drives often know no links. An empty
+            // file takes the name first there.
+            Err(_) => {
+                std::fs::File::create_new(destination).map_err(SshError::LocalIo)?;
+            }
+        }
     }
 
     #[cfg(windows)]
@@ -4760,6 +4322,55 @@ fn commit_local_file(
     {
         std::fs::rename(temporary, destination).map_err(SshError::LocalIo)
     }
+}
+
+const MAX_COPY_SOURCES: usize = 10_000;
+
+fn copy_paths(
+    direction: &TransferDirection,
+    remote_path: &str,
+    local_path: &Path,
+    sources: &[String],
+) -> Result<Vec<CopyPath>, SshManagerError> {
+    if sources.is_empty() {
+        return Ok(vec![CopyPath {
+            remote: validate_remote_file_path(remote_path)?,
+            local: local_path.to_owned(),
+        }]);
+    }
+    if sources.len() > MAX_COPY_SOURCES {
+        return Err(SshManagerError::InvalidRequest(format!(
+            "copy at most {MAX_COPY_SOURCES} files and folders at once"
+        )));
+    }
+    let invalid = |error: SshError| SshManagerError::InvalidRequest(error.to_string());
+    sources
+        .iter()
+        .map(|source| match direction {
+            TransferDirection::Download => {
+                let remote = validate_remote_file_path(source)?;
+                let name = remote.trim_end_matches('/').rsplit('/').next();
+                let name = name.unwrap_or_default();
+                validate_download_component(name, cfg!(windows)).map_err(invalid)?;
+                Ok(CopyPath {
+                    local: local_path.join(name),
+                    remote,
+                })
+            }
+            TransferDirection::Upload => {
+                let local = validate_local_file_path(source)?;
+                let name = local.file_name().ok_or_else(|| {
+                    SshManagerError::InvalidRequest("choose a file or folder with a name".into())
+                })?;
+                let name = local_transfer_name(name.to_owned()).map_err(invalid)?;
+                validate_transfer_component(&name).map_err(invalid)?;
+                Ok(CopyPath {
+                    remote: remote_child_path(remote_path, &name),
+                    local,
+                })
+            }
+        })
+        .collect()
 }
 
 fn transfer_source(direction: &TransferDirection, remote_path: &str, local_path: &Path) -> String {
@@ -4845,15 +4456,15 @@ mod tests {
         SshManager, SshManagerError, SshTransferRequest, TRANSFER_PROGRESS_MIN_INTERVAL,
         TransferProtocol, add_transfer_size, collect_local_files, commit_local_file,
         local_part_path, next_shell_reconnect_count, reconnect_with_backoff, remote_child_path,
-        remove_partial_download, remove_partial_download_path, server_alive_interval_duration,
+        remove_partial_download_path, server_alive_interval_duration,
         should_emit_transfer_progress, transfer_metrics, validate_local_file_path,
         validate_remote_directory_path, validate_remote_file_path, validate_remote_mutation_path,
         validate_ssh_connection_policy, validate_transfer_component, validate_tunnel_host,
     };
     #[cfg(unix)]
     use super::{
-        download_destination_exists, ensure_local_download_directory, local_transfer_name,
-        local_upload_metadata, open_local_upload_file,
+        ensure_local_download_directory, local_transfer_name, local_upload_metadata,
+        open_local_upload_file,
     };
     use std::fs;
     use std::time::{Duration, Instant};
@@ -5122,26 +4733,6 @@ mod tests {
         assert_eq!(fs::read(target).unwrap(), b"private");
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn download_recheck_error_removes_temporary_file() {
-        use std::os::unix::fs::symlink;
-
-        let directory = tempdir().unwrap();
-        let destination = directory.path().join("download.txt");
-        let temporary = directory.path().join(".download.txt.part");
-        fs::write(&temporary, b"downloaded contents").unwrap();
-        symlink(&destination, &destination).unwrap();
-        assert!(fs::metadata(&destination).is_err());
-
-        assert!(
-            download_destination_exists(&destination, &temporary)
-                .await
-                .is_err()
-        );
-        assert!(!temporary.exists());
-    }
-
     #[tokio::test]
     #[cfg(unix)]
     async fn download_parts_are_private_and_exclusive() {
@@ -5177,7 +4768,8 @@ mod tests {
             .await
             .unwrap();
 
-        remove_partial_download(file, &temporary).await.unwrap();
+        drop(file);
+        remove_partial_download_path(&temporary).await.unwrap();
 
         assert!(!temporary.exists());
         fs::write(&temporary, b"next attempt").unwrap();
@@ -5196,7 +4788,8 @@ mod tests {
             .await
             .unwrap();
 
-        let error = remove_partial_download(file, &temporary).await.unwrap_err();
+        drop(file);
+        let error = remove_partial_download_path(&temporary).await.unwrap_err();
 
         assert!(matches!(
             error,
@@ -5771,12 +5364,18 @@ mod tests {
             match commands.recv().await.unwrap() {
                 SshCommand::ListDirectory { path, reply } => {
                     assert_eq!(path, "/retry");
-                    reply.send(Ok(Vec::new())).unwrap();
+                    reply
+                        .send(Ok(super::RemoteFolder {
+                            folder: "/".into(),
+                            entries: Vec::new(),
+                            protocol: TransferProtocol::Sftp,
+                        }))
+                        .unwrap();
                 }
                 _ => panic!("explicit retry should enqueue only the new action"),
             }
         });
-        assert!(result.unwrap().is_empty());
+        assert!(result.unwrap().entries.is_empty());
         commands.close();
         assert!(matches!(
             manager.list_directory("full", "/".into()).await,
@@ -6052,10 +5651,16 @@ mod tests {
                             terminal_id: "saturated".into(),
                             direction: TransferDirection::Upload,
                             protocol: TransferProtocol::Sftp,
-                            remote_path: "never-uploaded".into(),
-                            local_path: "never-opened".into(),
-                            overwrite: false,
-                            recursive: false,
+                            paths: vec![super::CopyPath {
+                                remote: "never-uploaded".into(),
+                                local: "never-opened".into(),
+                            }],
+                            options: super::CopyOptions {
+                                conflict: super::Conflict::Refuse,
+                                recursive: false,
+                                verify: true,
+                                keep_attributes: true,
+                            },
                             source: "never-opened".into(),
                             destination: "never-uploaded".into(),
                             created_at: Instant::now(),
@@ -6114,8 +5719,14 @@ mod tests {
             panic!("a completed worker must allow an explicit retry");
         };
         assert_eq!(path, "/retry");
-        reply.send(Ok(Vec::new())).unwrap();
-        assert!(response.await.unwrap().unwrap().is_empty());
+        reply
+            .send(Ok(super::RemoteFolder {
+                folder: "/".into(),
+                entries: Vec::new(),
+                protocol: TransferProtocol::Sftp,
+            }))
+            .unwrap();
+        assert!(response.await.unwrap().unwrap().entries.is_empty());
         workers.abort_all();
         while workers.join_next().await.is_some() {}
     }
@@ -6155,10 +5766,16 @@ mod tests {
             terminal_id: "closing".into(),
             direction: TransferDirection::Upload,
             protocol: TransferProtocol::Sftp,
-            remote_path: "never-uploaded".into(),
-            local_path: "never-opened".into(),
-            overwrite: false,
-            recursive: false,
+            paths: vec![super::CopyPath {
+                remote: "never-uploaded".into(),
+                local: "never-opened".into(),
+            }],
+            options: super::CopyOptions {
+                conflict: super::Conflict::Refuse,
+                recursive: false,
+                verify: true,
+                keep_attributes: true,
+            },
             source: "never-opened".into(),
             destination: "never-uploaded".into(),
             created_at: Instant::now(),
