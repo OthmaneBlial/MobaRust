@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { joinArguments, proxyDraft, proxyFromDraft, proxyProgram, splitArguments } from "../src/ssh-options.ts";
+import { joinArguments, proxyDraft, proxyFromDraft, proxyProgram, splitArguments, sshNotes } from "../src/ssh-options.ts";
 
 assert.deepEqual(splitArguments(`nc  -x 'my proxy:1' "%h" C:\\Tools\\a.exe a"b c"d ''`), ["nc", "-x", "my proxy:1", "%h", "C:\\Tools\\a.exe", "ab cd", ""]);
 assert.throws(() => splitArguments("nc 'open"), /open '/);
@@ -22,3 +22,7 @@ assert.equal(proxyProgram({ ssh: command }), "nc %h");
 assert.equal(proxyProgram({ jumpHosts: [{ ssh: command }] }), "nc %h");
 // The session's own proxy wins, so the program of the jump host does not run.
 assert.equal(proxyProgram({ ssh: { proxy: { kind: "http", host: "p", port: 1 } }, jumpHosts: [{ ssh: command }] }), undefined);
+
+assert.deepEqual(sshNotes(undefined), []);
+assert.deepEqual(sshNotes({ compression: true, old_algorithms: {} }), []);
+assert.deepEqual(sshNotes({ agent_forwarding: true, old_algorithms: { aes_cbc: true } }), ["agent forwarded", "old algorithms allowed"]);

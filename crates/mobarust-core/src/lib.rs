@@ -42,7 +42,7 @@ pub use settings::{
     ThemePreference,
 };
 pub use snippet::{SnippetRecord, SnippetValidationError};
-pub use ssh_options::{Proxy, ProxyServer, SshOptions, split_simple_command};
+pub use ssh_options::{OldAlgorithms, Proxy, ProxyServer, SshOptions, split_simple_command};
 pub use terminal::{
     MAX_TERMINAL_INPUT_BYTES, OutputBatcher, OutputChunk, TerminalInputError, Utf8OutputDecoder,
     validate_terminal_input,

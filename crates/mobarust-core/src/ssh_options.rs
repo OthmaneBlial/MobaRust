@@ -15,6 +15,29 @@ pub struct SshOptions {
     /// Programs on the server may ask the agent of this computer to sign.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub agent_forwarding: bool,
+    /// Compress the connection after the sign-in.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compression: bool,
+    #[serde(skip_serializing_if = "OldAlgorithms::is_default")]
+    pub old_algorithms: OldAlgorithms,
+}
+
+/// Weak algorithms that an old device still needs. All off by default, and only
+/// used when the server knows nothing better.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OldAlgorithms {
+    pub sha1_key_exchange: bool,
+    pub group1: bool,
+    pub ssh_rsa_host_key: bool,
+    pub aes_cbc: bool,
+    pub hmac_sha1: bool,
+}
+
+impl OldAlgorithms {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

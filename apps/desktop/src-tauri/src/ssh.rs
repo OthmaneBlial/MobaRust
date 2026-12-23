@@ -1970,6 +1970,8 @@ async fn connect_transport(
         startup_command: request.startup_command.clone(),
         extras: SshExtras {
             agent_forwarding: request.ssh.agent_forwarding,
+            compression: request.ssh.compression,
+            old_algorithms: request.ssh.old_algorithms,
             ..Default::default()
         },
     };

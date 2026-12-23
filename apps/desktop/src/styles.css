@@ -1026,3 +1026,7 @@ label small { font-size: 11px; }
 .known-host > div { min-width: 0; overflow-wrap: anywhere; }
 .known-host small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; }
 .known-host code { font-family: var(--mono); user-select: text; -webkit-user-select: text; }
+
+.old-devices > summary { padding: 4px 0; color: var(--muted); font-size: 12px; cursor: pointer; }
+.old-devices > p { margin: 4px 0 8px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.old-devices > label { padding: 4px 0; }

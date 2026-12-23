@@ -335,10 +335,8 @@ impl ClientKex {
                 ensure_end(&signature_reader)?;
                 ensure_end(r)?;
 
-                if let Err(e) =
-                    signature::Verifier::verify(&server_host_key, hash.as_ref(), &signature)
-                {
-                    debug!("wrong server sig: {e:?}");
+                if !verify_host_signature(&server_host_key, &names.key, hash.as_ref(), &signature) {
+                    debug!("wrong server sig");
                     return Err(Error::WrongServerSig);
                 }
 
@@ -444,4 +442,43 @@ fn compute_keys(
         cipher: c,
         session_id: session_id_cv,
     })
+}
+
+/// Checks the server's proof that it owns its host key. Without the `rsa`
+/// feature, AWS-LC checks RSA signatures: only public values are involved.
+fn verify_host_signature(
+    key: &PublicKey,
+    negotiated: &ssh_key::Algorithm,
+    message: &[u8],
+    signature: &Signature,
+) -> bool {
+    #[cfg(all(feature = "aws-lc-rs", not(feature = "rsa")))]
+    if let ssh_key::public::KeyData::Rsa(key) = key.key_data() {
+        use aws_lc_rs::signature::{self as aws, RsaPublicKeyComponents};
+        // A server must not fall back to a weaker hash than the one agreed on.
+        if signature.algorithm() != *negotiated {
+            return false;
+        }
+        let parameters = match negotiated {
+            ssh_key::Algorithm::Rsa { hash: None } => {
+                &aws::RSA_PKCS1_1024_8192_SHA1_FOR_LEGACY_USE_ONLY
+            }
+            ssh_key::Algorithm::Rsa {
+                hash: Some(ssh_key::HashAlg::Sha256),
+            } => &aws::RSA_PKCS1_2048_8192_SHA256,
+            ssh_key::Algorithm::Rsa {
+                hash: Some(ssh_key::HashAlg::Sha512),
+            } => &aws::RSA_PKCS1_2048_8192_SHA512,
+            _ => return false,
+        };
+        let (Some(n), Some(e)) = (key.n().as_positive_bytes(), key.e().as_positive_bytes()) else {
+            return false;
+        };
+        return RsaPublicKeyComponents { n, e }
+            .verify(parameters, message, signature.as_bytes())
+            .is_ok();
+    }
+    #[cfg(not(all(feature = "aws-lc-rs", not(feature = "rsa"))))]
+    let _ = negotiated;
+    signature::Verifier::verify(key, message, signature).is_ok()
 }

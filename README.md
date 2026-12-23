@@ -52,6 +52,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Connect through a proxy** | SOCKS5, HTTP, or a program such as `cloudflared`, also before a jump host. |
 | **SSH keys and known hosts** | See, create and copy keys, and add one to a server you are connected to. Find and remove known servers. |
 | **SSH certificates and agent** | Uses `<key>-cert.pub` next to a key and shows who it is for and until when. Can forward the agent to a server, off by default. |
+| **Old devices and slow lines** | Five switches for old SSH algorithms, off by default and shown in the tab. Compression per session. |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |
 

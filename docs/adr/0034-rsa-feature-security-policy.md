@@ -43,8 +43,8 @@ checks only.
 
 ## Trade-off
 
-RSA server host keys are still unsupported. Servers normally also offer an
-Ed25519 or ECDSA host key, which is what MobaRust verifies.
+RSA server host keys were unsupported at first. Since
+[ADR 0050](0050-old-ssh-algorithms.md) AWS-LC checks their signatures too.
 
 ## Verification
 

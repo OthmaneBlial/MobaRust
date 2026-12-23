@@ -31,6 +31,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 mod agent_forwarding;
+mod algorithms;
 mod certificates;
 mod key_files;
 mod known_hosts;
@@ -105,6 +106,12 @@ pub enum SshError {
         "The server refused the key. The certificate next to it is out of date: sign the key again."
     )]
     CertificateOutdated,
+    #[error(
+        "This server only knows old, weak algorithms. To connect anyway, turn on \"{0}\" under \"Old devices\" on the Connection page of the session."
+    )]
+    OldAlgorithms(&'static str),
+    #[error("MobaRust and the server have no {0} in common. The server offers: {1}")]
+    NoCommonAlgorithm(&'static str, String),
     #[error(
         "The server did not confirm the new key. Its authorized_keys file may not be writable, or it is not a Unix server."
     )]
@@ -775,6 +782,8 @@ pub struct SshExtras {
     pub proxy: Option<SshProxy>,
     /// Programs on the server may ask the agent of this computer to sign.
     pub agent_forwarding: bool,
+    pub compression: bool,
+    pub old_algorithms: mobarust_core::OldAlgorithms,
 }
 
 pub struct SshConnectOptions {
@@ -2437,6 +2446,7 @@ fn connection_parts(options: &SshConnectOptions) -> ConnectionParts {
         false,
         options.keepalive_interval,
         options.x11.is_some(),
+        &options.extras,
     );
     parts.handler.forwarded_agent = options.extras.agent_forwarding.then(|| {
         ForwardedAgent::new(match &options.credentials {
@@ -2462,6 +2472,7 @@ fn inspection_connection_parts(options: &SshFingerprintOptions) -> ConnectionPar
         true,
         None,
         false,
+        &SshExtras::default(),
     )
 }
 
@@ -2472,6 +2483,7 @@ fn connection_parts_for(
     inspection_only: bool,
     keepalive_interval: Option<Duration>,
     x11_enabled: bool,
+    extras: &SshExtras,
 ) -> ConnectionParts {
     let observed_fingerprint = Arc::new(Mutex::new(None));
     let session_binding = SessionBinding::default();
@@ -2493,6 +2505,8 @@ fn connection_parts_for(
         // Setup deadlines are enforced around connect/auth/channel operations;
         // quiet established sessions must survive those deadlines.
         keepalive_interval,
+        preferred: algorithms::preferred(extras),
+        gex: algorithms::group_exchange(extras),
         ..Default::default()
     });
     ConnectionParts {
@@ -2563,6 +2577,7 @@ fn map_connect_error(error: anyhow::Error) -> SshError {
         return match error {
             russh::Error::IO(error) => map_io_connect_error(error),
             russh::Error::ConnectionTimeout => SshError::Timeout,
+            russh::Error::NoCommonAlgo { kind, theirs, .. } => algorithms::no_common(kind, theirs),
             russh::Error::HUP | russh::Error::Disconnect => SshError::ConnectionFailed,
             _ => SshError::Handshake("SSH handshake failed".into()),
         };

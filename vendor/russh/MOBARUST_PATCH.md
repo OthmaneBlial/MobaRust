@@ -53,6 +53,10 @@ sends a valid frame and fails unless the agent answers success. MobaRust uses
 both for `session-bind@openssh.com`. Regression: `chosen_agent_*` and
 `dedicated_agent_*` in `cargo test --locked -p mobarust-ssh --test local_sshd`.
 
+`verify_host_signature` in `src/client/kex.rs` checks RSA host key signatures
+with AWS-LC when the `rsa` feature is off (ADR 0050). Regression: `old_devices_*`
+in `cargo test --locked -p mobarust-ssh --test local_sshd`.
+
 The workspace excludes this dependency from its own test targets, and its
 library test/doctest targets are disabled in the local manifest. Upstream
 examples, benchmarks, external tests, development dependencies, library/client

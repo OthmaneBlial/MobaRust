@@ -83,7 +83,7 @@ import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
 import { SessionEditor } from "./SessionEditor";
-import { proxyProgram, sshNotes } from "./ssh-options";
+import { allowsOldAlgorithms, proxyProgram, sshNotes } from "./ssh-options";
 import { SettingsDialog } from "./SettingsDialog";
 import { TerminalViewport } from "./TerminalView";
 import { middleClickPastes, type TerminalBehavior } from "./terminal-behavior";
@@ -4428,15 +4428,16 @@ function App() {
                     <div className="terminal-tab-strip" role="group" aria-label="Terminal sessions" onWheel={(event) => { if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}>{terminalTabs.map((terminal) => {
                       const selected = terminal.id === selectedTerminalId;
                       const unseen = unseenTabs.has(terminal.id);
+                      const sshOptions = terminal.reopen?.kind === "ssh" ? terminal.reopen.request.ssh : undefined;
                       const accent = sessionAccentOptions[sessionAccents.get(terminal.savedId ?? terminal.profileId ?? "") ?? "default"].hue ?? terminal.hue;
                       return (
-                        <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""} ${unseen ? "unseen" : ""}`} style={accent ? { "--tab-hue": accent } as CSSProperties : undefined} title={[terminal.label, terminal.remoteHost, unseen && "New output"].filter(Boolean).join(" · ")}
+                        <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""} ${unseen ? "unseen" : ""}`} style={accent ? { "--tab-hue": accent } as CSSProperties : undefined} title={[terminal.label, terminal.remoteHost, ...sshNotes(sshOptions), unseen && "New output"].filter(Boolean).join(" · ")}
                           onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTerminal(terminal.id); } }}
                           onContextMenu={(event) => { event.preventDefault(); setTabMenu({ id: terminal.id, x: event.clientX, y: event.clientY }); }}>
                           <button type="button" className="terminal-tab-select" aria-pressed={selected} onClick={() => showTerminalTab(terminal.id)}>
                             <span className={`terminal-tab-dot terminal-tab-dot-${terminal.status}`} />
                             <span>{terminal.label}</span>
-                            <span className="terminal-tab-meta">{terminal.status === "connected" && terminal.remoteProtocol === "ssh" ? null : terminal.status === "connected" ? terminal.remoteProtocol ?? localShellLabel(terminal.localTarget) ?? "local" : terminal.status}</span>
+                            <span className="terminal-tab-meta">{terminal.status === "connected" && terminal.remoteProtocol === "ssh" ? allowsOldAlgorithms(sshOptions) ? "weak" : null : terminal.status === "connected" ? terminal.remoteProtocol ?? localShellLabel(terminal.localTarget) ?? "local" : terminal.status}</span>
                             {unseen && <span className="visually-hidden">New output</span>}
                           </button>
                           <button type="button" className="terminal-tab-close" aria-label={`Close ${terminal.label}`} title={`Close ${terminal.label}`} onClick={() => closeTerminal(terminal.id)}><X size={13} /></button>

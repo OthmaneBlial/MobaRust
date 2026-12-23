@@ -2,11 +2,26 @@
 export type SshOptions = {
   proxy?: Proxy | null;
   agent_forwarding?: boolean;
+  compression?: boolean;
+  old_algorithms?: Partial<Record<OldAlgorithm, boolean>>;
 };
 
-/** What the status bar says about an open connection. */
+/** The same names stand in the messages of `algorithms.rs`. */
+export const OLD_ALGORITHMS = [
+  { id: "sha1_key_exchange", label: "SHA-1 key exchange", detail: "diffie-hellman-group14-sha1, group-exchange-sha1" },
+  { id: "group1", label: "1024-bit key exchange", detail: "diffie-hellman-group1-sha1" },
+  { id: "ssh_rsa_host_key", label: "RSA host key with SHA-1", detail: "ssh-rsa" },
+  { id: "aes_cbc", label: "AES-CBC encryption", detail: "aes256-cbc, aes192-cbc, aes128-cbc" },
+  { id: "hmac_sha1", label: "SHA-1 integrity check", detail: "hmac-sha1" },
+] as const;
+
+export type OldAlgorithm = (typeof OLD_ALGORITHMS)[number]["id"];
+
+export const allowsOldAlgorithms = (options: SshOptions | undefined) => OLD_ALGORITHMS.some(({ id }) => options?.old_algorithms?.[id]);
+
+/** What the tab and the status bar say about an open connection. */
 export function sshNotes(options: SshOptions | undefined): string[] {
-  return options?.agent_forwarding ? ["agent forwarded"] : [];
+  return [...(options?.agent_forwarding ? ["agent forwarded"] : []), ...(allowsOldAlgorithms(options) ? ["old algorithms allowed"] : [])];
 }
 
 export type ProxyServer = { host: string; port: number; username?: string | null; credential_ref?: string | null };

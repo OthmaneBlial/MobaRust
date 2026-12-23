@@ -1153,6 +1153,127 @@ fn certificates_next_to_a_key_sign_in_and_name_themselves_when_outdated() {
     });
 }
 
+/// Passes one connection on to `target` and counts what the server sends.
+async fn counting_relay(target: u16) -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let count = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&count);
+    tokio::spawn(async move {
+        let (mut client, _) = listener.accept().await.unwrap();
+        let mut server = TcpStream::connect(("127.0.0.1", target)).await.unwrap();
+        let (mut from_client, mut to_client) = client.split();
+        let (mut from_server, mut to_server) = server.split();
+        let up = tokio::io::copy(&mut from_client, &mut to_server);
+        let down = async {
+            let mut buffer = vec![0; 16 * 1024];
+            while let Ok(length @ 1..) = from_server.read(&mut buffer).await {
+                counted.fetch_add(length, Ordering::Relaxed);
+                if to_client.write_all(&buffer[..length]).await.is_err() {
+                    break;
+                }
+            }
+        };
+        tokio::select! { _ = up => {}, () = down => {} }
+    });
+    (port, count)
+}
+
+#[test]
+fn old_devices_connect_only_with_their_switches_and_modern_ones_never_use_them() {
+    use mobarust_core::OldAlgorithms;
+    let _pty = lock_macos_pty_scenario();
+    let runtime = tokio::runtime::Runtime::new().expect("create algorithm test runtime");
+    runtime.block_on(async {
+        let off = OldAlgorithms::default();
+        let all = OldAlgorithms {
+            sha1_key_exchange: true,
+            group1: true,
+            ssh_rsa_host_key: true,
+            aes_cbc: true,
+            hmac_sha1: true,
+        };
+        let connect = async |fixture: &LocalSshd, old_algorithms, compression| {
+            let mut options = fixture.options();
+            options.extras.old_algorithms = old_algorithms;
+            options.extras.compression = compression;
+            SshConnection::connect(options).await
+        };
+        let cases = [
+            ("KexAlgorithms diffie-hellman-group14-sha1", "SHA-1 key exchange",
+                OldAlgorithms { sha1_key_exchange: true, ..off }),
+            ("KexAlgorithms diffie-hellman-group-exchange-sha1", "SHA-1 key exchange",
+                OldAlgorithms { sha1_key_exchange: true, ..off }),
+            ("KexAlgorithms diffie-hellman-group1-sha1", "1024-bit key exchange",
+                OldAlgorithms { group1: true, ..off }),
+            ("HostKeyAlgorithms ssh-rsa", "RSA host key with SHA-1",
+                OldAlgorithms { ssh_rsa_host_key: true, ..off }),
+            ("Ciphers aes128-cbc", "AES-CBC encryption", OldAlgorithms { aes_cbc: true, ..off }),
+            ("Ciphers aes256-ctr\nMACs hmac-sha1", "SHA-1 integrity check",
+                OldAlgorithms { hmac_sha1: true, ..off }),
+        ];
+        for (config, switch, needed) in cases {
+            let fixture =
+                LocalSshd::start_configured(false, false, Some("2048"), config).unwrap();
+            let refused = connect(&fixture, off, false).await.err();
+            assert!(
+                matches!(refused, Some(SshError::OldAlgorithms(name)) if name == switch),
+                "{config}: {refused:?}"
+            );
+            let connection = connect(&fixture, needed, false)
+                .await
+                .unwrap_or_else(|error| panic!("{config}: {error}"));
+            let output = shell_output(&connection, b"printf 'OLD_%s\\n' 'OK'; exit\n").await;
+            assert!(output.contains("OLD_OK"), "{config}");
+            connection.disconnect().await.unwrap();
+        }
+        // An RSA host key with a modern signature needs no switch, and a server
+        // without old algorithms is not affected by the switches.
+        for config in [
+            "HostKeyAlgorithms rsa-sha2-512",
+            "HostKeyAlgorithms rsa-sha2-256",
+        ] {
+            let fixture =
+                LocalSshd::start_configured(false, false, Some("2048"), config).unwrap();
+            let mut sizes = Vec::new();
+            for (old, compression) in [(off, false), (all, true)] {
+                let (port, bytes) = counting_relay(fixture.port).await;
+                let mut options = fixture.options();
+                options.port = port;
+                let known = fixture.directory.path().join("relay_hosts");
+                let line = fs::read_to_string(&fixture.known_hosts).unwrap();
+                fs::write(&known, line.replace(&fixture.port.to_string(), &port.to_string()))
+                    .unwrap();
+                options.host_key_policy = HostKeyPolicy::KnownHosts(known);
+                options.extras.old_algorithms = old;
+                options.extras.compression = compression;
+                let connection = SshConnection::connect(options).await.expect(config);
+                let output = shell_output(
+                    &connection,
+                    b"i=0; while [ $i -lt 3000 ]; do echo 'the same line again'; i=$((i+1)); done; printf 'ZIP_%s\\n' 'OK'; exit\n",
+                )
+                .await;
+                assert!(output.contains("ZIP_OK"));
+                assert!(output.matches("the same line again").count() >= 3000);
+                connection.disconnect().await.unwrap();
+                sizes.push(bytes.load(std::sync::atomic::Ordering::Relaxed));
+            }
+            assert!(sizes[1] * 2 < sizes[0], "compression must shrink the text: {sizes:?}");
+        }
+        // Another key than the known one still stops, whatever the switches say.
+        let fixture = LocalSshd::start_configured(false, false, Some("2048"), "").unwrap();
+        let mut options = fixture.options();
+        options.extras.old_algorithms = all;
+        options.host_key_policy = HostKeyPolicy::PinnedFingerprint("SHA256:other".into());
+        assert!(matches!(
+            SshConnection::connect(options).await,
+            Err(SshError::HostKeyRejected { .. })
+        ));
+    });
+}
+
 #[test]
 fn a_public_key_is_only_appended_to_authorized_keys() {
     let folder = tempfile::tempdir().unwrap();
@@ -3750,6 +3871,16 @@ impl LocalSshd {
     }
 
     fn start_internal(x11: bool, ipv6: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_configured(x11, ipv6, None, "")
+    }
+
+    /// `rsa_bits` replaces the usual Ed25519 host key. `extra` are lines for `sshd_config`.
+    fn start_configured(
+        x11: bool,
+        ipv6: bool,
+        rsa_bits: Option<&str>,
+        extra: &str,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let directory = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()?;
@@ -3759,7 +3890,17 @@ impl LocalSshd {
         let host_public = directory.path().join("host_key.pub");
         let client_public = directory.path().join("client_key.pub");
         let known_hosts = directory.path().join("known_hosts");
-        run_keygen(&host_key)?;
+        if let Some(bits) = rsa_bits {
+            let mut keygen = Command::new("ssh-keygen");
+            clear_credential_environment(&mut keygen);
+            let status = keygen
+                .args(["-q", "-t", "rsa", "-b", bits, "-N", "", "-f"])
+                .arg(&host_key)
+                .status()?;
+            assert!(status.success(), "generate RSA host key");
+        } else {
+            run_keygen(&host_key)?;
+        }
         run_keygen(&client_key)?;
         fs::copy(&client_public, &authorized_keys)?;
 
@@ -3838,7 +3979,7 @@ exit "$xauth_result"
         fs::write(
             &config,
             format!(
-                "Port {port}\nListenAddress 127.0.0.1\n{ipv6_listener}HostKey {}\nAuthorizedKeysFile {}\nPidFile \"{home}/sshd.pid\"\nSubsystem sftp internal-sftp -d \"{home}\"\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitUserRC no\nPermitUserEnvironment no\nUsePAM no\nStrictModes no\nAllowTcpForwarding yes\nAcceptEnv MOBARUST_FIXTURE\nSetEnv \"HOME={home}\" \"ZDOTDIR={home}\" \"XDG_CONFIG_HOME={home}\" \"XAUTHORITY={home}/.Xauthority\" BASH_ENV=/dev/null ENV=/dev/null\n{x11_config}AllowUsers {username}\nPrintMotd no\nUseDNS no\nLogLevel ERROR\n",
+                "Port {port}\nListenAddress 127.0.0.1\n{ipv6_listener}HostKey {}\nAuthorizedKeysFile {}\nPidFile \"{home}/sshd.pid\"\nSubsystem sftp internal-sftp -d \"{home}\"\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitUserRC no\nPermitUserEnvironment no\nUsePAM no\nStrictModes no\nAllowTcpForwarding yes\nAcceptEnv MOBARUST_FIXTURE\nSetEnv \"HOME={home}\" \"ZDOTDIR={home}\" \"XDG_CONFIG_HOME={home}\" \"XAUTHORITY={home}/.Xauthority\" BASH_ENV=/dev/null ENV=/dev/null\n{x11_config}AllowUsers {username}\nPrintMotd no\nUseDNS no\nLogLevel ERROR\n{extra}\n",
                 host_key.display(),
                 authorized_keys.display(),
             ),
