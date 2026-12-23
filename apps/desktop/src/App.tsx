@@ -18,6 +18,7 @@ import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { approveTerminalPaste, prepareTerminalPaste, settleTerminalWrites, TerminalInputQueue } from "./terminal-input";
 import { sanitizeTerminalTitle } from "./terminal-title";
+import { addRemoteCopy, noteTyping } from "./terminal-clipboard";
 import { NO_PROMPT_MARKS, promptMarks } from "./terminal-marks";
 import { terminalBufferText } from "./terminal-output";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
@@ -1380,6 +1381,9 @@ function App() {
 
   const handleTerminalReady = useCallback((workspaceId: string, terminal: Terminal, searchAddon: SearchAddon) => {
     terminalInstancesRef.current.set(workspaceId, { terminal, searchAddon });
+    addRemoteCopy(terminal, () => IS_TAURI && !!settingsRef.current.terminal.remoteCopy, (text) => invoke("clipboard_write_text", { text }), (reason) => {
+      setSessionNotice(`A program in “${terminalTabsRef.current.find(({ id }) => id === workspaceId)?.label ?? "a terminal"}” tried to copy text. Nothing was copied. ${reason}`);
+    });
   }, []);
 
   const handleTerminalDisposed = useCallback((workspaceId: string) => {
@@ -1444,6 +1448,7 @@ function App() {
       return;
     }
     if (!terminalId) return;
+    if (fromUser) noteTyping(terminalInstancesRef.current.get(workspaceId)?.terminal, data);
     if (fromUser === undefined && broadcastTargetsRef.current) {
       setConnectionError("Broadcast cannot identify keyboard input. Stop broadcast to continue typing in one terminal.");
       return;

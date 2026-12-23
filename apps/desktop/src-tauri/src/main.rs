@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bitwarden;
+mod clipboard;
 mod external;
 mod highlight;
 mod logging;
@@ -299,26 +300,6 @@ fn diagnostic_timeout(timeout_ms: u64) -> Result<std::time::Duration, String> {
         return Err("diagnostic timeout must be between 50 and 60000 milliseconds".into());
     }
     Ok(std::time::Duration::from_millis(timeout_ms))
-}
-
-/// Reads the clipboard for an explicit paste. WebKitGTK denies the web
-/// clipboard API, so Linux asks GTK; other systems keep using the webview.
-#[cfg(target_os = "linux")]
-#[tauri::command]
-async fn clipboard_read_text(app: tauri::AppHandle) -> Result<String, String> {
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    app.run_on_main_thread(move || {
-        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
-            let _ = sender.send(text.unwrap_or_default().to_owned());
-        });
-    })
-    .map_err(|error| error.to_string())?;
-    // The application that owns the clipboard may never answer.
-    tokio::time::timeout(std::time::Duration::from_secs(5), receiver)
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or_else(|| "The clipboard did not respond.".to_owned())
 }
 
 #[tauri::command]
@@ -2946,7 +2927,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             #[cfg(target_os = "linux")]
-            clipboard_read_text,
+            clipboard::clipboard_read_text,
             app_snapshot,
             diagnostic_export,
             session_list,
@@ -2971,6 +2952,7 @@ fn main() {
             highlight::highlight_check,
             session_log_open_folder,
             external::open_link,
+            clipboard::clipboard_write_text,
             local_pick_folder,
             settings_get,
             settings_save,

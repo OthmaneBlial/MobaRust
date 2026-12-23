@@ -15,6 +15,8 @@ export type AppSettings = {
     scrollbackLines: number;
     cursorBlink: boolean;
     copyOnSelect: boolean;
+    /** Left out of the file while it is off. */
+    remoteCopy?: boolean;
   };
   keyboard: {
     newTerminal: string;

@@ -89,8 +89,10 @@ export function SettingsDialog({ settings, colorTheme, terminalAppearance, error
       <label className="settings-check"><input type="checkbox" checked={draft.terminal.copyOnSelect} onChange={(event) => update("terminal", { copyOnSelect: event.target.checked })} /> Copy on select</label>
       <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste</label>
       <label className="settings-check"><input type="checkbox" checked={draft.general.confirmMultilinePaste} onChange={(event) => update("general", { confirmMultilinePaste: event.target.checked })} /> Check pasted text first</label>
+      <label className="settings-check"><input type="checkbox" checked={draft.terminal.remoteCopy ?? false} onChange={(event) => update("terminal", { remoteCopy: event.target.checked })} /> Let programs copy to the clipboard</label>
     </div>
     <small className="settings-section-note">The check shows pasted text that has several lines or hidden characters before it is sent. With copy on select off, selecting text leaves the clipboard alone. Right-click paste then copies the selection if there is one, and pastes otherwise.</small>
+    <small className="settings-section-note">Programs such as vim and tmux can copy from a server to this computer (OSC 52) when you allow it. It only works within 5 seconds after you type in that terminal. No program can ever read your clipboard.</small>
   </div>;
 
   const keyboard = <div className="settings-section">

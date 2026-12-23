@@ -58,6 +58,9 @@ pub struct TerminalSettings {
     /// Copy selected terminal text to the clipboard as soon as it is selected.
     #[serde(default)]
     pub copy_on_select: bool,
+    /// Programs in a terminal may put text on the clipboard, but never read it.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub remote_copy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +120,7 @@ impl Default for TerminalSettings {
             scrollback_lines: default_scrollback(),
             cursor_blink: true,
             copy_on_select: false,
+            remote_copy: false,
         }
     }
 }
