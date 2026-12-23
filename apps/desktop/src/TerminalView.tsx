@@ -8,6 +8,7 @@ import { readClipboardText, terminalRightClick } from "./clipboard";
 import type { DesktopProtocol, RemoteDesktopConnectRequest } from "./connection-requests";
 import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
+import { keepFollowing } from "./terminal-follow";
 import { listenTerminalInput } from "./terminal-input";
 import { createTerminalHttpLinkProvider } from "./terminal-links";
 import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
@@ -155,6 +156,7 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
     const searchAddon = new SearchAddon({ highlightLimit: 1000 });
     terminal.loadAddon(searchAddon);
     terminal.open(host);
+    const stopFollowing = keepFollowing(terminal);
     const title = terminal.onTitleChange((value) => onTitleChange(workspaceId, value));
     const bell = terminal.onBell(() => onBell(workspaceId));
     const selectionCopy = terminal.onSelectionChange(() => {
@@ -354,6 +356,7 @@ export function TerminalViewport({ label, theme, workspaceId, instanceKey, remot
       selectionCopy.dispose();
       searchResults.dispose();
       terminalLinks.dispose();
+      stopFollowing();
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("contextmenu", onContextMenu, true);
       host.removeEventListener("wheel", onWheel, true);

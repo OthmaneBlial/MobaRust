@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import { readClipboardText, terminalRightClick } from "./clipboard";
 import { DETACHED_INIT, DETACHED_MESSAGE, DETACHED_OPTIONS, DETACHED_OUTPUT, type DetachedInit, type DetachedMessage, type DetachedOptions } from "./detached-windows";
 import { matchesShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
+import { keepFollowing } from "./terminal-follow";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
 import { createTerminalHttpLinkProvider } from "./terminal-links";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
@@ -29,6 +30,7 @@ export function DetachedTerminal({ id }: { id: string }) {
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(host);
+    const stopFollowing = keepFollowing(terminal);
 
     const apply = (next: DetachedOptions) => {
       current = next;
@@ -142,6 +144,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       input.dispose();
       selectionCopy.dispose();
       links.dispose();
+      stopFollowing();
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("contextmenu", onContextMenu, true);
       host.removeEventListener("wheel", onWheel, true);
