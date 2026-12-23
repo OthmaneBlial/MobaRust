@@ -677,7 +677,8 @@ body { font-size: 13px; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--text) 22%, transparent) padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
-.xterm .xterm-viewport { color-scheme: var(--terminal-scheme); --terminal-thumb: color-mix(in srgb, var(--terminal-text, var(--text)) 28%, transparent); scrollbar-color: var(--terminal-thumb) var(--terminal-background, transparent); }
+/* The standard properties would give a bar that fades away on macOS and Linux. */
+.xterm .xterm-viewport { color-scheme: var(--terminal-scheme); --terminal-thumb: color-mix(in srgb, var(--terminal-text, var(--text)) 34%, transparent); scrollbar-width: auto; scrollbar-color: auto; }
 .xterm .xterm-viewport::-webkit-scrollbar-thumb { background-color: var(--terminal-thumb); }
 
 /* Labels: sentence-weight sans instead of the mono costume. */

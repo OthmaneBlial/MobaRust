@@ -389,7 +389,7 @@ fn valid_shortcut(shortcut: &str) -> bool {
                 }
             }
             "Tab" | "Escape" | "Enter" | "Backspace" | "Delete" | "Space" | "ArrowUp"
-            | "ArrowDown" | "ArrowLeft" | "ArrowRight" => {
+            | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "PageUp" | "PageDown" => {
                 if key.replace(part).is_some() {
                     return false;
                 }

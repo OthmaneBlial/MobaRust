@@ -64,6 +64,11 @@ A program that uses the mouse, such as vim, tmux or mc, gets the right and middl
 clicks. Hold Shift to paste there. Text with several lines or hidden characters is
 shown before it is sent, whichever way you paste it.
 
+The wheel, the scrollbar, `Shift+PageUp` and `Shift+PageDown` move through older
+output, also while a program prints. `Ctrl+PageUp` and `Ctrl+PageDown` go to the program
+in the terminal. To change tabs with them instead, enter them under **Settings →
+Keyboard**.
+
 When a server wants to send files with `sz`, or waits for them with `rz`, a bar above
 the terminal asks. `Ctrl+C` refuses, and cancels a transfer that runs. **Go to the
 file transfer** in the terminal menu and in the command palette leads to its buttons,
