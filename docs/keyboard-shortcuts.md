@@ -36,6 +36,7 @@ These work everywhere, including at a terminal prompt, and are fixed:
 | Swap with next pane | `Cmd+Shift+X` | `Ctrl+Shift+X` |
 | Broadcast input | `Cmd+Shift+D` | `Ctrl+Shift+D` |
 | Focus mode | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
+| Previous / next prompt ([shell setup](shell-integration.md)) | `Cmd+Up` / `Cmd+Down` | `Ctrl+Up` / `Ctrl+Down` |
 | Open a link in a terminal | `Cmd`+click | `Ctrl`+click |
 | Copy / paste in a terminal | `Cmd+C` / `Cmd+V` | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
 

@@ -18,6 +18,7 @@ import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { approveTerminalPaste, prepareTerminalPaste, settleTerminalWrites, TerminalInputQueue } from "./terminal-input";
 import { sanitizeTerminalTitle } from "./terminal-title";
+import { NO_PROMPT_MARKS, promptMarks } from "./terminal-marks";
 import { terminalBufferText } from "./terminal-output";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
@@ -1602,6 +1603,17 @@ function App() {
     }
   }, []);
 
+  const copyLastOutput = async (terminal: Terminal) => {
+    const output = promptMarks(terminal)?.lastOutput();
+    if (output == null) return setSessionNotice(NO_PROMPT_MARKS);
+    if (output) await navigator.clipboard.writeText(output).catch(() => promptText("Copy the output of the last command", output, { multiline: true, readOnly: true }));
+    const lines = output.split("\n").length;
+    setSessionNotice(output ? `Copied the output of the last command: ${lines} ${lines === 1 ? "line" : "lines"}.` : "The last command printed nothing.");
+  };
+  const jumpToPrompt = (direction: -1 | 1) => {
+    if (!promptMarks(terminalInstancesRef.current.get(selectedTerminalId)?.terminal)?.jump(direction)) setSessionNotice(NO_PROMPT_MARKS);
+  };
+
   const saveTerminalOutput = useCallback(async (id = selectedTerminalIdRef.current, format: "txt" | "html" = "txt") => {
     const terminal = terminalInstancesRef.current.get(id)?.terminal;
     if (!terminal || !IS_TAURI) {
@@ -1647,6 +1659,7 @@ function App() {
         if (logging) stopSessionLog(nativeId);
         else void startSessionLog(id, nativeId, terminal, true);
       } },
+      { label: "Copy last command output", disabled: !terminal, onSelect: () => void copyLastOutput(terminal!) },
       { label: "Save terminal output…", disabled: !terminal, onSelect: () => void saveTerminalOutput(id) },
       { label: "Save output as HTML…", disabled: !terminal, onSelect: () => void saveTerminalOutput(id, "html") },
     ];
@@ -4546,6 +4559,7 @@ function App() {
           ...(isDesktopTab ? [] : terminalOutputItems(selectedTerminalId).filter((item) => !item.disabled).map((item) => ({ label: item.checked ? `${item.label}: turn off` : item.label, hint: "", icon: FileText, run: item.onSelect }))),
           { label: "Open the session log folder", hint: "", icon: FolderOpen, run: () => openLogFolder() },
         ] : []),
+        ...(isDesktopTab ? [] : ([["previous", -1, "ArrowUp"], ["next", 1, "ArrowDown"]] as const).map(([name, direction, key]) => ({ label: `Go to the ${name} prompt`, hint: formatShortcut(`Mod+${key}`), icon: TerminalIcon, run: () => jumpToPrompt(direction) }))),
         { label: "Broadcast input", hint: formatShortcut("Mod+Shift+D"), icon: Radio, run: () => { stopBroadcast(); setBroadcastOpen(true); } },
       ]} sessions={savedSessions.map((session) => ({ label: session.name, hint: session.protocol, icon: session.protocol === "LOCAL" ? TerminalIcon : Server, run: () => void connectSavedSession(session, true) }))} onClose={() => setPaletteOpen(false)} onNewTerminal={() => startNewTerminal()} onNewShell={startExplicitShell} onNewWslTerminal={openWslTerminalPicker} onQuickConnect={() => { setQuickConnect({}); setPaletteOpen(false); }} onOpenFiles={openSftpView} onOpenSettings={() => { openSettings(); setPaletteOpen(false); }} onOpenCredentials={() => { setCredentialsOpen(true); setPaletteOpen(false); }} onOpenSnippets={() => { setSnippetsOpen(true); setPaletteOpen(false); }} onOpenMacros={() => { setMacrosOpen(true); setPaletteOpen(false); }} onOpenAudit={() => { setActiveView("audit"); setPaletteOpen(false); }} onToggleSidebar={() => { setSidebarOpen((open) => !open); setPaletteOpen(false); }} onFocusPane={focusPane} onSaveTerminalOutput={() => void saveTerminalOutput()} />}
       {tipsOpen && <TipsDialog onClose={closeTips} onBroadcast={() => { closeTips(); setBroadcastOpen(true); }} />}

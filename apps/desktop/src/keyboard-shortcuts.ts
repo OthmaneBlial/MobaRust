@@ -22,6 +22,8 @@ export function formatShortcut(shortcut: string): string {
     if (part === "Alt") return isMac ? "⌥" : "Alt";
     if (part === "Shift") return isMac ? "⇧" : "Shift";
     if (part === "Escape") return "Esc";
+    if (part === "ArrowUp") return "↑";
+    if (part === "ArrowDown") return "↓";
     return part;
   }).join(" ");
 }
@@ -56,6 +58,7 @@ export function fixedShortcuts(): Array<[string, string]> {
     ["Broadcast input", formatShortcut("Mod+Shift+D")],
     ["Focus mode", formatShortcut("Mod+Shift+Enter")],
     ["Terminal text size", `${formatShortcut("Ctrl")} scroll, ${formatShortcut("Mod")} + / − / 0`],
+    ["Previous / next prompt", `${formatShortcut("Mod+ArrowUp")} / ↓`],
     ["Open a link in the terminal", `${formatShortcut("Mod")} click`],
     ...(mac ? [] : [["Copy / paste in terminal", "Ctrl Shift C / Ctrl Shift V"] as [string, string]]),
   ];
