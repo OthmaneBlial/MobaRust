@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod admin_shell;
 mod appearance;
 mod bitwarden;
 mod clipboard;
@@ -27,6 +28,7 @@ mod ssh_keys;
 mod telnet;
 mod terminal;
 mod terminal_transfer;
+mod window;
 mod zmodem;
 
 use bitwarden::{Bitwarden, BitwardenItem, BitwardenStatus};
@@ -39,8 +41,9 @@ use mobarust_network::{TcpCheckOptions, check_tcp, resolve_host};
 use mobarust_remote_desktop::HelperCommand;
 use mobarust_ssh::{SshError, SshFingerprintOptions, SshHostKeyInspection, inspect_host_key};
 use mobarust_store::{
-    AuditStore, ImportAction, ImportDecision, MacroStore, MobaXtermPreview, OpenSshImportReport,
-    SessionImportReport, SessionStore, SettingsStore, SnippetStore, StoreError, UiPrefStore,
+    AuditStore, ImportAction, ImportDecision, ImportFile, MacroStore, MobaXtermPreview,
+    OpenSshImportReport, SessionImportReport, SessionStore, SettingsStore, SnippetStore,
+    StoreError, UiPrefStore, read_import_path, read_openssh_sessions,
 };
 use mobarust_vault::{
     CredentialId, CredentialLookup, PlatformVault, PortableVault, SecretMaterial, VaultError,
@@ -826,19 +829,57 @@ fn session_import_openssh(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MobaXtermPreviewRequest {
+struct ImportPreviewFile {
+    path: String,
     bytes: Vec<u8>,
 }
 
+/// Files the user chose, in the format of any program MobaRust can read.
 #[tauri::command]
-fn session_preview_mobaxterm(
+fn session_preview_import(
     store: State<'_, Mutex<SessionStore>>,
-    payload: MobaXtermPreviewRequest,
+    files: Vec<ImportPreviewFile>,
+) -> Result<MobaXtermPreview, String> {
+    let files: Vec<_> = files
+        .into_iter()
+        .map(|ImportPreviewFile { path, bytes }| ImportFile { path, bytes })
+        .collect();
+    preview_import(&store, &files)
+}
+
+/// The same for a folder or file that the user named.
+#[tauri::command]
+async fn session_preview_import_path(
+    store: State<'_, Mutex<SessionStore>>,
+    path: String,
+) -> Result<MobaXtermPreview, String> {
+    let path = ssh::expand_user_path(path.trim());
+    let files = tauri::async_runtime::spawn_blocking(move || read_import_path(&path))
+        .await
+        .map_err(|_| "the folder could not be read".to_owned())?
+        .map_err(|error| format!("The folder could not be read: {error}"))?;
+    preview_import(&store, &files)
+}
+
+fn preview_import(
+    store: &Mutex<SessionStore>,
+    files: &[ImportFile],
 ) -> Result<MobaXtermPreview, String> {
     store
         .lock()
         .map_err(|_| "session store lock poisoned".to_owned())?
-        .preview_mobaxterm_bytes(&payload.bytes)
+        .preview_import(files)
+        .map_err(|error| error.to_string())
+}
+
+/// The hosts of an OpenSSH configuration that the user chose to show in the
+/// session list. Nothing is saved.
+#[tauri::command]
+async fn ssh_config_sessions(path: String) -> Result<OpenSshImportReport, String> {
+    let path = ssh::expand_user_path(path.trim());
+    tauri::async_runtime::spawn_blocking(move || read_openssh_sessions(&path))
+        .await
+        .map_err(|_| "the SSH configuration could not be read".to_owned())?
         .map_err(|error| error.to_string())
 }
 
@@ -914,6 +955,15 @@ fn session_export(store: State<'_, Mutex<SessionStore>>) -> Result<String, Strin
         .lock()
         .map_err(|_| "session store lock poisoned".to_owned())?
         .export_json()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn session_export_csv(store: State<'_, Mutex<SessionStore>>) -> Result<String, String> {
+    store
+        .lock()
+        .map_err(|_| "session store lock poisoned".to_owned())?
+        .export_csv()
         .map_err(|error| error.to_string())
 }
 
@@ -3002,6 +3052,9 @@ impl RemoteEditorExitGate {
 }
 
 fn begin_native_exit(app: &tauri::AppHandle) -> bool {
+    if app.state::<window::AskBeforeQuit>().ask(app) {
+        return false;
+    }
     let editor_open = {
         let state = app.state::<Mutex<RemoteEditorExitGate>>();
         let mut gate = state
@@ -3117,6 +3170,7 @@ fn main() {
         .manage(TelnetManager::default())
         .manage(highlight::Highlighter::default())
         .manage(Transfers::default())
+        .on_page_load(|webview, _| window::size_new_window(webview))
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             {
@@ -3158,6 +3212,13 @@ fn main() {
                 managers,
                 portable: Arc::clone(&portable_vault),
             });
+            let window_place = window::WindowPlace::new(data_dir.join("window.json"));
+            if let Some(main) = app.get_webview_window("main") {
+                window_place.restore(&main);
+            }
+            app.manage(window_place);
+            app.manage(window::AskBeforeQuit::default());
+            app.manage(window::InterfaceSize::default());
             app.manage(SessionLogs::new(&data_dir));
             app.manage(PrivateFiles::new(&data_dir));
             app.manage(appearance::FontsFolder(data_dir.join("fonts")));
@@ -3208,7 +3269,10 @@ fn main() {
             session_save,
             session_pin_host_key,
             session_import_openssh,
-            session_preview_mobaxterm,
+            session_preview_import,
+            session_preview_import_path,
+            session_export_csv,
+            ssh_config_sessions,
             session_apply_import,
             launch_open_group,
             session_export,
@@ -3358,6 +3422,11 @@ fn main() {
             terminal_spawn,
             terminal_attach,
             terminal_list_shells,
+            admin_shell::terminal_open_administrator,
+            window::app_ask_before_quit,
+            window::app_quit,
+            window::window_toggle_full_screen,
+            window::window_set_size_of_interface,
             terminal_list_wsl,
             terminal_write,
             terminal_resize,
@@ -3375,9 +3444,19 @@ fn main() {
             api.prevent_close();
             app.exit(0);
         }
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::Moved(_) | WindowEvent::Resized(_),
+            ..
+        } if label == "main" => {
+            if let Some(main) = app.get_webview_window("main") {
+                app.state::<window::WindowPlace>().note(&main);
+            }
+        }
         RunEvent::ExitRequested { api, code, .. } if !exit_ready.load(Ordering::Acquire) => {
             api.prevent_exit();
             if begin_native_exit(app) {
+                app.state::<window::WindowPlace>().save();
                 let _ = app.emit("app://shutdown", "closing");
                 let manager = app.state::<SshManager>().inner().clone();
                 let transfers = app.state::<Transfers>().inner().clone();
@@ -3395,6 +3474,7 @@ fn main() {
             }
         }
         RunEvent::Exit if !exit_ready.load(Ordering::Acquire) => {
+            app.state::<window::WindowPlace>().save();
             // Cocoa termination ends the event loop directly, so finish cleanup here.
             let manager = app.state::<SshManager>().inner().clone();
             let transfers = app.state::<Transfers>().inner().clone();

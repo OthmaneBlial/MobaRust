@@ -29,10 +29,10 @@ export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: strin
 
 export type TerminalOrigin = { hue?: string; savedId?: string; /** The tab this connection takes over. */ replaces?: string };
 
-/** The ended tab of the same saved session, which a new connection takes over. */
-export function droppedTab(tabs: WorkspaceTerminal[], savedId: string | null | undefined, replaces?: string): WorkspaceTerminal | undefined {
-  return tabs.find(({ id }) => id === replaces)
-    ?? tabs.find((tab) => savedId && (tab.savedId ?? tab.profileId) === savedId && tab.remoteProtocol && (tab.status === "closed" || tab.status === "error"));
+/** The ended or waiting tab of the same saved session, which a new connection takes over. The one on screen comes first. */
+export function droppedTab(tabs: WorkspaceTerminal[], savedId: string | null | undefined, replaces?: string, selectedId?: string): WorkspaceTerminal | undefined {
+  const ended = tabs.filter((tab) => savedId && (tab.savedId ?? tab.profileId) === savedId && (tab.remoteProtocol || tab.cold) && (tab.status === "closed" || tab.status === "error"));
+  return tabs.find(({ id }) => id === replaces) ?? ended.find(({ id }) => id === selectedId) ?? ended[0];
 }
 
 export type WorkspaceTerminal = {
@@ -56,6 +56,12 @@ export type WorkspaceTerminal = {
   unsaved?: ConnectionTarget;
   // Set when the user renamed the tab, so shell titles stop overwriting it.
   pinnedLabel?: boolean;
+  /** Stays at the left and does not close with the other tabs. */
+  pinned?: boolean;
+  /** A name of `sessionAccentOptions`, chosen for this tab alone. */
+  color?: string;
+  /** Waits until the user connects it. */
+  cold?: boolean;
 };
 
 /** Remote desktops and FTP sessions have no text to type into. */

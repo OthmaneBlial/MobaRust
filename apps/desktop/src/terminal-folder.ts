@@ -26,6 +26,7 @@ export function sameHost(first: string, second: string): boolean {
 }
 
 const reports = new WeakMap<Terminal, FolderReport>();
+const firstHosts = new WeakMap<Terminal, string>();
 const listeners = new Set<(terminal: Terminal) => void>();
 
 export function addFolderReports(terminal: Terminal): () => void {
@@ -33,11 +34,19 @@ export function addFolderReports(terminal: Terminal): () => void {
     const report = parseFolderReport(data);
     if (report) {
       reports.set(terminal, report);
+      if (!firstHosts.has(terminal)) firstHosts.set(terminal, report.host);
       listeners.forEach((listener) => listener(terminal));
     }
     return true;
   });
   return () => osc.dispose();
+}
+
+/** Where the shell of a local terminal is. A server the user went on to from there does not count. */
+export function localFolder(terminal: Terminal | undefined): string | undefined {
+  const report = terminal && reports.get(terminal);
+  // On Windows some shells report folders in a form that Windows does not know.
+  return report && report.host === firstHosts.get(terminal) && !navigator.platform.includes("Win") ? report.folder : undefined;
 }
 
 /** Keeps the file list in the folder of the terminal, as long as the terminal is on this server. */

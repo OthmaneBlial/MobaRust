@@ -22,6 +22,7 @@ export const CONFLICT_LABELS: Record<Exclude<Conflict, "refuse">, string> = {
   newer: "Replace only older files",
 };
 
+const replaces = (conflict: Conflict) => conflict === "overwrite" || conflict === "newer";
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const firstNames = (names: string[]) => names.slice(0, 8).map((name) => `• ${quoteRemotePromptPath(name)}`).concat(names.length > 8 ? [`… and ${names.length - 8} more`] : []).join("\n");
 
@@ -54,7 +55,7 @@ export function chooseConflict(names: string[], place: string): Promise<Conflict
 }
 
 /** What the user can do with the files of one SSH session. */
-export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, settings, pin, reload, report, notify }: {
+export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, settings, pin, reload, report, notify, confirmRisk }: {
   sessionId: string | null;
   sessionIdRef: { current: string | null };
   path: string;
@@ -66,6 +67,8 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
   reload: () => Promise<void>;
   report: (error: string | null) => void;
   notify: (notice: string | null) => void;
+  /** A second question on servers that are marked for it. */
+  confirmRisk: (what: string, accept: string) => Promise<boolean>;
 }) {
   // Kept for "Retry": events carry no list of files.
   const requests = useRef(new Map<string, { command: string; request: CopyRequest }>());
@@ -152,11 +155,12 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
       const existing = new Set(entries.map((entry) => entry.name));
       const conflict = await conflictFor(paths.map(nameOf).filter((name) => existing.has(name)), path === "." ? "the home folder" : path);
       if (!conflict || !session.still()) return;
+      if (replaces(conflict) && paths.some((name) => existing.has(nameOf(name))) && (!await confirmRisk(`Files in ${path === "." ? "the home folder" : path} are replaced.`, "Replace") || !session.still())) return;
       await start("ssh_upload", session.terminalId, { remotePath: path, localPath: paths[0].slice(0, -nameOf(paths[0]).length) || paths[0], protocol, recursive: true, conflict, verify: settings.verify, keepAttributes: settings.keepAttributes, sources: paths });
     } catch (error) {
       report(`The upload could not start: ${String(error)}`);
     }
-  }, [begin, conflictFor, entries, path, ready, report, settings, start]);
+  }, [begin, confirmRisk, conflictFor, entries, path, ready, report, settings, start]);
 
   const retry = useCallback(async (transfer: SshTransferEvent) => {
     const known = requests.current.get(transfer.transferId);
@@ -171,13 +175,14 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
       ? await chooseConflict([nameOf(transfer.destination)], "the destination")
       : known.request.conflict;
     if (!conflict || !connected()) return;
+    if (known.command === "ssh_upload" && replaces(conflict) && (!await confirmRisk(`${quoteRemotePromptPath(transfer.destination)} is replaced if it exists.`, "Replace") || !connected())) return;
     try {
       await start(known.command as "ssh_download" | "ssh_upload", transfer.terminalId, { ...known.request, conflict });
       notify("The copy starts again.");
     } catch (error) {
       report(`The copy could not start again: ${String(error)}`);
     }
-  }, [notify, pin, report, start]);
+  }, [confirmRisk, notify, pin, report, start]);
 
   /** Runs a change on the server, then shows the folder as it is now. */
   const change = useCallback(async (command: string, args: Record<string, unknown>, what: string) => {
@@ -224,11 +229,12 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
       "This cannot be undone.",
     ].filter(Boolean).join(" ");
     if (!await confirmAction(`${files.length === 1 ? quoteRemotePromptPath(files[0].path) : firstNames(files.map((entry) => entry.name))}\n\n${notes}`, `Delete ${describeEntries(files)} from the server?`, "Delete") || !session.still()) return;
+    if (!await confirmRisk(`${describeEntries(files)} will be deleted from the server.`, "Delete") || !session.still()) return;
     await change("ssh_delete_many", {
       terminalId: session.terminalId,
       entries: files.map(({ path, isDirectory, isSymlink, size, modifiedUnixSeconds }) => ({ path, isDirectory, isSymlink, size, modified: modifiedUnixSeconds ?? null })),
     }, "deleted");
-  }, [begin, change]);
+  }, [begin, change, confirmRisk]);
 
   const setPermissions = useCallback(async (entry: FileEntry) => {
     const session = begin();

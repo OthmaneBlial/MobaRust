@@ -1,10 +1,12 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{ColorScheme, FileSettings, HighlightSettings, LoggingSettings};
+use crate::{
+    ColorScheme, FileSettings, FolderMarks, HighlightSettings, LoggingSettings, Workspace,
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +26,10 @@ pub struct GeneralSettings {
     pub theme: ThemePreference,
     #[serde(default = "default_true")]
     pub confirm_multiline_paste: bool,
+    /// Close tabs and the window while sessions are open without a question.
+    /// Guarded environments always ask.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub close_without_asking: bool,
 }
 
 impl Default for GeneralSettings {
@@ -31,6 +37,7 @@ impl Default for GeneralSettings {
         Self {
             theme: ThemePreference::default(),
             confirm_multiline_paste: true,
+            close_without_asking: false,
         }
     }
 }
@@ -40,12 +47,19 @@ impl Default for GeneralSettings {
 pub struct AppearanceSettings {
     #[serde(default = "default_font_size")]
     pub font_size: u16,
+    /// The size of the whole interface in percent.
+    #[serde(
+        default = "default_interface_size",
+        skip_serializing_if = "is_default_interface_size"
+    )]
+    pub interface_size: u16,
 }
 
 impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             font_size: default_font_size(),
+            interface_size: default_interface_size(),
         }
     }
 }
@@ -209,6 +223,11 @@ pub struct AppSettings {
     pub highlight: HighlightSettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_schemes: Vec<ColorScheme>,
+    /// Marks of session folders, by the path of the folder.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub folder_marks: BTreeMap<String, FolderMarks>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<Workspace>,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -286,6 +305,12 @@ pub enum SettingsValidationError {
     #[error("a saved login needs a name and a username")]
     InvalidSavedLogin,
 
+    #[error("the interface size must be between 100 and 200 percent")]
+    InvalidInterfaceSize,
+    #[error("a folder has marks that are not valid")]
+    InvalidFolderMarks,
+    #[error("a workspace needs a name and between 1 and 100 tabs")]
+    InvalidWorkspace,
     #[error("only 20 monitoring servers can be saved")]
     TooManyMonitoringServers,
     #[error("{0}")]
@@ -304,6 +329,24 @@ impl AppSettings {
     pub fn validate(&self) -> Result<(), SettingsValidationError> {
         if !(8..=32).contains(&self.appearance.font_size) {
             return Err(SettingsValidationError::InvalidFontSize);
+        }
+        if !(100..=200).contains(&self.appearance.interface_size) {
+            return Err(SettingsValidationError::InvalidInterfaceSize);
+        }
+        if self.folder_marks.len() > 2_000
+            || !self.folder_marks.iter().all(|(path, marks)| {
+                !path.is_empty()
+                    && path.len() <= 512
+                    && !path.chars().any(char::is_control)
+                    && marks.is_valid()
+            })
+        {
+            return Err(SettingsValidationError::InvalidFolderMarks);
+        }
+        if self.workspaces.len() > Workspace::MAX
+            || !self.workspaces.iter().all(Workspace::is_valid)
+        {
+            return Err(SettingsValidationError::InvalidWorkspace);
         }
         if !(100..=100_000).contains(&self.terminal.scrollback_lines) {
             return Err(SettingsValidationError::InvalidScrollback);
@@ -376,6 +419,14 @@ fn default_true() -> bool {
 
 fn default_font_size() -> u16 {
     13
+}
+
+fn default_interface_size() -> u16 {
+    100
+}
+
+fn is_default_interface_size(size: &u16) -> bool {
+    *size == default_interface_size()
 }
 
 fn default_scrollback() -> u32 {

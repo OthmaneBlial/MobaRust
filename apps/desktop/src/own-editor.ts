@@ -56,7 +56,7 @@ export async function copyPrivately(terminalId: string, entries: FileEntry[]): P
 }
 
 /** Server files that are open in an editor of the user's choice. */
-export function useOwnEditor({ editor, report, notify }: { editor: string | null; report: (error: string) => void; notify: (notice: string) => void }) {
+export function useOwnEditor({ editor, report, notify, confirmRisk }: { editor: string | null; /** A second question on servers that are marked for it. */ confirmRisk: (what: string, accept: string, sessionId: string) => Promise<boolean>; report: (error: string) => void; notify: (notice: string) => void }) {
   const [edits, setEdits] = useState<OwnEdit[]>([]);
   const editsRef = useRef(edits);
   useEffect(() => { editsRef.current = edits; }, [edits]);
@@ -93,6 +93,7 @@ export function useOwnEditor({ editor, report, notify }: { editor: string | null
         const question = facts ? "Someone changed it since you opened it. Replacing it loses that change." : "It was deleted or moved since you opened it.";
         if (!await confirmAction(`${edit.path}\n\n${question}`, facts ? "The file on the server changed" : "The file on the server is gone", facts ? "Replace it" : "Create it again")) return change(local, { state: "changed", always: false });
       }
+      if (!await confirmRisk(`${edit.path} is replaced on the server.`, "Upload", edit.sessionId)) return change(local, { state: "changed", always: false });
       const hash = await invoke<string>("editor_state", { path: local });
       await copyAndWait("ssh_upload", edit.sessionId, { remotePath: edit.path, localPath: local, protocol: "sftp", recursive: false, conflict: "overwrite", keepAttributes: false });
       known.current.set(local, await invoke<Facts>("ssh_file_facts", { terminalId: edit.sessionId, path: edit.path }));
@@ -103,7 +104,7 @@ export function useOwnEditor({ editor, report, notify }: { editor: string | null
       change(local, { state: "changed", always: false });
       report(`${edit.name} was not uploaded: ${error instanceof Error ? error.message : String(error)} Your copy is ${local}`);
     }
-  }, [change, notify, report]);
+  }, [change, confirmRisk, notify, report]);
 
   useEffect(() => {
     if (!IS_TAURI) return;

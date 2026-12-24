@@ -16,7 +16,8 @@
         "width": 1440,
         "height": 900,
         "decorations": true,
-        "resizable": true
+        "resizable": true,
+        "visible": false
       }
     ],
     "security": {

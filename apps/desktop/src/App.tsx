@@ -28,11 +28,11 @@ import { terminalBufferText } from "./terminal-output";
 import { transferItems } from "./terminal-transfer";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
-import { clipboardShortcut, formatShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut, TWO_PANELS_SHORTCUT } from "./keyboard-shortcuts";
+import { clipboardShortcut, formatShortcut, fullScreenShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut, TWO_PANELS_SHORTCUT } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
 import { parseTunnelPort } from "./tunnel-port";
 import { retainOperationHistory } from "./operation-history";
-import { findLayoutPath, layoutTerminalIds, neighborPane, paneBounds, removeLayoutNode, replaceLayoutNode, resizePane, swapWithNextPane, updateLayoutRatio, type ArrowDirection, type SplitPath, type TerminalLayoutNode } from "./terminal-layout";
+import { layoutTerminalIds, neighborPane, paneBounds, resizePane, swapWithNextPane, updateLayoutRatio, type ArrowDirection, type SplitPath, type TerminalLayoutNode, type SplitAxis } from "./terminal-layout";
 import { confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
 import { useAppearance } from "./appearance";
 import { cachedTheme, lookClass, oppositeTheme, terminalAppearanceFromPrefs, terminalPaneStyle, terminalTheme } from "./theme";
@@ -59,10 +59,26 @@ import { useFilesDock } from "./files-dock";
 import { ownDrop, useDragOut } from "./drag-out";
 import { useOwnEditor } from "./own-editor";
 import { OwnEdits } from "./OwnEdits";
-import { useTerminalFolder } from "./terminal-folder";
+import { localFolder, useTerminalFolder } from "./terminal-folder";
 import desktopPackage from "../package.json";
-import { broadcastTargetLabels, clampSidebarWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseRestoredTabs, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
-import { MobaXtermImportDialog } from "./MobaXtermImportDialog";
+import { broadcastTargetLabels, clampSidebarWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, parseSessionAccents, sessionAccentOptions, type SessionAccent, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
+import { askToClose } from "./close-question";
+import { ColdPane } from "./ColdPane";
+import { EnvironmentLabel, FolderMarksDialog } from "./EnvironmentField";
+import { GroupPicker, type GroupChoice } from "./GroupPicker";
+import { confirmGuarded, environmentOf, folderValue, hueOf, iconOf, movedMarks, tinted, type Environment } from "./marks";
+import { placeOf } from "./pane-place";
+import { BroadcastHeading, EnvironmentStrip } from "./PaneStrip";
+import { SessionIcon } from "./SessionIcon";
+import { SessionImportDialog } from "./SessionImportDialog";
+import { SessionRow, type SessionListItem } from "./SessionRow";
+import { useSshConfigGroup } from "./ssh-config-group";
+import type { TabDrop } from "./tab-drag";
+import { joinTab, leaveSplit, neighborsOf, removeTab, replaceTab, showGrid, showTab, singleTab, type TabLayouts } from "./tab-layouts";
+import { pinTab, placeTab, readTabOptions, writeTabOptions } from "./tab-options";
+import { TabStrip } from "./TabStrip";
+import { captureWorkspace, coldTab, openWorkspace, parseLastTabs, type Workspace } from "./workspaces";
+import { WorkspacesDialog } from "./WorkspacesDialog";
 import { Modal } from "./Modal";
 import { approveSignIn } from "./sign-in-approval";
 import {
@@ -90,7 +106,7 @@ import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, d
 import { type ConnectionTarget, type DesktopProtocol, type FtpConnectRequest, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
-import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -134,7 +150,6 @@ import {
   PanelBottom,
   PanelLeftClose,
   PanelRight,
-  Pencil,
   Plus,
   Play,
   Radio,
@@ -190,9 +205,11 @@ type RemoteDesktopEvent =
 const SAVE_COMMANDS = { ssh: "session_save_ssh", telnet: "session_save_telnet", serial: "session_save_serial", desktop: "session_save_remote_desktop", ftp: "session_save_ftp" } as const;
 
 // Persisted for "Restore tabs on next launch": saved-session ids and plain local shells only, never hosts or credentials.
-type RestorableTab = { savedId: string; label: string } | { shell?: LocalShell; cwd?: string; label: string };
 type GroupRunItem = { id: string; name: string; status: "queued" | "connecting" | "new server" | "connected" | "failed" | "cancelled"; error?: SshConnectFailure };
 type GroupRun = { folder: string; items: GroupRunItem[]; running: boolean };
+/** A session to open; with `tabId` it connects in a tab that waits for it. */
+type GroupMember = { session: SavedSession; tabId?: string };
+const memberId = ({ session, tabId }: GroupMember) => tabId ?? session.id;
 const GROUP_OPEN_CONCURRENCY = 4;
 
 type SplitDirection = "none" | "right" | "down";
@@ -207,18 +224,6 @@ function downloadDiagnosticReport(report: string) {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
-
-type SessionListItem = {
-  id?: string;
-  name: string;
-  detail: string;
-  type: string;
-  folder: string;
-  active: boolean;
-  favorite: boolean;
-  tags: string[];
-  lastUsedAt?: number | null;
-};
 
 type SessionBatchEdit = {
   ids: string[];
@@ -728,6 +733,9 @@ function TerminalLayoutView({
   broadcastPaused,
   configuringBroadcast,
   renderPane,
+  stripOf,
+  leftOutBecause,
+  onToggleTarget,
   onFocus,
   onPaneClick,
   onPaneMenu,
@@ -742,6 +750,10 @@ function TerminalLayoutView({
   broadcastPaused: boolean;
   configuringBroadcast: boolean;
   renderPane: (terminal: WorkspaceTerminal) => ReactNode;
+  stripOf: (terminal: WorkspaceTerminal) => ReactNode;
+  /** Why a pane beside the targets gets no broadcast input, and whether the user can add it. */
+  leftOutBecause: (terminal: WorkspaceTerminal) => { reason: string; canAdd: boolean };
+  onToggleTarget: (terminalId: string) => void;
   onFocus: (terminalId: string) => void;
   onPaneClick: (terminalId: string) => void;
   onPaneMenu: (terminalId: string, x: number, y: number) => void;
@@ -750,7 +762,9 @@ function TerminalLayoutView({
   onResetResize: (path: SplitPath) => void;
 }) {
   const targetLabels = broadcastTargets ? broadcastTargetLabels(terminals) : null;
-  const visibleBounds = broadcastTargets ? null : paneBounds(node);
+  // Targets that share the area already stay where they are; others get a grid.
+  const inPlace = !broadcastTargets || (node.kind === "split" && broadcastTargets.every((id) => layoutTerminalIds(node).includes(id)));
+  const visibleBounds = inPlace ? paneBounds(node) : null;
 
   const renderGuides = (current: TerminalLayoutNode, path: SplitPath): ReactNode => {
     if (current.kind === "pane") return <div key={`slot-${current.terminalId}`} />;
@@ -777,7 +791,7 @@ function TerminalLayoutView({
     </div>;
   };
 
-  return <div className={`terminal-layout-root${broadcastTargets ? " broadcast-grid" : ""}`} style={broadcastTargets ? { "--broadcast-columns": broadcastTargets.length <= 3 ? broadcastTargets.length : Math.ceil(Math.sqrt(broadcastTargets.length)) } as CSSProperties : undefined} inert={configuringBroadcast} aria-label={broadcastTargets ? "Broadcast terminals" : undefined} role={broadcastTargets ? "group" : undefined}>
+  return <div className={`terminal-layout-root${inPlace ? "" : " broadcast-grid"}`} style={broadcastTargets && !inPlace ? { "--broadcast-columns": broadcastTargets.length <= 3 ? broadcastTargets.length : Math.ceil(Math.sqrt(broadcastTargets.length)) } as CSSProperties : undefined} inert={configuringBroadcast} aria-label={broadcastTargets ? "Broadcast terminals" : undefined} role={broadcastTargets ? "group" : undefined}>
     {terminals.map((terminal) => {
       const bounds = visibleBounds?.get(terminal.id);
       const receiving = broadcastTargets?.includes(terminal.id);
@@ -789,15 +803,16 @@ function TerminalLayoutView({
         height: `${bounds.height}%`,
       } : undefined;
       const colors = hasTerminal(terminal.remoteProtocol) ? terminalPaneStyle(themeOf(terminal)) : undefined;
-      return <div key={`pane-${terminal.id}`} className={`terminal-pane terminal-layout-pane ${visible ? "active" : "terminal-pane-hidden"}${receiving ? " broadcast-pane" : ""}`} style={visible ? { ...style, ...colors } : undefined} aria-hidden={!visible} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)} onClick={() => onPaneClick(terminal.id)} onContextMenu={(event) => { if (hasTerminal(terminal.remoteProtocol)) { event.preventDefault(); onPaneMenu(terminal.id, event.clientX, event.clientY); } }}>
+      return <div key={`pane-${terminal.id}`} data-pane-id={terminal.id} className={`terminal-pane terminal-layout-pane ${visible ? "active" : "terminal-pane-hidden"}${receiving ? " broadcast-pane" : ""}`} style={visible ? { ...style, ...colors } : undefined} aria-hidden={!visible} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)} onClick={() => onPaneClick(terminal.id)} onContextMenu={(event) => { if (hasTerminal(terminal.remoteProtocol)) { event.preventDefault(); onPaneMenu(terminal.id, event.clientX, event.clientY); } }}>
         {renderPane(terminal)}
-        {receiving && <div className="broadcast-pane-heading">
-          <div className="broadcast-pane-identity"><strong title={targetLabels?.get(terminal.id)}>{targetLabels?.get(terminal.id)}</strong><span title={terminal.remoteHost ?? "Local shell"}>{terminal.remoteHost ?? "Local shell"}</span></div>
-          <span className="broadcast-pane-receiving"><Radio size={13} aria-hidden="true" /> {broadcastPaused ? "Input paused" : "Receives input"}</span>
-        </div>}
+        {visible && stripOf(terminal)}
+        {broadcastTargets && visible && (() => {
+          const { reason, canAdd } = leftOutBecause(terminal);
+          return <BroadcastHeading label={targetLabels?.get(terminal.id) ?? terminal.label} detail={terminal.remoteHost ?? "Local shell"} receiving={Boolean(receiving)} paused={broadcastPaused} reason={reason} onToggle={inPlace && (receiving || canAdd) ? () => onToggleTarget(terminal.id) : undefined} />;
+        })()}
       </div>;
     })}
-    {!broadcastTargets && node.kind === "split" && <div className="terminal-layout-guides">{renderGuides(node, [])}</div>}
+    {inPlace && node.kind === "split" && <div className="terminal-layout-guides">{renderGuides(node, [])}</div>}
   </div>;
 }
 
@@ -805,7 +820,19 @@ function App() {
   const [activeView, setActiveView] = useState<View>("terminal");
   const [terminalTabs, setTerminalTabs] = useState<WorkspaceTerminal[]>(() => [createWorkspaceTerminal()]);
   const [activeTerminalId, setActiveTerminalId] = useState("");
-  const [terminalLayout, setTerminalLayout] = useState<TerminalLayoutNode>({ kind: "pane", terminalId: "" });
+  // The ref is the newest state, for several changes in one event.
+  const tabLayoutsRef = useRef<TabLayouts>(singleTab(""));
+  const [tabLayouts, setTabLayouts] = useState(tabLayoutsRef.current);
+  const terminalLayout = tabLayouts.shown;
+  const changeLayouts = useCallback((change: (current: TabLayouts) => TabLayouts) => {
+    tabLayoutsRef.current = change(tabLayoutsRef.current);
+    setTabLayouts(tabLayoutsRef.current);
+  }, []);
+  const setTerminalLayout = useCallback((change: (current: TerminalLayoutNode) => TerminalLayoutNode) => changeLayouts((current) => ({ ...current, shown: change(current.shown) })), [changeLayouts]);
+  const [tabOptions, setTabOptions] = useState(readTabOptions);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string | null>(null);
+  const [markedFolder, setMarkedFolder] = useState<string | null>(null);
   const [terminalSearchOpen, setTerminalSearchOpen] = useState(false);
   const [terminalSearchQuery, setTerminalSearchQuery] = useState<SearchQuery>({ text: "", regex: false, caseSensitive: false });
   const [search, setSearch] = useState("");
@@ -849,7 +876,7 @@ function App() {
   const [railOpen, setRailOpen] = useState(() => readUiPref("railOpen") === "1");
   const [focusMode, setFocusMode] = useState(false);
   const [closedTabs, setClosedTabs] = useState<ReopenSpec[]>([]);
-  const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number; inTerminal?: boolean } | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number; inTerminal?: boolean; choose?: "beside" | "color" } | null>(null);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set(parsePinnedGroups(readUiPref("collapsedFolders"), 1000)));
   useEffect(() => {
     if (typeof sessionNotice !== "string") return;
@@ -870,8 +897,9 @@ function App() {
   }), []);
   const [groupRun, setGroupRun] = useState<GroupRun | null>(null);
   const groupCancelRef = useRef(false);
-  const [mobaXtermImportOpen, setMobaXtermImportOpen] = useState(false);
-  const [groupPickScope, setGroupPickScope] = useState<{ path: string; ids: string[] } | null>(null);
+  const [sessionImportOpen, setSessionImportOpen] = useState(false);
+  const [groupPickScope, setGroupPickScope] = useState<{ path: string; ids: string[] } | { path: null } | null>(null);
+  const groupMembersRef = useRef(new Map<string, GroupMember>());
   const [restoreTabs, setRestoreTabs] = useState(() => readUiPref("restoreTabs") === "1");
   const sessionsLoadedRef = useRef(!IS_TAURI);
   const sessionListRequestRef = useRef(0);
@@ -897,6 +925,9 @@ function App() {
       return next;
     });
   }, []);
+  const { path: sshConfigPath, sessions: configSessions, choose: chooseSshConfig } = useSshConfigGroup(setConnectionError);
+  const configSessionsRef = useRef(configSessions);
+  useEffect(() => { configSessionsRef.current = configSessions; }, [configSessions]);
   const [batchEditorOpen, setBatchEditorOpen] = useState(false);
   const batchEditorButtonRef = useRef<HTMLButtonElement>(null);
   const [remotePath, setRemotePath] = useState(".");
@@ -947,6 +978,9 @@ function App() {
   const terminalInputQueueRef = useRef(new TerminalInputQueue());
   const terminalInstancesRef = useRef(new Map<string, { terminal: Terminal }>());
   const selectedTerminalIdRef = useRef("");
+  const activeTerminalIdRef = useRef("");
+  /** Saved sessions that connect in the tab that waits for them, without showing it. */
+  const connectingInPlaceRef = useRef(new Set<string>());
   const terminalTabsRef = useRef(terminalTabs);
   const terminalConnectedAtRef = useRef(new Map<string, number>());
   const closeTerminalRef = useRef<(id: string) => void>(() => undefined);
@@ -963,6 +997,7 @@ function App() {
   const transferAuditStateRef = useRef(new Map<string, TransferState>());
   const splitResizeRef = useRef<{ direction: Exclude<SplitDirection, "none">; frame: HTMLElement; path: SplitPath } | null>(null);
   terminalTabsRef.current = terminalTabs;
+  activeTerminalIdRef.current = activeTerminalId;
   settingsRef.current = settings;
   macroRecordingRef.current = macroRecording;
   macroRunRef.current = macroRun;
@@ -988,9 +1023,21 @@ function App() {
     setSessionNotice(notice);
   }, [setBroadcast]);
 
+  /** The mark of the session behind a tab, when it asks before risky actions. */
+  const guardOf = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
+    const environment = tab && environmentOf(savedSessionsRef.current.find((session) => session.id === (tab.savedId ?? tab.profileId)), settingsRef.current.folderMarks);
+    return environment?.guarded ? environment : undefined;
+  }, []);
+  const guardOfConnection = useCallback((remoteId: string | null) => {
+    const tab = terminalTabsRef.current.find((terminal) => remoteId && terminal.remoteSessionId === remoteId);
+    return tab && guardOf(tab.id);
+  }, [guardOf]);
+  const confirmServerRisk = useCallback((what: string, accept: string, remoteId = remoteSessionIdRef.current) => confirmGuarded(guardOfConnection(remoteId), what, accept), [guardOfConnection]);
+
   const requestTerminalFocus = useCallback((workspaceId: string) => {
     const instance = terminalInstancesRef.current.get(workspaceId);
-    if (!instance) return;
+    if (!instance) return document.querySelector<HTMLElement>(`[data-pane-id="${workspaceId}"] .terminal-cold button`)?.focus();
     focusConnectedTerminal(instance.terminal, () =>
       selectedTerminalIdRef.current === workspaceId
       && terminalInstancesRef.current.get(workspaceId) === instance
@@ -999,19 +1046,22 @@ function App() {
   }, []);
 
   const showTerminalTab = useCallback((id: string) => {
-    if (broadcastTargetsRef.current?.includes(id)) {
+    const targets = broadcastTargetsRef.current;
+    const shown = layoutTerminalIds(tabLayoutsRef.current.shown);
+    if (targets && (targets.includes(id) || (shown.includes(id) && targets.every((target) => shown.includes(target))))) {
       setBroadcastFocusId(id);
     } else {
       stopBroadcast();
+      activeTerminalIdRef.current = id;
       setActiveTerminalId(id);
-      setTerminalLayout({ kind: "pane", terminalId: id });
+      changeLayouts((current) => showTab(current, id));
     }
     setActiveView("terminal");
     // Opening a tab means typing in it next, even when a search box opened it.
     const focused = document.activeElement;
     if (focused instanceof HTMLInputElement && !focused.closest("dialog")) focused.blur();
     window.requestAnimationFrame(() => requestTerminalFocus(id));
-  }, [requestTerminalFocus, stopBroadcast]);
+  }, [changeLayouts, requestTerminalFocus, stopBroadcast]);
 
   const closeTips = () => {
     setTipsOpen(false);
@@ -1057,7 +1107,7 @@ function App() {
       window.removeEventListener("mouseup", onPointerUp);
       onPointerUp();
     };
-  }, []);
+  }, [setTerminalLayout]);
 
   const focusedTerminalId = activeBroadcastTargets ? broadcastFocusId : activeTerminalId;
   const activeTerminal = terminalTabs.find((terminal) => terminal.id === focusedTerminalId) ?? terminalTabs[0];
@@ -1080,6 +1130,7 @@ function App() {
   const filesInTab = isFtp && activeView === "terminal";
   const remoteFilesVisible = sftpDockVisible || filesInTab || ((hasSshSession || isFtp) && activeView === "files");
 
+  const environmentOfTab = useCallback((terminal: WorkspaceTerminal) => environmentOf(savedSessions.find((session) => session.id === (terminal.savedId ?? terminal.profileId)), settings.folderMarks), [savedSessions, settings.folderMarks]);
   /** What the user chose for one terminal: in its menu, in its saved session, then in the settings. */
   const behaviorOf = useCallback((terminal: WorkspaceTerminal): TerminalBehavior => {
     const options = savedSessions.find((session) => session.id === (terminal.savedId ?? terminal.profileId))?.options;
@@ -1089,13 +1140,16 @@ function App() {
       middleClickPaste: IS_TAURI && middleClickPastes(settings.terminal.middleClickPaste),
       ctrlCopyPaste: settings.terminal.ctrlCopyPaste ?? false,
       confirmMultilinePaste: settings.general.confirmMultilinePaste,
+      confirmEveryPaste: environmentOfTab(terminal)?.guarded,
       highlighting: { set: terminal.highlight ?? options?.highlight ?? settings.highlight.set, rules: settings.highlight.rules },
     };
-  }, [savedSessions, settings.general.confirmMultilinePaste, settings.highlight, settings.terminal, terminalAppearance.rightClickPaste]);
+  }, [environmentOfTab, savedSessions, settings.general.confirmMultilinePaste, settings.highlight, settings.terminal, terminalAppearance.rightClickPaste]);
   const themeOf = useCallback((terminal: WorkspaceTerminal) => {
     const options = savedSessions.find((session) => session.id === (terminal.savedId ?? terminal.profileId))?.options;
-    return terminalTheme([options?.color_scheme, terminalAppearance.palette], look, settings.colorSchemes);
-  }, [look, savedSessions, settings.colorSchemes, terminalAppearance.palette]);
+    const theme = terminalTheme([options?.color_scheme, terminalAppearance.palette], look, settings.colorSchemes);
+    const environment = environmentOfTab(terminal);
+    return environment?.tint ? { ...theme, background: tinted(theme.background, environment) } : theme;
+  }, [environmentOfTab, look, savedSessions, settings.colorSchemes, terminalAppearance.palette]);
   const detachedOptions = useCallback((terminal: WorkspaceTerminal): DetachedOptions => ({
     label: terminal.label,
     look,
@@ -1104,7 +1158,9 @@ function App() {
     behavior: behaviorOf(terminal),
     findKeys: settings.keyboard.searchTerminal,
     transferId: terminal.remoteSessionId,
-  }), [behaviorOf, look, minimumContrastRatio, settings.appearance.fontSize, settings.keyboard.searchTerminal, settings.terminal, terminalAppearance.font, terminalFont, themeOf]);
+    environment: environmentOfTab(terminal),
+    place: placeOf(terminal),
+  }), [behaviorOf, environmentOfTab, look, minimumContrastRatio, settings.appearance.fontSize, settings.keyboard.searchTerminal, settings.terminal, terminalAppearance.font, terminalFont, themeOf]);
   const detachedWindowsRef = useRef<DetachedWindows | null>(null);
   const detachedActionsRef = useRef({ detachedOptions, onMessage: (() => undefined) as (id: string, message: DetachedMessage) => void });
   useEffect(() => {
@@ -1153,9 +1209,39 @@ function App() {
   useEffect(() => {
     if (!activeTerminalId && activeTerminal) setActiveTerminalId(activeTerminal.id);
     if (activeTerminal && terminalLayout.kind === "pane" && !terminalLayout.terminalId) {
-      setTerminalLayout({ kind: "pane", terminalId: activeTerminal.id });
+      changeLayouts((current) => showTab(current, activeTerminal.id));
     }
-  }, [activeTerminal, activeTerminalId, terminalLayout]);
+  }, [activeTerminal, activeTerminalId, changeLayouts, terminalLayout]);
+
+  const forgetTerminal = useCallback((workspaceId: string) => {
+    nativeTerminalIdsRef.current.delete(workspaceId);
+    terminalAuditStateRef.current.delete(workspaceId);
+    terminalGenerationsRef.current.delete(workspaceId);
+    terminalConnectedAtRef.current.delete(workspaceId);
+    setBroadcastTargetIds((current) => current.filter((id) => id !== workspaceId));
+    if (broadcastTargetsRef.current?.includes(workspaceId)) stopBroadcast();
+  }, [stopBroadcast]);
+
+  const addTerminalTab = useCallback((terminal: WorkspaceTerminal, replaces?: string) => {
+    const savedId = terminal.savedId ?? terminal.profileId;
+    const dropped = droppedTab(terminalTabsRef.current, savedId, replaces, activeTerminalIdRef.current);
+    if (!dropped) {
+      terminalTabsRef.current = [...terminalTabsRef.current, terminal];
+      setTerminalTabs((current) => [...current, terminal]);
+      showTerminalTab(terminal.id);
+      return;
+    }
+    forgetTerminal(dropped.id);
+    const next = { ...terminal, pinned: dropped.pinned, color: dropped.color, ...(dropped.pinnedLabel ? { label: dropped.label, pinnedLabel: true } : {}) };
+    const replace = (tabs: WorkspaceTerminal[]) => tabs.map((tab) => tab.id === dropped.id ? next : tab);
+    terminalTabsRef.current = replace(terminalTabsRef.current);
+    setTerminalTabs(replace);
+    // In a split it keeps its place next to the others.
+    changeLayouts((current) => replaceTab(current, dropped.id, terminal.id));
+    if (activeTerminalIdRef.current !== dropped.id && savedId && connectingInPlaceRef.current.has(savedId)) return;
+    stopBroadcast();
+    showTerminalTab(terminal.id);
+  }, [changeLayouts, forgetTerminal, showTerminalTab, stopBroadcast]);
 
   const startNewTerminal = useCallback((target: LocalTerminalTarget = { type: "default" }, label?: string, savedId?: string) => {
     const terminal = createWorkspaceTerminal({
@@ -1163,11 +1249,10 @@ function App() {
       localTarget: target,
       savedId,
     });
-    setTerminalTabs((current) => [...current, terminal]);
     setConnectionError(null);
     setSessionNotice(null);
-    showTerminalTab(terminal.id);
-  }, [showTerminalTab]);
+    addTerminalTab(terminal);
+  }, [addTerminalTab]);
 
   const startExplicitShell = useCallback((shell: LocalShellChoice) => {
     startNewTerminal({ type: "default", shell });
@@ -1283,7 +1368,7 @@ function App() {
     setTerminalTabs((tabs) => {
       const index = tabs.findIndex((terminal) => terminal.id === workspaceId);
       const target = index + direction;
-      if (index < 0 || target < 0 || target >= tabs.length) return tabs;
+      if (index < 0 || target < 0 || target >= tabs.length || Boolean(tabs[index].pinned) !== Boolean(tabs[target].pinned)) return tabs;
       const next = [...tabs];
       [next[index], next[target]] = [next[target], next[index]];
       return next;
@@ -1307,6 +1392,7 @@ function App() {
 
   const reconnectSerial = useCallback(async () => {
     if (remoteProtocol !== "serial" || !remoteSessionId) return;
+    if (!await confirmServerRisk("The connection ends and starts again.", "Reconnect", remoteSessionId)) return;
     setConnectionError(null);
     try {
       await invoke("serial_reconnect", { terminalId: remoteSessionId });
@@ -1314,10 +1400,11 @@ function App() {
     } catch (error) {
       setConnectionError(String(error));
     }
-  }, [remoteProtocol, remoteSessionId]);
+  }, [confirmServerRisk, remoteProtocol, remoteSessionId]);
 
   const reconnectTelnet = useCallback(async () => {
     if (remoteProtocol !== "telnet" || !remoteSessionId) return;
+    if (!await confirmServerRisk("The connection ends and starts again.", "Reconnect", remoteSessionId)) return;
     setConnectionError(null);
     try {
       await invoke("telnet_reconnect", { terminalId: remoteSessionId });
@@ -1325,7 +1412,7 @@ function App() {
     } catch (error) {
       setConnectionError(String(error));
     }
-  }, [remoteProtocol, remoteSessionId]);
+  }, [confirmServerRisk, remoteProtocol, remoteSessionId]);
 
   const handleTerminalReady = useCallback((workspaceId: string, terminal: Terminal) => {
     terminalInstancesRef.current.set(workspaceId, { terminal });
@@ -1400,9 +1487,9 @@ function App() {
       setConnectionError("Broadcast cannot identify keyboard input. Stop broadcast to continue typing in one terminal.");
       return;
     }
-    // A terminal in its own window never types into the others.
-    const broadcast = fromUser && !alone ? broadcastTargetsRef.current : null;
-    if (broadcast && (broadcastPausedRef.current || !broadcast.includes(workspaceId))) return;
+    // A terminal in its own window never types into the others, and neither does a pane that was left out.
+    const broadcast = fromUser && !alone && broadcastTargetsRef.current?.includes(workspaceId) ? broadcastTargetsRef.current : null;
+    if (broadcast && broadcastPausedRef.current) return;
     const selectedTargets = broadcast ?? [workspaceId];
     const targetIds = [...new Set(selectedTargets)];
     if (targetIds.length === 0) {
@@ -1430,18 +1517,20 @@ function App() {
   }, [pauseBroadcast, recordTerminalInput, writeTerminalInput]);
 
   const handleTerminalPaste = useCallback(async (workspaceId: string, nativeId: string | null, input: TerminalPasteSource, confirmationEnabled: boolean, alone = false) => {
-    const labels = (ids: string[]) => ids.map((id) => terminalTabsRef.current.find((terminal) => terminal.id === id)?.label ?? "terminal");
-    const approve = async (data: string, ids: string[]) => shouldConfirmTerminalPaste(data, confirmationEnabled) ? reviewPaste(data, labels(ids)) : data;
+    const labels = (ids: string[]) => ids.map((id) => [terminalTabsRef.current.find((terminal) => terminal.id === id)?.label ?? "terminal", guardOf(id)?.label].filter(Boolean).join(" · "));
+    // The separate window asked already.
+    const approve = async (data: string, ids: string[]) => shouldConfirmTerminalPaste(data, confirmationEnabled) || (!alone && ids.some(guardOf)) ? reviewPaste(data, labels(ids)) : data;
     if (!IS_TAURI) return typeof input !== "string" || await approve(input, [workspaceId]) !== input;
-    const broadcast = alone ? null : broadcastTargetsRef.current;
-    if (broadcast && (broadcastPausedRef.current || !broadcast.includes(workspaceId))) return true;
+    const allTargets = broadcastTargetsRef.current;
+    const broadcast = !alone && allTargets?.includes(workspaceId) ? allTargets : null;
+    if (broadcast && broadcastPausedRef.current) return true;
     const targetIds = [...new Set(broadcast ?? [workspaceId])];
     const source = terminalInstancesRef.current.get(workspaceId)?.terminal;
     const terminals = new Map(targetIds.map((id) => [id, terminalInstancesRef.current.get(id)?.terminal]));
     const lifecycle = pinMacroTargets([workspaceId, ...targetIds], nativeTerminalIdsRef.current, terminalGenerationsRef.current);
     const currentTargets = () => {
       if (!lifecycle || !macroTargetsStillBound(lifecycle, nativeTerminalIdsRef.current, terminalGenerationsRef.current) || lifecycle.some(({ workspaceId: id }) => terminalAuditStateRef.current.get(id) !== "connected")) return null;
-      if (!nativeId || !source || (!alone && (broadcast !== broadcastTargetsRef.current || broadcastPausedRef.current)) || nativeTerminalIdsRef.current.get(workspaceId) !== nativeId || terminalInstancesRef.current.get(workspaceId)?.terminal !== source) return null;
+      if (!nativeId || !source || (!alone && (allTargets !== broadcastTargetsRef.current || (broadcast && broadcastPausedRef.current))) || nativeTerminalIdsRef.current.get(workspaceId) !== nativeId || terminalInstancesRef.current.get(workspaceId)?.terminal !== source) return null;
       const bindings = new Map<string, string>();
       for (const id of targetIds) {
         const target = nativeTerminalIdsRef.current.get(id);
@@ -1484,7 +1573,7 @@ function App() {
       setConnectionError(`Terminal paste failed: ${String(error)}${dispatchStarted ? " Some selected terminals may have received it. Check before retrying." : ""}`);
     }
     return true;
-  }, [pauseBroadcast, recordTerminalInput, writeTerminalInput]);
+  }, [guardOf, pauseBroadcast, recordTerminalInput, writeTerminalInput]);
 
   const handleDetachedMessage = (id: string, message: DetachedMessage) => {
     const nativeId = nativeTerminalIdsRef.current.get(id) ?? null;
@@ -1601,50 +1690,61 @@ function App() {
     if (spec) setClosedTabs((current) => pushClosed(current, spec));
   }, []);
 
-  const closeOtherTerminals = useCallback((keepId: string) => {
-    const kept = terminalTabs.find((terminal) => terminal.id === keepId);
-    if (!kept) return;
-    for (const terminal of terminalTabs) {
-      if (terminal.id === keepId) continue;
-      rememberClosed(terminal);
-      nativeTerminalIdsRef.current.delete(terminal.id);
-      terminalAuditStateRef.current.delete(terminal.id);
-      terminalGenerationsRef.current.delete(terminal.id);
-    }
-    setBroadcastTargetIds((current) => current.filter((id) => id === keepId));
-    if (broadcastTargetsRef.current?.some((id) => id !== keepId)) stopBroadcast();
-    setTerminalTabs([kept]);
-    setActiveTerminalId(keepId);
-    setTerminalLayout({ kind: "pane", terminalId: keepId });
-  }, [rememberClosed, stopBroadcast, terminalTabs]);
-
-  const forgetTerminal = useCallback((workspaceId: string) => {
-    nativeTerminalIdsRef.current.delete(workspaceId);
-    terminalAuditStateRef.current.delete(workspaceId);
-    terminalGenerationsRef.current.delete(workspaceId);
-    terminalConnectedAtRef.current.delete(workspaceId);
-    setBroadcastTargetIds((current) => current.filter((id) => id !== workspaceId));
-    if (broadcastTargetsRef.current?.includes(workspaceId)) stopBroadcast();
-  }, [stopBroadcast]);
-
-  const closeTerminal = useCallback((workspaceId: string) => {
+  const dropTerminals = useCallback((ids: string[]) => {
     const tabs = terminalTabsRef.current;
-    const closingIndex = tabs.findIndex((terminal) => terminal.id === workspaceId);
-    if (closingIndex < 0) return;
-    rememberClosed(tabs[closingIndex]);
-    forgetTerminal(workspaceId);
-    const remaining = tabs.filter((terminal) => terminal.id !== workspaceId);
+    const leaving = new Set(ids);
+    const firstIndex = tabs.findIndex(({ id }) => leaving.has(id));
+    if (firstIndex < 0) return;
+    for (const tab of tabs) {
+      if (!leaving.has(tab.id)) continue;
+      rememberClosed(tab);
+      forgetTerminal(tab.id);
+    }
+    const remaining = tabs.filter(({ id }) => !leaving.has(id));
     terminalTabsRef.current = remaining;
     setTerminalTabs(remaining);
-    const layout = removeLayoutNode(terminalLayout, workspaceId);
-    const nextId = activeTerminalId !== workspaceId ? activeTerminalId
-      : layout ? layoutTerminalIds(layout)[0]
-        : remaining[Math.min(closingIndex, remaining.length - 1)]?.id ?? "";
-    setTerminalLayout((current) => removeLayoutNode(current, workspaceId) ?? { kind: "pane", terminalId: nextId });
-    setActiveTerminalId(nextId);
+    const neighbor = remaining[Math.min(firstIndex, remaining.length - 1)]?.id ?? "";
+    changeLayouts((current) => ids.reduce((layouts, id) => removeTab(layouts, id, neighbor), current));
+    let nextId = activeTerminalIdRef.current;
+    if (leaving.has(nextId)) {
+      const shown = layoutTerminalIds(tabLayoutsRef.current.shown);
+      nextId = shown.includes(neighbor) ? neighbor : shown[0];
+      activeTerminalIdRef.current = nextId;
+      setActiveTerminalId(nextId);
+    }
     window.requestAnimationFrame(() => requestTerminalFocus(nextId));
-  }, [activeTerminalId, forgetTerminal, rememberClosed, requestTerminalFocus, terminalLayout]);
+  }, [changeLayouts, forgetTerminal, rememberClosed, requestTerminalFocus]);
+  const closeTerminal = useCallback((workspaceId: string) => dropTerminals([workspaceId]), [dropTerminals]);
   closeTerminalRef.current = closeTerminal;
+
+  /** Changes one part of the settings. The settings window never writes these. */
+  const saveSettingsPart = useCallback(async (part: Partial<AppSettings>) => {
+    const next = { ...settingsRef.current, ...part };
+    const saved = IS_TAURI ? await settingsCommand("settings_save", { settings: next }) : next;
+    settingsRef.current = saved;
+    setSettings(saved);
+  }, []);
+
+  /** Connected sessions that must not end without a question. */
+  const sessionsToAskAbout = useCallback((ids?: string[]) => {
+    const live = terminalTabsRef.current.filter((tab) => (!ids || ids.includes(tab.id)) && tab.remoteProtocol && (tab.status === "connected" || tab.status === "reconnecting"));
+    const guarded = live.map(({ id }) => guardOf(id)).find(Boolean);
+    return guarded || !settingsRef.current.general.closeWithoutAsking ? { names: live.map(({ label }) => label), guarded: guarded?.label } : { names: [] };
+  }, [guardOf]);
+  const askBeforeClosing = useCallback(async (ids?: string[], quitting = false) => {
+    const { names, guarded } = sessionsToAskAbout(ids);
+    if (names.length === 0) return true;
+    const answer = await askToClose(names, { guarded, quitting });
+    if (answer?.always) await saveSettingsPart({ general: { ...settingsRef.current.general, closeWithoutAsking: true } }).catch((error) => setConnectionError(`Settings could not be saved: ${String(error)}`));
+    return answer !== null;
+  }, [saveSettingsPart, sessionsToAskAbout]);
+  /** What the user closes; `false` when they changed their mind. */
+  const requestClose = useCallback(async (ids: string[]) => {
+    const agreed = await askBeforeClosing(ids);
+    if (agreed) dropTerminals(ids);
+    else window.requestAnimationFrame(() => requestTerminalFocus(selectedTerminalIdRef.current));
+    return agreed;
+  }, [askBeforeClosing, dropTerminals, requestTerminalFocus]);
 
   const cycleTerminal = useCallback((direction: 1 | -1) => {
     if (terminalTabs.length < 2) return;
@@ -1686,32 +1786,61 @@ function App() {
     terminalInstancesRef.current.get(selectedTerminalIdRef.current)?.terminal.focus();
   }, []);
 
+  /** Focuses a pane after the layout changed. Broadcast goes on while all its panes are still on screen. */
+  const enterPane = useCallback((id: string) => {
+    setActiveView("terminal");
+    const shown = layoutTerminalIds(tabLayoutsRef.current.shown);
+    if (broadcastTargetsRef.current && !broadcastTargetsRef.current.every((target) => shown.includes(target))) stopBroadcast();
+    if (broadcastTargetsRef.current) setBroadcastFocusId(id);
+    activeTerminalIdRef.current = id;
+    setActiveTerminalId(id);
+    window.requestAnimationFrame(() => requestTerminalFocus(id));
+  }, [requestTerminalFocus, stopBroadcast]);
+  const putBeside = useCallback((id: string, beside: string, direction: SplitAxis = "right", before = false) => {
+    changeLayouts((current) => joinTab(showTab(current, beside), id, beside, direction, before));
+    enterPane(id);
+  }, [changeLayouts, enterPane]);
+  const separatePane = useCallback((id: string) => {
+    changeLayouts((current) => leaveSplit(current, id));
+    enterPane(id);
+  }, [changeLayouts, enterPane]);
+  const dropTab = useCallback((id: string, drop: TabDrop) => {
+    if (drop.kind === "pane") putBeside(id, drop.id, drop.direction, drop.before);
+    else setTerminalTabs((tabs) => placeTab(tabs, id, drop.id, drop.after));
+  }, [putBeside]);
+
+  /** Every change makes a new list of targets, so input that is still waiting never reaches a new one. */
+  const toggleBroadcastTarget = useCallback(async (id: string) => {
+    const targets = broadcastTargetsRef.current;
+    if (!targets || broadcastPausedRef.current) return;
+    if (targets.includes(id)) {
+      const rest = targets.filter((target) => target !== id);
+      if (rest.length === 0) return stopBroadcast();
+      return setBroadcast(rest);
+    }
+    const label = terminalTabsRef.current.find((terminal) => terminal.id === id)?.label;
+    if (!await confirmGuarded(guardOf(id), `“${label}” also gets everything you type in the marked panes.`, "Add") || broadcastTargetsRef.current !== targets) return;
+    const nativeId = nativeTerminalIdsRef.current.get(id);
+    if (terminalAuditStateRef.current.get(id) !== "connected" || !nativeId || terminalInputQueueRef.current.hasPendingWrites(nativeId)) return setSessionNotice(`“${label}” is not ready for broadcast yet.`);
+    setBroadcast([...targets, id]);
+    requestTerminalFocus(id);
+  }, [guardOf, requestTerminalFocus, setBroadcast, stopBroadcast]);
+
   const openSplit = useCallback((direction: Exclude<SplitDirection, "none">) => {
     const firstId = selectedTerminalId;
     if (!firstId) {
       startNewTerminal();
       return;
     }
-    if (broadcastTargetsRef.current) {
-      stopBroadcast();
-      setActiveTerminalId(firstId);
-    }
-    const visibleIds = new Set(layoutTerminalIds(terminalLayout));
-    let second = terminalTabs.find((terminal) => terminal.id !== firstId && !visibleIds.has(terminal.id));
+    const { shown, parked } = tabLayoutsRef.current;
+    const taken = new Set([shown, ...parked].flatMap(layoutTerminalIds));
+    let second = terminalTabs.find((terminal) => terminal.id !== firstId && !taken.has(terminal.id));
     if (!second) {
       second = createWorkspaceTerminal();
       setTerminalTabs((current) => [...current, second!]);
     }
-    const newSplit: TerminalLayoutNode = { kind: "split", direction, ratio: 50, first: { kind: "pane", terminalId: firstId }, second: { kind: "pane", terminalId: second.id } };
-    setTerminalLayout((current) => {
-      const path = findLayoutPath(current, firstId);
-      return path ? replaceLayoutNode(current, path, newSplit) : newSplit;
-    });
-    setActiveView("terminal");
-    const secondId = second.id;
-    setActiveTerminalId(secondId);
-    window.requestAnimationFrame(() => requestTerminalFocus(secondId));
-  }, [requestTerminalFocus, selectedTerminalId, startNewTerminal, stopBroadcast, terminalLayout, terminalTabs]);
+    putBeside(second.id, firstId, direction);
+  }, [putBeside, selectedTerminalId, startNewTerminal, terminalTabs]);
 
   const beginSplitResize = useCallback((event: ReactMouseEvent<HTMLDivElement>, path: SplitPath, direction: Exclude<SplitDirection, "none">) => {
     const frame = event.currentTarget.parentElement;
@@ -1736,11 +1865,11 @@ function App() {
       const ratio = currentNode?.kind === "split" ? currentNode.ratio : 50;
       return updateLayoutRatio(current, path, Math.max(20, Math.min(80, ratio + (increase ? 5 : -5))));
     });
-  }, []);
+  }, [setTerminalLayout]);
 
   const resetSplitRatio = useCallback((path: SplitPath) => {
     setTerminalLayout((current) => updateLayoutRatio(current, path, 50));
-  }, []);
+  }, [setTerminalLayout]);
 
   const refreshSavedSessions = useCallback(() => {
     if (!IS_TAURI) return;
@@ -1882,20 +2011,14 @@ function App() {
     }
   }, [updateTerminalAppearance]);
 
-  const saveMonitoringServers = useCallback(async (monitoringServers: MonitoringServer[]) => {
-    const saved = await settingsCommand("settings_save", { settings: { ...settingsRef.current, monitoringServers } });
-    settingsRef.current = saved;
-    setSettings(saved);
-  }, []);
+  const saveMonitoringServers = useCallback((monitoringServers: MonitoringServer[]) => saveSettingsPart({ monitoringServers }), [saveSettingsPart]);
 
   const saveLogins = useCallback(async (savedLogins: SavedLogin[], changed?: SavedLogin) => {
-    const saved = await settingsCommand("settings_save", { settings: { ...settingsRef.current, savedLogins } });
-    settingsRef.current = saved;
-    setSettings(saved);
+    await saveSettingsPart({ savedLogins });
     if (!changed) return;
     for (const update of withUsername(savedSessionsRef.current, changed)) await invoke("session_save", update);
     refreshSavedSessions();
-  }, [refreshSavedSessions]);
+  }, [refreshSavedSessions, saveSettingsPart]);
   const savedLogins = useMemo(() => ({ logins: settings.savedLogins ?? [], sessions: savedSessions, save: saveLogins }), [saveLogins, savedSessions, settings.savedLogins]);
 
   const toggleTheme = async () => {
@@ -2142,24 +2265,6 @@ function App() {
 
   // Resolves to null on success, or a failure used by direct and group opening.
   // shareFrom: native terminal id of an open SSH tab whose authenticated connection carries the new shell.
-  const addTerminalTab = useCallback((terminal: WorkspaceTerminal, replaces?: string) => {
-    const dropped = droppedTab(terminalTabsRef.current, terminal.savedId ?? terminal.profileId, replaces);
-    if (!dropped) {
-      setTerminalTabs((current) => [...current, terminal]);
-      showTerminalTab(terminal.id);
-      return;
-    }
-    forgetTerminal(dropped.id);
-    const next = dropped.pinnedLabel ? { ...terminal, label: dropped.label, pinnedLabel: true } : terminal;
-    setTerminalTabs((current) => current.map((tab) => tab.id === dropped.id ? next : tab));
-    stopBroadcast();
-    // In a split it keeps its place next to the others.
-    setTerminalLayout((current) => replaceLayoutNode(current, findLayoutPath(current, dropped.id) ?? [], { kind: "pane", terminalId: terminal.id }));
-    setActiveTerminalId(terminal.id);
-    setActiveView("terminal");
-    window.requestAnimationFrame(() => requestTerminalFocus(terminal.id));
-  }, [forgetTerminal, requestTerminalFocus, showTerminalTab, stopBroadcast]);
-
   const connectSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs | null, label?: string, origin?: TerminalOrigin, shareFrom?: string, inStartupDirectory = false): Promise<SshConnectFailure | null> => {
     setConnectionError(null);
     setSessionNotice(null);
@@ -2232,9 +2337,9 @@ function App() {
 
   // Every hop may present a new key, so review them one at a time.
   const acceptedHostKeysRef = useRef<ObservedHostKey[]>([]);
-  const connectNewSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs): Promise<boolean> => {
+  const connectNewSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs, label?: string, origin?: TerminalOrigin): Promise<boolean> => {
     for (;;) {
-      const failure = await connectSsh(request, save);
+      const failure = await connectSsh(request, save, label, origin);
       if (!failure) return true;
       if (failure.refusedCredential && await askRefusedPassword(failure.refusedCredential, request.host)) continue;
       const key = failure.observedHostKey;
@@ -2247,6 +2352,7 @@ function App() {
         setConnectionError(`The key of ${key.host}:${key.port} is not the one you trusted before. Someone may be intercepting the connection. If the server was reinstalled, update the key in its saved session.`);
         return false;
       }
+      setConnectionError(null);
       if (history === "new" && !await confirmAction(hostKeyQuestion([key], Boolean(save)), "Trust this server?", "Trust and connect")) return false;
       acceptedHostKeysRef.current.push(key);
       const pinned = pinObservedHostKey(request, key);
@@ -2455,6 +2561,14 @@ function App() {
     }
   }, []);
 
+  const exportCsv = useCallback(async () => {
+    try {
+      if (await invoke<boolean>("local_export_text", { suggestedName: "mobarust-sessions.csv", text: await invoke<string>("session_export_csv") })) setSessionNotice("Saved the session list as a CSV file. It has names, hosts and folders, and no passwords.");
+    } catch (error) {
+      setConnectionError(`The session list could not be exported: ${String(error)}`);
+    }
+  }, []);
+
   const importSessions = useCallback(async () => {
     if (!IS_TAURI) return;
     const json = await promptText("Paste a secret-free MobaRust session export JSON. Existing session IDs stay unchanged.", "", { multiline: true });
@@ -2556,7 +2670,8 @@ function App() {
   }, [closeBatchEditor, refreshSavedSessions]);
 
   const deleteSavedSession = useCallback(async (session: SavedSession) => {
-    if (!IS_TAURI || !await confirmAction(`Delete saved session “${session.name}”?`)) return;
+    if (!IS_TAURI || !await confirmAction(`“${session.name}” leaves the list, with its settings. Open tabs stay open.`, "Delete saved session?", "Delete")) return;
+    if (!await confirmGuarded(environmentOf(session, settingsRef.current.folderMarks), `The saved session “${session.name}” and its settings are deleted.`, "Delete")) return;
     try {
       await invoke<boolean>("session_delete", { sessionId: session.id });
       updateSessionAccent(session.id, "default");
@@ -2692,12 +2807,38 @@ function App() {
   }, [askRefusedPassword, connectFtp, connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
 
   const openingSessionsRef = useRef(new Set<string>());
-  /** For a click in the list: a double click must not open two tabs. */
-  const openSavedSession = useCallback(async (session: SavedSession) => {
+  const openTabOf = (sessionId: string) => terminalTabsRef.current.find((tab) => (tab.savedId ?? tab.profileId) === sessionId && tab.status !== "closed" && tab.status !== "error");
+  const connectConfigSession = useCallback(async (session: SavedSession) => {
+    const request = requestFromSavedSession(session, [...savedSessionsRef.current, ...configSessionsRef.current]);
+    if (request) return void await connectNewSsh(request, undefined, session.name, { savedId: session.id });
+    // The file names no user or a key that needs more: ask for the rest.
+    setQuickConnect({ target: { protocol: "ssh", host: session.hostname, port: session.port, username: session.username ?? "" } });
+  }, [connectNewSsh]);
+  /** Always connects. A double click must not open two tabs. */
+  const openAnother = useCallback(async (session: SavedSession) => {
     if (openingSessionsRef.current.has(session.id)) return;
     openingSessionsRef.current.add(session.id);
-    try { await connectSavedSession(session, true); } finally { window.setTimeout(() => openingSessionsRef.current.delete(session.id), 500); }
-  }, [connectSavedSession]);
+    try {
+      if (configSessionsRef.current.includes(session)) await connectConfigSession(session);
+      else await connectSavedSession(session, true);
+    } finally { window.setTimeout(() => openingSessionsRef.current.delete(session.id), 500); }
+  }, [connectConfigSession, connectSavedSession]);
+  /** For a click in the list: goes to the open tab of the session, or connects. */
+  const openSavedSession = useCallback(async (session: SavedSession) => {
+    const open = openTabOf(session.id);
+    if (open) return showTerminalTab(open.id);
+    await openAnother(session);
+  }, [openAnother, showTerminalTab]);
+  /** Connects a tab that waits since its workspace was opened. */
+  const connectColdTab = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
+    if (!tab) return;
+    const session = savedSessionsRef.current.find((item) => item.id === (tab.savedId ?? tab.profileId));
+    showTerminalTab(id);
+    if (session) return void openAnother(session);
+    if (tab.remoteProtocol) return setConnectionError("The saved session of this tab was deleted.");
+    setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id === id ? { ...terminal, cold: undefined, status: "starting" } : terminal));
+  }, [openAnother, showTerminalTab]);
 
   const reopenSpec = useCallback((spec: ReopenSpec) => {
     if (spec.kind === "ssh") void connectSsh(spec.request, null, spec.label, spec.origin);
@@ -2729,50 +2870,54 @@ function App() {
     reopenSpec(spec);
   }, [closedTabs, reopenSpec]);
 
-  const reconnectTerminal = useCallback((workspaceId: string) => {
+  const reconnectTerminal = useCallback(async (workspaceId: string) => {
     const terminal = terminalTabs.find((item) => item.id === workspaceId);
+    if (terminal?.cold) return connectColdTab(workspaceId);
     const spec = terminal?.reopen ?? (terminal && !terminal.remoteProtocol ? { kind: "local" as const, target: terminal.localTarget, label: terminal.label, savedId: terminal.savedId } : null);
     if (!spec) {
       setConnectionError("This tab cannot be reconnected automatically; reopen its saved session instead.");
       return;
     }
+    if (!await confirmGuarded(guardOf(workspaceId), `The connection of “${terminal?.label}” ends and starts again.`, "Reconnect")) return;
     if (spec.kind === "ssh") return void connectSsh(spec.request, null, spec.label, { ...spec.origin, replaces: workspaceId });
     closeTerminal(workspaceId);
     reopenSpec(spec);
-  }, [closeTerminal, connectSsh, reopenSpec, terminalTabs]);
+  }, [closeTerminal, connectColdTab, connectSsh, guardOf, reopenSpec, terminalTabs]);
 
-  const openSessionGroup = useCallback(async (path: string, onlyIds?: string[]) => {
+  /** Opens sessions with a progress list. New servers are reviewed once for all of them. */
+  const openSessions = useCallback(async (title: string, members: GroupMember[]) => {
     if (groupRun?.running) {
       setConnectionError("A session group is already opening. Cancel it before starting another.");
       return;
     }
-    const members = savedSessions.filter((session) => session.protocol === "SSH" && inFolder(normalizeFolder(session.folder, "Unfiled"), path) && (!onlyIds || onlyIds.includes(session.id)));
-    if (members.length === 0) {
-      setSessionNotice(`No saved SSH sessions in "${path}".`);
-      return;
-    }
+    groupMembersRef.current = new Map(members.map((member) => [memberId(member), member]));
     groupCancelRef.current = false;
     const update = (id: string, patch: Partial<GroupRunItem>) => setGroupRun((current) => current && { ...current, items: current.items.map((item) => item.id === id ? { ...item, ...patch } : item) });
-    setGroupRun({ folder: path, running: true, items: members.map((session) => ({ id: session.id, name: session.name, status: "queued" })) });
+    setGroupRun({ folder: title, running: true, items: members.map((member) => ({ id: memberId(member), name: member.session.name, status: "queued" })) });
     let catalog = savedSessions;
     let pending = members;
     while (pending.length > 0) {
       const refused = new Set<string>();
       const reviews = new Map<string, { key: SshHostKeyInspection; sessions: SavedSession[] }>();
-      await runBounded(pending, GROUP_OPEN_CONCURRENCY, async (session) => {
-        update(session.id, { status: "connecting" });
-        const result = await connectSavedSession(session, false, catalog);
+      await runBounded(pending, GROUP_OPEN_CONCURRENCY, async (member) => {
+        const { session, tabId } = member;
+        const id = memberId(member);
+        update(id, { status: "connecting" });
+        if (tabId) connectingInPlaceRef.current.add(session.id);
+        const answer = await connectSavedSession(session, false, catalog);
+        if (tabId) connectingInPlaceRef.current.delete(session.id);
+        const result = answer ?? (tabId && terminalTabsRef.current.some((tab) => tab.id === tabId && tab.cold) ? { message: "It could not be opened." } : undefined);
         const key = result?.observedHostKey;
         const owner = key && hostKeyOwner(key, session, catalog);
         if (owner) {
-          const id = JSON.stringify([key.host, key.port, key.fingerprint]);
-          const review = reviews.get(id) ?? { key, sessions: [] };
+          const server = JSON.stringify([key.host, key.port, key.fingerprint]);
+          const review = reviews.get(server) ?? { key, sessions: [] };
           if (!review.sessions.includes(owner)) review.sessions.push(owner);
-          reviews.set(id, review);
-          refused.add(session.id);
+          reviews.set(server, review);
+          refused.add(id);
         }
-        update(session.id, owner ? { status: "new server", error: result } : result ? { status: "failed", error: result } : { status: "connected" });
-      }, () => groupCancelRef.current, (session) => update(session.id, { status: "cancelled" }));
+        update(id, owner ? { status: "new server", error: result } : result ? { status: "failed", error: result } : { status: "connected" });
+      }, () => groupCancelRef.current, (member) => update(memberId(member), { status: "cancelled" }));
       if (refused.size === 0 || groupCancelRef.current) break;
       // Servers seen for the first time: ask once for the whole group, then continue.
       setConnectionError(null);
@@ -2783,13 +2928,73 @@ function App() {
         setConnectionError(String(error));
         break;
       }
-      pending = catalog.filter((session) => refused.has(session.id));
+      pending = pending.filter((member) => refused.has(memberId(member))).flatMap((member) => {
+        const session = catalog.find(({ id }) => id === member.session.id);
+        return session ? [{ ...member, session }] : [];
+      });
     }
     // Nothing left to act on: the connected tabs speak for themselves.
     setGroupRun((current) => current?.items.some((item) => item.status !== "connected")
       ? { ...current, running: false, items: current.items.map((item) => item.status === "new server" ? { ...item, status: "failed" } : item) }
       : null);
   }, [connectSavedSession, groupRun?.running, reviewSavedHostKeys, savedSessions]);
+  const openSessionGroup = useCallback(async (path: string) => {
+    const members = savedSessions.filter((session) => session.protocol === "SSH" && inFolder(normalizeFolder(session.folder, "Unfiled"), path));
+    if (members.length === 0) return setSessionNotice(`No saved SSH sessions in "${path}".`);
+    await openSessions(path, members.map((session) => ({ session })));
+  }, [openSessions, savedSessions]);
+
+  const openChosenSessions = useCallback(async (title: string, { ids, split, reuse, broadcast }: GroupChoice) => {
+    const sessions = ids.flatMap((id) => savedSessionsRef.current.find((session) => session.id === id) ?? []);
+    const members: GroupMember[] = [];
+    if (split) {
+      const waiting: WorkspaceTerminal[] = [];
+      const shown = sessions.map((session) => {
+        const open = reuse ? openTabOf(session.id) : undefined;
+        if (open) return open.id;
+        const tab = coldTab(session);
+        waiting.push(tab);
+        members.push({ session, tabId: tab.id });
+        return tab.id;
+      });
+      stopBroadcast();
+      terminalTabsRef.current = [...terminalTabsRef.current, ...waiting];
+      setTerminalTabs((tabs) => [...tabs, ...waiting]);
+      changeLayouts((current) => showGrid(current, shown));
+      enterPane(shown[0]);
+    } else members.push(...sessions.filter((session) => !reuse || !openTabOf(session.id)).map((session) => ({ session })));
+    if (members.length > 0) await openSessions(title, members);
+    if (!broadcast) return;
+    const chosen = split ? layoutTerminalIds(tabLayoutsRef.current.shown) : terminalTabsRef.current.filter((tab) => ids.includes(tab.savedId ?? tab.profileId ?? "")).map(({ id }) => id);
+    // Only prepared: guarded sessions are left out, and the user still has to start it.
+    setBroadcastTargetIds(chosen.filter((id) => terminalTabsRef.current.some((tab) => tab.id === id && !tab.cold && hasTerminal(tab.remoteProtocol)) && !guardOf(id)));
+    stopBroadcast();
+    setBroadcastOpen(true);
+  }, [changeLayouts, enterPane, guardOf, openSessions, stopBroadcast]);
+
+  /** Opens the tabs of a workspace. They wait for the user, or connect at once. */
+  const openWorkspaceTabs = useCallback(async (workspace: Workspace, closeOthers: boolean): Promise<boolean> => {
+    const { tabs, splits, active, missing } = openWorkspace(workspace, savedSessionsRef.current);
+    if (!active) {
+      setConnectionError(`The sessions of “${workspace.name}” were deleted, so it has nothing to open.`);
+      return false;
+    }
+    if (closeOthers && !await requestClose(terminalTabsRef.current.filter((tab) => !tab.pinned).map(({ id }) => id))) return false;
+    // A plain local shell asks nothing, so it starts right away.
+    const added = workspace.cold ? tabs : tabs.map((tab): WorkspaceTerminal => tab.remoteProtocol || tab.savedId ? tab : { ...tab, cold: undefined, status: "starting" });
+    const arrange = (current: WorkspaceTerminal[]) => { const all = [...current, ...added]; return [...all.filter((tab) => tab.pinned), ...all.filter((tab) => !tab.pinned)]; };
+    terminalTabsRef.current = arrange(terminalTabsRef.current);
+    setTerminalTabs(arrange);
+    changeLayouts((current) => ({ ...current, parked: [...current.parked, ...splits] }));
+    showTerminalTab(active);
+    if (missing.length > 0) setSessionNotice(`Not opened because their sessions were deleted: ${missing.join(", ")}.`);
+    if (!workspace.cold) void openSessions(workspace.name, tabs.flatMap((tab) => {
+      const session = savedSessionsRef.current.find(({ id }) => id === (tab.savedId ?? tab.profileId));
+      return session ? [{ session, tabId: tab.id }] : [];
+    }).slice());
+    return true;
+  }, [changeLayouts, openSessions, requestClose, showTerminalTab]);
+  const captureTabs = useCallback((name: string, cold: boolean) => captureWorkspace(name, cold, terminalTabsRef.current, tabLayoutsRef.current, activeTerminalIdRef.current, new Set(savedSessionsRef.current.map(({ id }) => id)), (id) => localFolder(terminalInstancesRef.current.get(id)?.terminal)), []);
 
   const launchGroupCheckedRef = useRef(false);
   useEffect(() => {
@@ -2805,34 +3010,36 @@ function App() {
     }).catch((error) => setConnectionError(`Could not read launch arguments: ${String(error)}`));
   }, [openSessionGroup, savedSessions]);
 
-  useEffect(() => {
-    if (!restoreTabs || !tabsRestoredRef.current) return;
-    const tabs: RestorableTab[] = terminalTabs.flatMap((terminal): RestorableTab[] => {
-      if (terminal.savedId) return [{ savedId: terminal.savedId, label: terminal.label }];
-      const target = terminal.localTarget;
-      if (terminal.remoteProtocol || target.type !== "default" || target.environment?.length || target.startupCommand) return [];
-      return [{ shell: target.shell, cwd: target.cwd, label: terminal.label }];
-    });
-    writeUiPref("restoreTabsList", JSON.stringify(tabs.slice(0, 20)));
-  }, [restoreTabs, terminalTabs]);
+  const rememberTabs = useCallback(() => {
+    if (restoreTabs && tabsRestoredRef.current) writeUiPref("lastTabs", JSON.stringify(captureTabs("Last tabs", false).workspace));
+  }, [captureTabs, restoreTabs]);
+  useEffect(rememberTabs, [rememberTabs, tabLayouts, terminalTabs]);
 
   useEffect(() => {
     if (tabsRestoredRef.current || !sessionsLoadedRef.current) return;
     tabsRestoredRef.current = true;
     if (!restoreTabs) return;
-    const saved = parseRestoredTabs(readUiPref("restoreTabsList"));
-    // The app always starts with one plain shell; let it stand in for the first saved plain shell.
-    let plainShells = terminalTabsRef.current.filter((terminal) => !terminal.remoteProtocol && !terminal.savedId).length;
-    const sessionsToOpen: SavedSession[] = [];
-    for (const tab of saved) {
-      if ("savedId" in tab) {
-        const session = savedSessions.find((item) => item.id === tab.savedId);
-        if (session) sessionsToOpen.push(session);
-      } else if (plainShells > 0) plainShells -= 1;
-      else startNewTerminal({ type: "default", shell: tab.shell, cwd: tab.cwd }, tab.label);
-    }
-    void runBounded(sessionsToOpen, GROUP_OPEN_CONCURRENCY, async (session) => { await connectSavedSession(session); }, () => false, () => undefined);
-  }, [connectSavedSession, restoreTabs, savedSessions, startNewTerminal]);
+    const last = parseLastTabs(readUiPref("lastTabs"), readUiPref("restoreTabsList"));
+    if (!last || last.tabs.length === 0) return;
+    // The app always starts with one plain shell, which the restored tabs replace.
+    const first = terminalTabsRef.current.filter((terminal) => !terminal.remoteProtocol && !terminal.savedId).map(({ id }) => id);
+    void openWorkspaceTabs(last, false).then((opened) => {
+      if (!opened) return;
+      dropTerminals(first);
+      setClosedTabs([]);
+    });
+  }, [dropTerminals, openWorkspaceTabs, restoreTabs, savedSessions]);
+
+  const interfaceSize = settings.appearance.interfaceSize ?? 100;
+  useEffect(() => {
+    if (IS_TAURI) void invoke("window_set_size_of_interface", { percent: interfaceSize }).catch(() => undefined);
+  }, [interfaceSize]);
+
+  // Closing the window asks here first, so the native side has to know when.
+  const asksBeforeQuit = terminalTabs.some((tab) => tab.remoteProtocol && (tab.status === "connected" || tab.status === "reconnecting") && (!settings.general.closeWithoutAsking || environmentOfTab(tab)?.guarded));
+  useEffect(() => {
+    if (IS_TAURI) void invoke("app_ask_before_quit", { ask: asksBeforeQuit }).catch(() => undefined);
+  }, [asksBeforeQuit]);
 
   const writeToExplicitTargets = useCallback(async (targets: MacroTargetBinding[], data: string) => {
     const beforeSend = () => {
@@ -2846,6 +3053,8 @@ function App() {
   }, [writeTerminalInput]);
 
   const runMacro = useCallback(async (record: MacroRecord, targetIds: string[]) => {
+    const names = targetIds.filter(guardOf).map((id) => terminalTabsRef.current.find((terminal) => terminal.id === id)?.label);
+    if (names.length > 0 && !await confirmGuarded(targetIds.map(guardOf).find(Boolean), `The macro “${record.title}” types in ${names.join(", ")}.`, "Run macro")) return;
     if (macroRunRef.current) {
       setConnectionError("A macro is already running. Cancel it before starting another one.");
       return;
@@ -2955,7 +3164,7 @@ function App() {
         setConnectionError(`Macro “${record.title}” stopped: ${String(error)}. Earlier actions or other targets may have received input; check before retrying.`);
       }
     }
-  }, [connectSavedSession, savedSessions, showTerminalTab, writeToExplicitTargets]);
+  }, [guardOf, connectSavedSession, savedSessions, showTerminalTab, writeToExplicitTargets]);
 
   const cancelMacro = useCallback(() => {
     if (!macroRun) return;
@@ -3071,6 +3280,7 @@ function App() {
     if (!editingRemoteFile) return;
     if (!editingRemoteFile.stillConnected()) throw new Error("The SSH connection changed or closed. Reopen the file before saving.");
     const sessionId = editingRemoteFile.sessionId;
+    if (!await confirmServerRisk(`${editingRemoteFile.document.path} is replaced on the server.`, "Save", sessionId)) throw new Error("The file was not saved.");
     const saved = await invoke<RemoteTextDocument>("ssh_save_remote_text_file", {
       terminalId: sessionId,
       path: editingRemoteFile.document.path,
@@ -3084,12 +3294,13 @@ function App() {
       setConnectionError(null);
       void loadRemoteDirectory(remotePath);
     }
-  }, [editingRemoteFile, loadRemoteDirectory, remotePath]);
+  }, [confirmServerRisk, editingRemoteFile, loadRemoteDirectory, remotePath]);
 
   const saveRemoteTextFileAs = useCallback(async (path: string, content: string, encoding: RemoteTextDocument["encoding"], overwrite: boolean) => {
     if (!editingRemoteFile) return;
     if (!editingRemoteFile.stillConnected()) throw new Error("The SSH connection changed or closed. Reopen the file before saving.");
     const sessionId = editingRemoteFile.sessionId;
+    if (overwrite && !await confirmServerRisk(`${path} is replaced on the server.`, "Save", sessionId)) throw new Error("The file was not saved.");
     const saved = await invoke<RemoteTextDocument>("ssh_save_remote_text_file_as", {
       terminalId: sessionId,
       path,
@@ -3103,7 +3314,7 @@ function App() {
       setConnectionError(null);
       void loadRemoteDirectory(remotePath);
     }
-  }, [editingRemoteFile, loadRemoteDirectory, remotePath]);
+  }, [confirmServerRisk, editingRemoteFile, loadRemoteDirectory, remotePath]);
 
   const reloadRemoteDirectory = useCallback(() => loadRemoteDirectory(remotePath), [loadRemoteDirectory, remotePath]);
   const fileActions = useFileActions({
@@ -3117,9 +3328,10 @@ function App() {
     reload: reloadRemoteDirectory,
     report: setConnectionError,
     notify: setSessionNotice,
+    confirmRisk: confirmServerRisk,
   });
   const { upload: startUpload, download: startDownload } = fileActions;
-  const ownEditor = useOwnEditor({ editor: settings.files.editor, report: setConnectionError, notify: setSessionNotice });
+  const ownEditor = useOwnEditor({ editor: settings.files.editor, report: setConnectionError, notify: setSessionNotice, confirmRisk: confirmServerRisk });
   const dragOut = useDragOut({ sessionId: remoteSessionId, report: setConnectionError, notify: setSessionNotice });
   const goToTerminalFolder = useTerminalFolder({
     sessionId: remoteSessionId,
@@ -3608,7 +3820,12 @@ function App() {
     if (!IS_TAURI) return;
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
-    void listen<"close-remote-editor" | "closing">("app://shutdown", ({ payload }) => {
+    void listen<"close-remote-editor" | "closing" | "ask">("app://shutdown", ({ payload }) => {
+      if (payload === "ask") {
+        void askBeforeClosing(undefined, true).then((agreed) => { if (agreed) void invoke("app_quit"); });
+        return;
+      }
+      rememberTabs();
       if (payload === "close-remote-editor") {
         setRemoteEditorQuitBlocked(true);
         return;
@@ -3625,7 +3842,7 @@ function App() {
       if (!disposed) setConnectionError(`Shutdown status updates are unavailable: ${String(error)}`);
     });
     return () => { disposed = true; unlisten?.(); };
-  }, [setBroadcast]);
+  }, [askBeforeClosing, rememberTabs, setBroadcast]);
 
   useEffect(() => {
     if (!IS_TAURI) return;
@@ -3749,6 +3966,12 @@ function App() {
         if (terminalInstancesRef.current.get(selectedTerminalId)?.terminal.hasSelection()) void copyTerminalSelection();
         return;
       }
+      if (!mac && matchesShortcut(event, fullScreenShortcut())) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleFullScreen();
+        return;
+      }
       if (matchesShortcut(event, TWO_PANELS_SHORTCUT)) {
         event.preventDefault();
         event.stopPropagation();
@@ -3820,7 +4043,7 @@ function App() {
       }
       if (matches(settings.keyboard.closeTab)) {
         event.preventDefault();
-        closeTerminal(selectedTerminalId);
+        void requestClose([selectedTerminalId]);
       }
       if (matches(settings.keyboard.nextTab)) {
         event.preventDefault();
@@ -3881,7 +4104,7 @@ function App() {
       window.removeEventListener("keydown", onTerminalKeyDown, true);
       window.removeEventListener("keydown", onPageKeyDown);
     };
-  }, [changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminal, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
+  }, [setTerminalLayout, changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestClose, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
 
   const rowFolder = (row: SessionListItem) => normalizeFolder(row.folder, "Unfiled");
   const remoteFolders = useMemo(() => folderTree(sessionRows.filter((row) => row.type !== "LOCAL").map((row) => normalizeFolder(row.folder, "Unfiled")), createdFolders), [createdFolders, sessionRows]);
@@ -3928,8 +4151,8 @@ function App() {
     if (parent) setCollapsedFolders((current) => new Set([...current].filter((folder) => !inFolder(parent, folder))));
   };
 
-  /** Gives every folder and session below `from` its new place. */
-  const relocateFolder = async (from: string, place: (folder: string) => string) => {
+  /** Gives every folder and session below `from` its new place. A deleted folder takes its environment and icon along. */
+  const relocateFolder = async (from: string, place: (folder: string) => string, keepMarks = true) => {
     const groups = new Map<string, string[]>();
     for (const row of sessionRows) {
       if (row.type === "LOCAL" || !row.id || !inFolder(rowFolder(row), from)) continue;
@@ -3939,6 +4162,8 @@ function App() {
     try {
       for (const [folder, ids] of groups) await moveSessions(ids, folder);
       const renamed = (folders: Iterable<string>) => [...new Set([...folders].map((folder) => inFolder(folder, from) ? place(folder) : folder).filter(Boolean))];
+      const marks = settingsRef.current.folderMarks;
+      if (marks && Object.keys(marks).some((folder) => inFolder(folder, from))) await saveSettingsPart({ folderMarks: movedMarks(marks, from, keepMarks ? place : () => "") });
       setCreatedFolders(renamed);
       setCollapsedFolders((current) => new Set(renamed(current)));
       const pinned = renamed(pinnedGroups);
@@ -3966,7 +4191,14 @@ function App() {
     const parent = path.split("/").slice(0, -1).join("/");
     const total = remoteFolders.find((folder) => folder.path === path)?.total ?? 0;
     if (total > 0 && !await confirmAction(`Delete the folder “${path}”? Its ${total} session${total === 1 ? "" : "s"} will move to “${parent || "Unfiled"}”.`)) return;
-    await relocateFolder(path, () => parent);
+    if (!await confirmGuarded(folderValue(settings.folderMarks, path, "environment"), `The folder “${path}” is deleted. Its sessions lose this mark unless “${parent || "Unfiled"}” has it too.`, "Delete")) return;
+    await relocateFolder(path, () => parent, false);
+  };
+
+  const chooseConfigFile = async () => {
+    const file = await promptText("SSH config file whose hosts appear in the list. MobaRust reads it and never changes it.", sshConfigPath || "~/.ssh/config");
+    if (!file?.trim()) return;
+    await chooseSshConfig(file.trim()).catch((error) => setConnectionError(`The SSH config could not be read: ${String(error)}`));
   };
 
   const treeMenuItems = (menu: TreeMenu): MenuItem[] => {
@@ -3974,6 +4206,11 @@ function App() {
       { label: "New session…", onSelect: () => setQuickConnect({}) },
       { label: "New folder…", onSelect: () => void createFolder() },
       { label: "Edit several sessions…", disabled: savedSessions.length === 0, onSelect: () => setBatchEditorOpen(true) },
+      { label: "Open several sessions…", disabled: savedSessions.length === 0 || groupRunning, onSelect: () => setGroupPickScope({ path: null }) },
+    ];
+    if (menu.kind === "folder" && menu.path === CONFIG_GROUP) return [
+      { label: "Choose another file…", onSelect: () => void chooseConfigFile() },
+      { label: "Hide this group", onSelect: () => void chooseSshConfig("") },
     ];
     if (menu.kind === "folder") {
       const { path } = menu;
@@ -3981,8 +4218,10 @@ function App() {
       const sshCount = sessionRows.filter((row) => row.type === "SSH" && inFolder(rowFolder(row), path)).length;
       return [
         { label: `Open all (${sshCount})`, disabled: sshCount === 0 || groupRunning, onSelect: () => void openSessionGroup(path) },
+        { label: "Choose what to open…", disabled: sshCount === 0 || groupRunning, onSelect: () => setGroupPickScope({ path, ids: savedSessions.filter((session) => session.protocol === "SSH" && inFolder(normalizeFolder(session.folder, "Unfiled"), path)).map(({ id }) => id) }) },
         { label: "New session here…", onSelect: () => setQuickConnect({ folder: path === "Unfiled" ? undefined : path }) },
         ...(path === "Unfiled" ? [] : [{ label: "New folder inside…", onSelect: () => void createFolder(path) }]),
+        { label: "Environment and icon…", onSelect: () => setMarkedFolder(path) },
         { label: "Rename or move folder…", onSelect: () => void renameFolder(path) },
         { label: "Sort by name", disabled: !rows.some((id) => sessionOrder.includes(id)), onSelect: () => setSessionOrder((order) => order.filter((id) => !rows.includes(id))) },
         ...(path === "Unfiled" ? [] : [{ label: "Delete folder…", onSelect: () => void deleteFolder(path) }]),
@@ -3991,6 +4230,14 @@ function App() {
     const { id } = menu;
     const row = sessionRows.find((item) => item.id === id);
     const session = savedSessions.find((item) => item.id === id);
+    const opening = (target: SavedSession): MenuItem[] => openTabOf(id)
+      ? [{ label: "Show its tab", onSelect: () => void openSavedSession(target) }, { label: "Open another", hint: "middle click", onSelect: () => void openAnother(target) }]
+      : [{ label: target.protocol === "LOCAL" ? "Open" : "Connect", onSelect: () => void openSavedSession(target) }];
+    const hosted = configSessions.find((item) => item.id === id);
+    if (hosted) return [
+      ...opening(hosted),
+      { label: "Save as a session", separated: true, disabled: savedSessions.some((item) => item.id === id), onSelect: () => void invoke("session_save", { session: hosted }).then(() => { refreshSavedSessions(); setSessionNotice(`Saved ${hosted.name}. It no longer follows the SSH config.`); }, (error) => setConnectionError(`The session could not be saved: ${String(error)}`)) },
+    ];
     if (!row || !session) return [];
     if (menu.kind === "move") return [
       { label: "New folder…", onSelect: () => void askFolder("Name of the new folder").then((folder) => { if (folder) void moveSessionTo(id, folder); }) },
@@ -4004,7 +4251,7 @@ function App() {
     });
     const credentialId = session.auth.kind === "password" ? session.auth.credentialRef.trim() : "";
     return [
-      { label: row.type === "LOCAL" ? "Open" : "Connect", onSelect: () => void openSavedSession(session) },
+      ...opening(session),
       { label: "Edit…", onSelect: () => setEditingSession(session) },
       ...(credentialId ? [{ label: "Show password", onSelect: () => void showSavedPassword(credentialId).catch((error) => setConnectionError(`The password could not be shown: ${String(error)}`)) }] : []),
       { label: "Duplicate…", onSelect: () => void duplicateSavedSession(session).catch((error) => setConnectionError(`The session could not be copied: ${String(error)}`)) },
@@ -4036,31 +4283,40 @@ function App() {
     });
     return recentOnly ? matching.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(matching, sessionOrder);
   }, [deferredSearch, favoritesOnly, recentOnly, sessionOrder, sessionRows]);
+  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : configSessions.map(toSessionListItem).filter((row) => `${row.name} ${row.detail}`.toLowerCase().includes(deferredSearch.toLowerCase())), [configSessions, deferredSearch, favoritesOnly, recentOnly]);
+  // A string, so that the list is only built again when another session opens or closes.
+  const openKey = terminalTabs.filter((tab) => tab.status !== "closed" && tab.status !== "error").flatMap((tab) => tab.savedId ?? tab.profileId ?? []).sort().join(" ");
+  const openCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const id of openKey.split(" ").filter(Boolean)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  }, [openKey]);
   const shownFolders = search || favoritesOnly || recentOnly ? NO_FOLDERS : createdFolders;
   const localSessionCount = filteredSessions.filter((session) => session.type === "LOCAL").length;
   const remoteSessionCount = filteredSessions.filter((session) => session.type !== "LOCAL").length;
   // The session tree can hold thousands of imported rows: rebuild it only when its data changes, not on every app render.
-  const sessionActionsRef = useRef({ savedSessions, openSavedSession, openSavedLocalSession, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup });
+  const sessionActionsRef = useRef({ openSavedSession, openAnother, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup });
   useEffect(() => {
-    sessionActionsRef.current = { savedSessions, openSavedSession, openSavedLocalSession, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup };
+    sessionActionsRef.current = { openSavedSession, openAnother, startNewTerminal, deleteSavedSession, toggleFavorite, openSessionGroup };
   });
   const groupRunning = Boolean(groupRun?.running);
   const activeSavedId = activeTerminal?.savedId ?? activeTerminal?.profileId;
-  const sessionTree = useMemo(() => <>
+  const folderMarks = settings.folderMarks;
+  const sessionTree = useMemo(() => {
+    const saved = new Map(savedSessions.map((session) => [session.id, session]));
+    const rowOf = (row: SessionListItem) => {
+      const session = saved.get(row.id ?? "");
+      const actions = sessionActionsRef;
+      return <SessionRow key={row.id ?? row.name} {...row} active={row.id === activeSavedId} accent={sessionAccents.get(row.id ?? "")} icon={iconOf(session, folderMarks)} environment={environmentOf(session, folderMarks)} open={openCounts.get(row.id ?? "") ?? 0}
+        onSelect={() => { if (session) void actions.current.openSavedSession(session); else actions.current.startNewTerminal(); }}
+        onOpenAnother={session && (() => void actions.current.openAnother(session))}
+        onEdit={session && (() => setEditingSession(session))}
+        onDelete={session && (() => void actions.current.deleteSavedSession(session))}
+        onToggleFavorite={() => void actions.current.toggleFavorite(row)} />;
+    };
+    return <>
             {localSessionCount > 0 && <div className="folder-heading"><ChevronDown size={13} /> Local terminals <span>{localSessionCount}</span></div>}
-            {filteredSessions.filter((session) => session.type === "LOCAL").map((session) => (
-              <SessionRow key={session.id ?? session.name} {...session} active={session.id === activeSavedId} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
-                const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                if (saved) sessionActionsRef.current.openSavedLocalSession(saved);
-                else sessionActionsRef.current.startNewTerminal();
-              }} onEdit={session.id ? () => {
-                const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                if (saved) setEditingSession(saved);
-              } : undefined} onDelete={session.id ? () => {
-                const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                if (saved) void sessionActionsRef.current.deleteSavedSession(saved);
-              } : undefined} onToggleFavorite={() => void sessionActionsRef.current.toggleFavorite(session)} />
-            ))}
+            {filteredSessions.filter((session) => session.type === "LOCAL").map(rowOf)}
             {(remoteSessionCount > 0 || shownFolders.length > 0) && <div className="folder-heading muted-folder"><ChevronDown size={13} /> Servers <span>{remoteSessionCount}</span></div>}
             {(() => {
               const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "FTP" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
@@ -4079,24 +4335,29 @@ function App() {
                 items.push({ key: `folder:${node.path}`, height: FOLDER_ITEM_HEIGHT, depth: node.depth, node: (
                 <div className="folder-heading nested-folder" data-folder={node.path} style={{ "--folder-hue": groupHue(node.path) } as CSSProperties}>
                   <button type="button" className="folder-toggle" aria-expanded={!collapsed} title={node.path} onClick={() => setCollapsedFolders((current) => { const next = new Set(current); if (next.has(node.path)) next.delete(node.path); else next.add(node.path); return next; })}>
-                    {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}<Folder size={12} /> <span className="folder-name">{node.name}</span>
+                    {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}{folderValue(folderMarks, node.path, "icon") ? <SessionIcon name={folderValue(folderMarks, node.path, "icon")!} size={13} /> : <Folder size={12} />} <span className="folder-name">{node.name}</span>
                   </button>
-                  {sshCount > 0 && <button type="button" className="folder-open-all" aria-label={`Open all ${sshCount} SSH sessions in ${node.path}`} title={`Open all ${sshCount} SSH session${sshCount === 1 ? "" : "s"} (${GROUP_OPEN_CONCURRENCY} at a time)`} disabled={groupRunning} onClick={() => void sessionActionsRef.current.openSessionGroup(node.path, ids)}><Play size={11} /></button>}
+                  {folderMarks?.[node.path]?.environment?.label && <EnvironmentLabel short environment={folderMarks[node.path].environment!} />}
+                  {sshCount > 0 && <button type="button" className="folder-open-all" aria-label={`Open all ${sshCount} SSH sessions in ${node.path}`} title={`Open all ${sshCount} SSH session${sshCount === 1 ? "" : "s"} (${GROUP_OPEN_CONCURRENCY} at a time)`} disabled={groupRunning} onClick={() => void sessionActionsRef.current.openSessionGroup(node.path)}><Play size={11} /></button>}
                   {sshCount > 1 && <button type="button" className="folder-open-all" aria-label={`Choose sessions to open in ${node.path}`} title="Choose sessions to open" disabled={groupRunning} onClick={() => setGroupPickScope({ path: node.path, ids })}><ListChecks size={11} /></button>}
                   <button type="button" className={`folder-open-all folder-pin ${pinnedGroups.includes(node.path) ? "selected" : ""}`} aria-pressed={pinnedGroups.includes(node.path)} aria-label={`${pinnedGroups.includes(node.path) ? "Unpin" : "Pin"} group ${node.path}`} title={pinnedGroups.includes(node.path) ? "Unpin group" : "Pin group to the top"} onClick={() => togglePinnedGroup(node.path)}><Star size={11} fill={pinnedGroups.includes(node.path) ? "currentColor" : "none"} /></button>
                   <span>{node.total}</span>
                 </div>) });
-                for (const session of sessions) items.push({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: node.depth, node: (
-                  <SessionRow {...session} active={session.id === activeSavedId} accent={sessionAccents.get(session.id ?? "")} onSelect={() => {
-                    const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                    if (saved) void sessionActionsRef.current.openSavedSession(saved);
-                  }} onEdit={session.id ? () => {
-                    const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                    if (saved) setEditingSession(saved);
-                  } : undefined} onDelete={session.id ? () => {
-                    const saved = sessionActionsRef.current.savedSessions.find((item) => item.id === session.id);
-                    if (saved) void sessionActionsRef.current.deleteSavedSession(saved);
-                  } : undefined} onToggleFavorite={() => void sessionActionsRef.current.toggleFavorite(session)} />) });
+                for (const session of sessions) items.push({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: node.depth, node: rowOf(session) });
+              }
+              if (configRows.length > 0) {
+                const collapsed = folded.has(CONFIG_GROUP);
+                items.push({ key: "ssh-config", height: FOLDER_ITEM_HEIGHT, depth: 0, node: (
+                  <div className="folder-heading nested-folder" data-folder={CONFIG_GROUP}>
+                    <button type="button" className="folder-toggle" aria-expanded={!collapsed} title={`Hosts of ${sshConfigPath}. They follow the file and are not saved.`} onClick={() => setCollapsedFolders((current) => { const next = new Set(current); if (!next.delete(CONFIG_GROUP)) next.add(CONFIG_GROUP); return next; })}>
+                      {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}<FileText size={12} /> <span className="folder-name">SSH config</span>
+                    </button>
+                    <span>{configRows.length}</span>
+                  </div>) });
+                if (!collapsed) for (const row of configRows) {
+                  const session = configSessions.find(({ id }) => id === row.id)!;
+                  items.push({ key: `config:${row.id}`, height: SESSION_ITEM_HEIGHT, depth: 0, node: <SessionRow {...row} active={row.id === activeSavedId} open={openCounts.get(row.id ?? "") ?? 0} onSelect={() => void sessionActionsRef.current.openSavedSession(session)} onOpenAnother={() => void sessionActionsRef.current.openAnother(session)} /> });
+                }
               }
               const pinned = pinnedGroups.filter((path) => nodes.some((node) => node.path === path));
               return <>
@@ -4105,7 +4366,7 @@ function App() {
                   const count = ids.length;
                   return <div key={path} className="pinned-group" style={{ "--folder-hue": groupHue(path) } as CSSProperties}>
                     <Star size={11} fill="currentColor" aria-hidden="true" /><span className="pinned-group-name" title={path}>{path}</span>
-                    {count > 0 && <button type="button" className="folder-open-all" aria-label={`Open all ${count} SSH sessions in pinned group ${path}`} title={`Open all ${count} (${GROUP_OPEN_CONCURRENCY} at a time)`} disabled={groupRunning} onClick={() => void sessionActionsRef.current.openSessionGroup(path, ids)}><Play size={11} /></button>}
+                    {count > 0 && <button type="button" className="folder-open-all" aria-label={`Open all ${count} SSH sessions in pinned group ${path}`} title={`Open all ${count} (${GROUP_OPEN_CONCURRENCY} at a time)`} disabled={groupRunning} onClick={() => void sessionActionsRef.current.openSessionGroup(path)}><Play size={11} /></button>}
                     {count > 1 && <button type="button" className="folder-open-all" aria-label={`Choose sessions to open in pinned group ${path}`} title="Choose sessions to open" disabled={groupRunning} onClick={() => setGroupPickScope({ path, ids })}><ListChecks size={11} /></button>}
                     <span className="pinned-group-count">{count}</span>
                   </div>;
@@ -4113,7 +4374,8 @@ function App() {
                 <VirtualRows items={items} />
               </>;
             })()}
-  </>, [activeSavedId, collapsedFolders, filteredSessions, groupRunning, localSessionCount, pinnedGroups, remoteSessionCount, search, sessionAccents, shownFolders, togglePinnedGroup]);
+    </>;
+  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const activeTunnelCount = tunnels.filter((tunnel) => !["stopped", "failed"].includes(tunnel.state)).length;
   const sshTerminals = terminalTabs.flatMap(({ id, label, remoteProtocol: protocol, remoteSessionId: sessionId, savedId, status, pinnedLabel, unsaved }): MonitoredTerminal[] => protocol === "ssh" && sessionId ? [{ id, label: savedSessions.find((session) => session.id === savedId)?.name ?? (!pinnedLabel && unsaved?.kind === "ssh" ? `${unsaved.request.username}@${unsaved.request.host}` : label), sessionId, connected: status === "connected" }] : []);
@@ -4162,8 +4424,42 @@ function App() {
     void handleTerminalPaste(id, nativeTerminalIdsRef.current.get(id) ?? null, readClipboardText, settings.general.confirmMultilinePaste);
   };
 
-  const tabMenuItems = (id: string, inTerminal?: boolean): MenuItem[] => {
+  const openAdministratorShell = async () => {
+    if (!await confirmAction("Windows asks for permission, then PowerShell opens in its own window. Everything typed there runs with full rights on this computer.", "Open PowerShell as administrator?", "Open")) return;
+    await invoke("terminal_open_administrator").catch((error) => setConnectionError(`The administrator window did not open: ${String(error)}`));
+  };
+  const lookOfTab = (tab: WorkspaceTerminal) => {
+    const options = tab.reopen?.kind === "ssh" ? tab.reopen.request.ssh : undefined;
+    const environment = environmentOfTab(tab);
+    const color = sessionAccentOptions[(tab.color as SessionAccent | undefined) ?? "default"]?.hue;
+    return {
+      hue: color ?? hueOf(environment) ?? sessionAccentOptions[sessionAccents.get(tab.savedId ?? tab.profileId ?? "") ?? "default"].hue ?? tab.hue,
+      notes: sshNotes(options),
+      meta: tab.cold ? "waiting" : tab.status !== "connected" ? tab.status : tab.remoteProtocol === "ssh" ? allowsOldAlgorithms(options) ? "weak" : null : tab.remoteProtocol ?? localShellLabel(tab.localTarget) ?? "local",
+      environment,
+      splitWith: neighborsOf(tabLayouts, tab.id).flatMap((id) => terminalTabs.find((other) => other.id === id)?.label ?? []),
+    };
+  };
+  const recentSessions = savedSessions.filter((session) => session.last_used_at).sort((first, second) => (second.last_used_at ?? 0) - (first.last_used_at ?? 0)).slice(0, 8).map((session) => ({ label: session.name, run: () => void openAnother(session) }));
+  const openNewTab = () => {
+    if (tabOptions.plus === "connection") return setQuickConnect({});
+    const session = tabOptions.plus === "same" && savedSessions.find(({ id }) => id === (activeTerminal?.savedId ?? activeTerminal?.profileId));
+    if (session) return void openAnother(session);
+    startNewTerminal(tabOptions.plus === "same" && activeTerminal && !activeTerminal.remoteProtocol ? activeTerminal.localTarget : undefined);
+  };
+  /** Why a pane beside the broadcast targets gets nothing. */
+  const leftOutBecause = (tab: WorkspaceTerminal) => {
+    const environment = environmentOfTab(tab);
+    const ready = tab.status === "connected" && hasTerminal(tab.remoteProtocol);
+    const why = tab.remoteProtocol === "ftp" ? "files only" : !hasTerminal(tab.remoteProtocol) ? "remote desktop" : !ready ? "not connected" : environment?.guarded ? environment.label : "not chosen";
+    return { reason: `Does not receive: ${why}`, canAdd: ready && !broadcastPaused };
+  };
+  const setTabColor = (id: string, color: string | undefined) => setTerminalTabs((tabs) => tabs.map((tab) => tab.id === id ? { ...tab, color } : tab));
+  const tabMenuItems = (id: string, inTerminal?: boolean, choose?: "beside" | "color"): MenuItem[] => {
     const terminal = terminalTabs.find((item) => item.id === id);
+    const neighbors = neighborsOf(tabLayouts, id);
+    if (choose === "beside") return terminalTabs.filter((tab) => tab.id !== id && !neighbors.includes(tab.id)).map((tab) => ({ id: tab.id, label: tab.label, hint: tab.remoteHost ?? undefined, onSelect: () => putBeside(id, tab.id) }));
+    if (choose === "color") return Object.entries(sessionAccentOptions).map(([color, { label }]) => ({ label: color === "default" ? "As the session" : label, checked: (terminal?.color ?? "default") === color, onSelect: () => setTabColor(id, color === "default" ? undefined : color) }));
     const instance = terminalInstancesRef.current.get(id);
     return [
       ...(inTerminal ? [
@@ -4171,15 +4467,19 @@ function App() {
         { label: "Paste", hint: clipboardShortcut("V"), onSelect: () => pasteClipboard(id) },
         { label: "Command history…", hint: formatShortcut("Mod+Shift+H"), onSelect: () => setHistoryOpen(true) },
       ] : []),
-      { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), separated: true, onSelect: () => closeTerminal(id) },
-      { label: "Close other tabs", disabled: terminalTabs.length < 2, onSelect: () => closeOtherTerminals(id) },
+      { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), separated: true, onSelect: () => void requestClose([id]) },
+      { label: "Close other tabs", disabled: !terminalTabs.some((tab) => tab.id !== id && !tab.pinned), onSelect: () => void requestClose(terminalTabs.filter((tab) => tab.id !== id && !tab.pinned).map((tab) => tab.id)).then((closed) => { if (closed) showTerminalTab(id); }) },
       { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), disabled: closedTabs.length === 0, onSelect: () => reopenClosedTerminal() },
       ...(IS_TAURI && terminal?.unsaved ? [{ label: "Save this session…", separated: true, onSelect: () => void saveOpenTab(id) }] : []),
       { label: "Rename tab…", hint: formatShortcut("Mod+Shift+R"), separated: !terminal?.unsaved, onSelect: () => void renameTerminal(id) },
       ...(IS_TAURI && instance ? [{ label: terminal?.detached ? "Bring back to this window" : "Move to its own window", onSelect: () => toggleDetached(id) }] : []),
+      { label: "Put beside another tab…", disabled: terminalTabs.length - neighbors.length < 2, onSelect: () => setTabMenu({ id, x: tabMenu?.x ?? 0, y: tabMenu?.y ?? 0, choose: "beside" }) },
+      ...(neighbors.length > 0 ? [{ label: "Move to its own tab", onSelect: () => separatePane(id) }] : []),
+      { label: "Pin tab", checked: terminal?.pinned ?? false, onSelect: () => setTerminalTabs((tabs) => pinTab(tabs, id, !terminal?.pinned)) },
+      { label: "Color of the tab…", onSelect: () => setTabMenu({ id, x: tabMenu?.x ?? 0, y: tabMenu?.y ?? 0, choose: "color" }) },
       { label: "Move tab left", hint: formatShortcut("Ctrl+Shift+PageUp"), disabled: terminalTabs[0]?.id === id, onSelect: () => moveTerminal(id, -1) },
       { label: "Move tab right", hint: formatShortcut("Ctrl+Shift+PageDown"), disabled: terminalTabs[terminalTabs.length - 1]?.id === id, onSelect: () => moveTerminal(id, 1) },
-      { label: "Reconnect / restart", separated: true, onSelect: () => reconnectTerminal(id) },
+      { label: terminal?.cold ? "Connect" : "Reconnect / restart", separated: true, onSelect: () => void reconnectTerminal(id) },
       ...(terminal?.remoteProtocol === "ssh" && terminal.remoteSessionId && terminal.reopen?.kind === "ssh" ? [{ label: "New shell on this connection", onSelect: () => openSharedShell(id) }] : []),
       ...(IS_TAURI && instance ? terminalOutputItems(id) : []),
       { label: "Restore tabs on next launch", checked: restoreTabs, separated: true, onSelect: () => { setRestoreTabs(!restoreTabs); writeUiPref("restoreTabs", restoreTabs ? "0" : "1"); } },
@@ -4225,12 +4525,15 @@ function App() {
           <button className="topbar-command" onClick={() => startNewTerminal()} title="New local terminal"><TerminalIcon size={14} /> New terminal <kbd>{formatShortcut(settings.keyboard.newTerminal)}</kbd></button>
           <button className="topbar-command" onClick={() => setPaletteOpen(true)} title="Command palette"><Command size={14} /> Commands <kbd>{formatShortcut(settings.keyboard.commandPalette)}</kbd></button>
           <MenuButton className="topbar-command" label="Tools" items={[
+            { label: "Workspaces", onSelect: () => setWorkspacesOpen(true) },
             { label: "Macros", hint: formatShortcut(settings.keyboard.openMacros), onSelect: () => setMacrosOpen(true) },
             { label: "Snippets", onSelect: () => setSnippetsOpen(true) },
             { label: "Credential vault", onSelect: () => setCredentialsOpen(true) },
             { label: "SSH keys and known hosts", onSelect: () => setKeysOpen(true) },
             { label: "Network diagnostics", onSelect: () => setActiveView("diagnostics") },
             { label: "Audit history", onSelect: () => setActiveView("audit") },
+            { label: "Full screen", hint: formatShortcut(fullScreenShortcut()), onSelect: toggleFullScreen },
+            ...(navigator.platform.includes("Win") ? [{ label: "PowerShell as administrator…", onSelect: () => void openAdministratorShell() }] : []),
             { label: "Tips", onSelect: () => setTipsOpen(true) },
           ]}><Wrench size={14} /> Tools <ChevronDown size={12} /></MenuButton>
           <button className="theme-toggle" aria-label={`Switch to ${colorTheme === "dark" ? "light" : "dark"} mode`} title={`Switch to ${colorTheme === "dark" ? "light" : "dark"} mode`} disabled={themeSaving} onClick={() => void toggleTheme()}>
@@ -4276,10 +4579,13 @@ function App() {
             <div className="list-heading"><span>{recentOnly ? "Recent sessions" : favoritesOnly ? "Favorite sessions" : "Sessions"}</span><MenuButton buttonRef={batchEditorButtonRef} className="session-menu-button" label="Add, import and manage sessions" items={[
               { label: "New session…", onSelect: () => setQuickConnect({}) },
               { label: "New folder…", onSelect: () => void createFolder() },
-              { label: "Import from MobaXterm…", disabled: !!sessionListError, onSelect: () => setMobaXtermImportOpen(true) },
+              { label: "Import from MobaXterm, PuTTY, SecureCRT or CSV…", disabled: !!sessionListError, onSelect: () => setSessionImportOpen(true) },
               { label: "Import OpenSSH config…", disabled: !!sessionListError, onSelect: importOpenSshConfig },
               { label: "Import MobaRust export…", disabled: !!sessionListError, onSelect: importSessions },
               { label: "Export sessions…", disabled: !!sessionListError, onSelect: exportSessions },
+              { label: "Export as CSV…", disabled: !!sessionListError || savedSessions.length === 0, onSelect: () => void exportCsv() },
+              { label: sshConfigPath ? "SSH config group: choose another file…" : "Show the hosts of an SSH config…", separated: true, disabled: !IS_TAURI, onSelect: () => void chooseConfigFile() },
+              { label: "Open several sessions…", disabled: savedSessions.length === 0 || groupRunning, onSelect: () => setGroupPickScope({ path: null }) },
               { label: "Edit several sessions…", disabled: !IS_TAURI || !!sessionListError || savedSessions.length === 0, onSelect: () => setBatchEditorOpen(true) },
             ]}>Manage <ChevronDown size={12} /></MenuButton></div>
             {sessionListError && <div className="connect-error" role="alert">
@@ -4292,7 +4598,7 @@ function App() {
             {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.every((session) => session.protocol === "LOCAL") && !search && !favoritesOnly && !recentOnly && <div className="first-run">
               <strong>Add your servers</strong>
               <p>Bring the sessions you already have, or connect to one now.</p>
-              <button type="button" className="primary-button" onClick={() => setMobaXtermImportOpen(true)}>Import from MobaXterm</button>
+              <button type="button" className="primary-button" onClick={() => setSessionImportOpen(true)}>Import sessions</button>
               <button type="button" className="outline-button" onClick={importOpenSshConfig}>Import OpenSSH config</button>
               <button type="button" className="outline-button" onClick={() => setQuickConnect({})}>Connect to a server</button>
             </div>}
@@ -4346,26 +4652,10 @@ function App() {
 
               <section hidden={activeView !== "terminal"} className="terminal-card" aria-label="Terminal workspace">
                   <div className="terminal-toolbar">
-                    <div className="terminal-tab-strip" role="group" aria-label="Terminal sessions" onWheel={(event) => { if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY; }}>{terminalTabs.map((terminal) => {
-                      const selected = terminal.id === selectedTerminalId;
-                      const unseen = unseenTabs.has(terminal.id);
-                      const sshOptions = terminal.reopen?.kind === "ssh" ? terminal.reopen.request.ssh : undefined;
-                      const accent = sessionAccentOptions[sessionAccents.get(terminal.savedId ?? terminal.profileId ?? "") ?? "default"].hue ?? terminal.hue;
-                      return (
-                        <div key={terminal.id} className={`terminal-tab ${selected ? "selected" : ""} ${unseen ? "unseen" : ""}`} style={accent ? { "--tab-hue": accent } as CSSProperties : undefined} title={[terminal.label, terminal.remoteHost, ...sshNotes(sshOptions), unseen && "New output"].filter(Boolean).join(" · ")}
-                          onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeTerminal(terminal.id); } }}
-                          onContextMenu={(event) => { event.preventDefault(); setTabMenu({ id: terminal.id, x: event.clientX, y: event.clientY }); }}>
-                          <button type="button" className="terminal-tab-select" aria-pressed={selected} onClick={() => showTerminalTab(terminal.id)}>
-                            <span className={`terminal-tab-dot terminal-tab-dot-${terminal.status}`} />
-                            <span>{terminal.label}</span>
-                            <span className="terminal-tab-meta">{terminal.status === "connected" && terminal.remoteProtocol === "ssh" ? allowsOldAlgorithms(sshOptions) ? "weak" : null : terminal.status === "connected" ? terminal.remoteProtocol ?? localShellLabel(terminal.localTarget) ?? "local" : terminal.status}</span>
-                            {unseen && <span className="visually-hidden">New output</span>}
-                          </button>
-                          <button type="button" className="terminal-tab-close" aria-label={`Close ${terminal.label}`} title={`Close ${terminal.label}`} onClick={() => closeTerminal(terminal.id)}><X size={13} /></button>
-                        </div>
-                      );
-                    })}</div>
-                  <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /> Files</button>}<button type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Broadcast: type in several terminals at once" title="Type in several terminals at once" onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? `${activeBroadcastTargets.length} targets` : "Broadcast"}</button><button type="button" className="terminal-new-tab" aria-label="New terminal tab" title="New terminal tab" onClick={() => startNewTerminal()}><Plus size={14} /></button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><MenuButton label="More terminal actions" items={[
+                    <TabStrip tabs={terminalTabs} selectedId={selectedTerminalId} unseen={unseenTabs} options={tabOptions} lookOf={lookOfTab} recent={recentSessions}
+                      onOptions={(options) => { setTabOptions(options); writeTabOptions(options); }} onShow={showTerminalTab} onClose={(id) => void requestClose([id])} onMenu={(id, x, y) => setTabMenu({ id, x, y })} onDrop={dropTab}
+                      onNew={openNewTab} onNewShell={startExplicitShell} onNewConnection={() => setQuickConnect({})} />
+                  <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label="Files beside terminal" aria-pressed={sftpDockOpen} title="Files beside terminal" onClick={toggleSftpDock}><FolderOpen size={14} /> Files</button>}<button type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label="Broadcast: type in several terminals at once" title="Type in several terminals at once" onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? `${activeBroadcastTargets.length} target${activeBroadcastTargets.length === 1 ? "" : "s"}` : "Broadcast"}</button><button type="button" aria-label="Split terminal right" title="Split right" onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label="Split terminal down" title="Split down" onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" aria-label={focusMode ? "Exit focus mode" : "Maximize terminal"} aria-pressed={focusMode} title={`${focusMode ? "Restore layout" : "Maximize terminal"} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><MenuButton label="More terminal actions" items={[
                     ...(IS_TAURI ? [{ label: activeTerminal?.detached ? "Bring back to this window" : "Move to its own window", disabled: isDesktopTab || !activeTerminal, onSelect: () => toggleDetached(selectedTerminalId) }] : []),
                     { label: "Find in terminal", hint: formatShortcut(terminalShortcut(settings.keyboard.searchTerminal)), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
                     { label: "Command history…", hint: formatShortcut("Mod+Shift+H"), disabled: isDesktopTab, onSelect: () => setHistoryOpen(true) },
@@ -4394,7 +4684,7 @@ function App() {
                       <span>{groupRun.items.filter((item) => item.status === "connected").length}/{groupRun.items.length} connected{groupRun.items.some((item) => item.status === "failed") ? ` · ${groupRun.items.filter((item) => item.status === "failed").length} failed` : ""}{groupRun.items.some((item) => item.status === "cancelled") ? ` · ${groupRun.items.filter((item) => item.status === "cancelled").length} cancelled` : ""}</span>
                       <span className="terminal-status-spacer" />
                       {groupRun.running ? <button type="button" className="outline-button" onClick={() => { groupCancelRef.current = true; }}><Square size={12} /> Cancel queued</button> : <>
-                        {groupRun.items.some((item) => item.status === "failed" || item.status === "cancelled") && <button type="button" className="outline-button" onClick={() => void openSessionGroup(groupRun.folder, groupRun.items.filter((item) => item.status === "failed" || item.status === "cancelled").map((item) => item.id))}><RefreshCw size={12} /> Retry failed</button>}
+                        {groupRun.items.some((item) => item.status === "failed" || item.status === "cancelled") && <button type="button" className="outline-button" onClick={() => void openSessions(groupRun.folder, groupRun.items.flatMap((item) => (item.status === "failed" || item.status === "cancelled") && groupMembersRef.current.get(item.id) || []))}><RefreshCw size={12} /> Retry failed</button>}
                         <button type="button" className="outline-button" aria-label="Dismiss group progress" onClick={() => setGroupRun(null)}><X size={12} /></button>
                       </>}
                     </div>
@@ -4409,7 +4699,7 @@ function App() {
                         {closedTabs.length > 0 && <button type="button" className="outline-button" onClick={reopenClosedTerminal}><RefreshCw size={14} /> Reopen closed tab <kbd>{formatShortcut("Mod+Shift+T")}</kbd></button>}
                       </div>
                     </div>}
-                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
+                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.cold ? <ColdPane terminal={terminal} onConnect={() => connectColdTab(terminal.id)} /> : terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} stripOf={(terminal) => { const environment = environmentOfTab(terminal); return environment && <EnvironmentStrip environment={environment} place={placeOf(terminal)} />; }} leftOutBecause={leftOutBecause} onToggleTarget={(id) => void toggleBroadcastTarget(id)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <div className="terminal-statusbar"><span><span className="status-square" /> {activeTerminal ? terminalStatus : "no terminal"}</span><span>{!activeTerminal ? null : remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>{settings.appearance.fontSize}px</span><span className="terminal-status-spacer" />{sshNotes(activeTerminal?.reopen?.kind === "ssh" ? activeTerminal.reopen.request.ssh : undefined).map((note) => <span key={note} className="terminal-status-note">{note}</span>)}{activeNativeId && <SessionLogStatus log={sessionLogs.get(activeNativeId)} onStart={() => terminalOutputItems(selectedTerminalId)[0].onSelect()} onStop={() => stopSessionLog(activeNativeId)} onShowFolder={openLogFolder} />}{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>
@@ -4453,8 +4743,13 @@ function App() {
         { label: "Split down", hint: formatShortcut(settings.keyboard.splitDown), icon: PanelRight, run: () => openSplit("down") },
         ...(hasSshSession || isFtp ? [{ label: "Two-panel file manager", hint: formatShortcut(TWO_PANELS_SHORTCUT), icon: FolderOpen, run: () => changeTwoPanels(true) }] : []),
         { label: "Rename tab", hint: formatShortcut("Mod+Shift+R"), icon: TerminalIcon, run: () => window.setTimeout(() => void renameTerminal(selectedTerminalId)) },
-        { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), icon: X, run: () => closeTerminal(selectedTerminalId) },
+        { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), icon: X, run: () => void requestClose([selectedTerminalId]) },
         { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), icon: RefreshCw, run: reopenClosedTerminal },
+        { label: "Workspaces", hint: "", icon: PanelRight, run: () => setWorkspacesOpen(true) },
+        ...(settings.workspaces ?? []).map((workspace) => ({ label: `Open workspace: ${workspace.name}`, hint: "", icon: PanelRight, run: () => void openWorkspaceTabs(workspace, false).then((opened) => { if (opened) setCurrentWorkspaceId(workspace.id); }) })),
+        ...(neighborsOf(tabLayouts, selectedTerminalId).length > 0 ? [{ label: "Move pane to its own tab", hint: "", icon: PanelRight, run: () => separatePane(selectedTerminalId) }] : []),
+        { label: "Open several sessions", hint: "", icon: ListChecks, run: () => setGroupPickScope({ path: null }) },
+        { label: "Full screen", hint: formatShortcut(fullScreenShortcut()), icon: PanelRight, run: toggleFullScreen },
         { label: "SSH keys and known hosts", hint: "", icon: KeyRound, run: () => setKeysOpen(true) },
         ...(IS_TAURI && !isDesktopTab && activeTerminal ? [{ label: activeTerminal.detached ? "Bring terminal back to this window" : "Move terminal to its own window", hint: "", icon: ExternalLink, run: () => toggleDetached(selectedTerminalId) }] : []),
         ...(IS_TAURI ? [
@@ -4470,7 +4765,7 @@ function App() {
       {quickConnect && <QuickConnectDialog preset={quickConnect} folders={remoteFolders.map(({ path }) => path)} error={connectionError} onClose={() => { setQuickConnect(null); setConnectionError(null); }} onSubmit={submitConnection} />}
       {tunnelDraft && <TunnelDialog kind={tunnelDraft.kind} onClose={() => setTunnelDraft(null)} onStart={startTunnel} />}
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
-      {editingSession && <SessionEditor session={editingSession} colorSchemes={settings.colorSchemes} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} savedRunWithoutAsking={startupPreapproved(editingSession.id, editingSession.startup_command)} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
+      {editingSession && <SessionEditor session={editingSession} folderMarks={settings.folderMarks} colorSchemes={settings.colorSchemes} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} savedRunWithoutAsking={startupPreapproved(editingSession.id, editingSession.startup_command)} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
       {settingsOpen && <SettingsDialog settings={settings} look={look} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
@@ -4481,15 +4776,35 @@ function App() {
       }} />}
       {keysOpen && <KeyManager servers={sshTerminals.filter(({ connected }) => connected)} onClose={() => setKeysOpen(false)} />}
       {snippetsOpen && <SnippetsModal snippets={snippets} onClose={() => setSnippetsOpen(false)} onSave={saveSnippet} onDelete={deleteSnippet} onCopy={copySnippet} />}
-      {macrosOpen && <MacrosModal key={recordedMacroDraft?.id ?? "macros"} initialDraft={recordedMacroDraft ?? undefined} macros={macros} terminals={terminalTabs} savedSessions={savedSessions} onClose={() => { setMacrosOpen(false); setRecordedMacroDraft(null); }} onSave={saveMacro} onDelete={deleteMacro} onRun={runMacro} />}
+      {macrosOpen && <MacrosModal key={recordedMacroDraft?.id ?? "macros"} initialDraft={recordedMacroDraft ?? undefined} macros={macros} terminals={terminalTabs} savedSessions={savedSessions} guardOf={guardOf} onClose={() => { setMacrosOpen(false); setRecordedMacroDraft(null); }} onSave={saveMacro} onDelete={deleteMacro} onRun={runMacro} />}
       {treeMenu && <MenuPopup key={treeMenu.kind} label="Session list" items={treeMenuItems(treeMenu)} x={treeMenu.x} y={treeMenu.y} onClose={() => setTreeMenu(null)} />}
-      {tabMenu && <MenuPopup label="Terminal tab" x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(tabMenu.id, tabMenu.inTerminal)} onClose={() => setTabMenu(null)} />}
-      {groupPickScope && <GroupPicker path={groupPickScope.path} sessions={savedSessions.filter((session) => groupPickScope.ids.includes(session.id))} onClose={() => setGroupPickScope(null)} onOpen={(ids) => { setGroupPickScope(null); void openSessionGroup(groupPickScope.path, ids); }} />}
-      {mobaXtermImportOpen && <MobaXtermImportDialog onClose={() => setMobaXtermImportOpen(false)} onImported={(message) => { refreshSavedSessions(); setSessionNotice(message); setConnectionError(null); }} />}
-      {broadcastOpen && <BroadcastModal terminals={terminalTabs} selectedIds={broadcastTargetIds}
+      {tabMenu && <MenuPopup key={tabMenu.choose ?? "tab"} label="Terminal tab" x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(tabMenu.id, tabMenu.inTerminal, tabMenu.choose)} onClose={() => setTabMenu(null)} />}
+      {groupPickScope && <GroupPicker title={groupPickScope.path === null ? "Open several sessions" : `Open sessions in ${groupPickScope.path}`} preselect={groupPickScope.path !== null} openIds={new Set(openCounts.keys())} concurrency={GROUP_OPEN_CONCURRENCY}
+        sessions={groupPickScope.path === null ? savedSessions : savedSessions.filter((session) => groupPickScope.ids.includes(session.id))} onClose={() => setGroupPickScope(null)}
+        onOpen={(choice) => { setGroupPickScope(null); void openChosenSessions(groupPickScope.path ?? "Chosen sessions", choice); }} />}
+      {sessionImportOpen && <SessionImportDialog onClose={() => setSessionImportOpen(false)} onImported={(message) => { refreshSavedSessions(); setSessionNotice(message); setConnectionError(null); }} />}
+      {markedFolder && <FolderMarksDialog path={markedFolder} mark={settings.folderMarks?.[markedFolder] ?? {}} around={markedFolder.includes("/") ? { environment: folderValue(settings.folderMarks, markedFolder.split("/").slice(0, -1).join("/"), "environment") } : {}} onClose={() => setMarkedFolder(null)} onSave={async (mark) => {
+        const others = Object.entries(settingsRef.current.folderMarks ?? {}).filter(([path]) => path !== markedFolder);
+        await saveSettingsPart({ folderMarks: Object.fromEntries(mark.environment || mark.icon ? [...others, [markedFolder, mark]] : others) });
+        setMarkedFolder(null);
+      }} />}
+      {workspacesOpen && <WorkspacesDialog workspaces={settings.workspaces ?? []} currentId={currentWorkspaceId} openTabs={terminalTabs.length} onClose={() => setWorkspacesOpen(false)}
+        onCapture={(name, cold) => {
+          const { workspace, leftOut } = captureTabs(name, cold);
+          if (leftOut.length > 0) setSessionNotice(`Left out, because they are not saved sessions: ${leftOut.join(", ")}.`);
+          return workspace;
+        }}
+        onSave={async (workspaces, current) => { await saveSettingsPart({ workspaces }); if (current) setCurrentWorkspaceId(current); }}
+        onOpen={(workspace, { closeOthers, template }) => {
+          setWorkspacesOpen(false);
+          void openWorkspaceTabs(workspace, closeOthers).then((opened) => { if (opened) setCurrentWorkspaceId(template ? null : workspace.id); });
+        }} />}
+      {broadcastOpen && <BroadcastModal terminals={terminalTabs} selectedIds={broadcastTargetIds} guardOf={guardOf}
         onClose={closeBroadcastSettings}
         onToggle={(id) => setBroadcastTargetIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
-        onEnable={() => {
+        onEnable={async () => {
+          const guarded = broadcastTargetIds.filter(guardOf);
+          if (guarded.length > 0 && !await confirmGuarded(guardOf(guarded[0]), `Everything you type also goes to ${guarded.map((id) => terminalTabsRef.current.find((tab) => tab.id === id)?.label).join(", ")}.`, "Enable broadcast")) return;
           if (broadcastTargetIds.length === 0 || broadcastTargetIds.some((id) => terminalAuditStateRef.current.get(id) !== "connected")) {
             return "Select only ready terminals before enabling broadcast.";
           }
@@ -4510,6 +4825,10 @@ function App() {
       />}
     </main></SavedLoginsContext>
   );
+}
+
+function toggleFullScreen() {
+  if (IS_TAURI) void invoke("window_toggle_full_screen").catch(() => undefined);
 }
 
 function toSessionListItem(session: SavedSession): SessionListItem {
@@ -4539,6 +4858,8 @@ function groupSessionsByFolder(sessions: SessionListItem[]): Array<[string, Sess
 }
 
 const NO_FOLDERS: string[] = [];
+/** Stands for the hosts of an SSH config in the list; no folder can have this name. */
+const CONFIG_GROUP = "/ssh-config";
 
 type TreeMenu = { x: number; y: number } & ({ kind: "root" } | { kind: "folder"; path: string } | { kind: "session" | "move"; id: string });
 
@@ -4576,25 +4897,6 @@ function VirtualRows({ items }: { items: VirtualItem[] }) {
   return <div ref={hostRef} className="virtual-rows" style={{ height: offsets[items.length] }}>
     {items.slice(start, end).map((item, index) => <div key={item.key} className="virtual-row" style={{ top: offsets[start + index], height: item.height, paddingLeft: item.depth * 10 }}>{item.node}</div>)}
   </div>;
-}
-
-function GroupPicker({ path, sessions, onClose, onOpen }: { path: string; sessions: SavedSession[]; onClose: () => void; onOpen: (ids: string[]) => void }) {
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(sessions.map((session) => session.id)));
-  const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  return <Modal labelledBy="group-picker-title" onClose={onClose}>
-    <section className="import-dialog group-picker">
-      <header className="import-dialog-header">
-        <h2 id="group-picker-title">Open sessions in {path}</h2>
-        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><X size={16} /></button>
-      </header>
-      <div className="import-summary"><span>{selected.size} of {sessions.length} selected · {GROUP_OPEN_CONCURRENCY} connect at a time</span><span>Select <button type="button" className="link-button" onClick={() => setSelected(new Set(sessions.map((session) => session.id)))}>all</button> · <button type="button" className="link-button" onClick={() => setSelected(new Set())}>none</button></span></div>
-      <ul className="group-picker-list">{sessions.map((session) => <li key={session.id}><label><input type="checkbox" checked={selected.has(session.id)} onChange={() => toggle(session.id)} /> <span>{session.name}</span> <code>{session.username ? `${session.username}@` : ""}{session.hostname}{session.port !== 22 ? `:${session.port}` : ""}</code></label></li>)}</ul>
-      <footer className="import-dialog-footer">
-        <button type="button" className="outline-button" onClick={onClose}>Cancel</button>
-        <button type="button" className="primary-button" data-initial-focus disabled={selected.size === 0} onClick={() => onOpen(sessions.filter((session) => selected.has(session.id)).map((session) => session.id))}>Open {selected.size}</button>
-      </footer>
-    </section>
-  </Modal>;
 }
 
 function SessionBatchEditor({ sessions, onClose, onSave }: {
@@ -4682,11 +4984,6 @@ function SessionBatchEditor({ sessions, onClose, onSave }: {
       </div>
     </form>
   </Modal>;
-}
-
-function SessionRow({ id, name, detail, type, active, favorite, accent = "default", onSelect, onEdit, onDelete, onToggleFavorite }: SessionListItem & { accent?: SessionAccent; onSelect: () => void; onEdit?: () => void; onDelete?: () => void; onToggleFavorite: () => void }) {
-  const { hue, label } = sessionAccentOptions[accent];
-  return <div data-session-id={id} data-local={type === "LOCAL" || undefined} className={`session-row ${active ? "active" : ""}`} style={hue ? { "--session-accent": hue } as CSSProperties : undefined} title={hue ? `${name} · ${detail} · ${label}` : `${name} · ${detail}`}><button className="session-row-main" onClick={onSelect}><span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}>{type === "LOCAL" ? <TerminalIcon size={14} /> : <Server size={14} />}</span><span className="session-copy"><strong>{name}</strong><small>{detail}</small></span>{type !== "SSH" && type !== "LOCAL" && <span className="session-type">{type}</span>}</button><div className="session-row-actions">{onEdit && <button className="session-action" onClick={onEdit} aria-label={`Edit ${name}`} title="Edit session"><Pencil size={12} /></button>}{onDelete && <button className="session-action danger" onClick={onDelete} aria-label={`Delete ${name}`} title="Delete session"><Trash2 size={12} /></button>}<button className={`session-favorite ${favorite ? "selected" : ""}`} onClick={onToggleFavorite} aria-label={`${favorite ? "Remove" : "Add"} ${name} ${favorite ? "from" : "to"} favorites`} title={favorite ? "Remove from favorites" : "Add to favorites"}><Star size={13} fill={favorite ? "currentColor" : "none"} /></button></div></div>;
 }
 
 function AuditHistoryView({ events, onClear }: { events: AuditEvent[]; onClear: () => void }) {
@@ -5097,10 +5394,10 @@ function macroActionSummary(action: MacroAction): string {
   return "Switch workspace";
 }
 
-function MacrosModal({ initialDraft, macros, terminals, savedSessions, onClose, onSave, onDelete, onRun }: { initialDraft?: MacroRecord; macros: MacroRecord[]; terminals: WorkspaceTerminal[]; savedSessions: SavedSession[]; onClose: () => void; onSave: (record: MacroRecord) => Promise<void>; onDelete: (record: MacroRecord) => Promise<void>; onRun: (record: MacroRecord, targetIds: string[]) => Promise<void> }) {
+function MacrosModal({ initialDraft, macros, terminals, savedSessions, guardOf, onClose, onSave, onDelete, onRun }: { initialDraft?: MacroRecord; macros: MacroRecord[]; terminals: WorkspaceTerminal[]; savedSessions: SavedSession[]; guardOf: (id: string) => Environment | undefined; onClose: () => void; onSave: (record: MacroRecord) => Promise<void>; onDelete: (record: MacroRecord) => Promise<void>; onRun: (record: MacroRecord, targetIds: string[]) => Promise<void> }) {
   const [selectedId, setSelectedId] = useState<string | null>(initialDraft ? null : macros[0]?.id ?? null);
   const [draft, setDraft] = useState<MacroRecord>(() => initialDraft ?? newMacroRecord());
-  const [targetIds, setTargetIds] = useState<string[]>(() => terminals.filter((terminal) => terminal.status === "connected" && hasTerminal(terminal.remoteProtocol)).map((terminal) => terminal.id));
+  const [targetIds, setTargetIds] = useState<string[]>(() => terminals.filter((terminal) => terminal.status === "connected" && hasTerminal(terminal.remoteProtocol) && !guardOf(terminal.id)).map((terminal) => terminal.id));
   const selected = macros.find((record) => record.id === selectedId);
   const active = selected ?? draft;
 
@@ -5165,12 +5462,14 @@ function MacroActionRow({ index, action, savedSessions, terminals, onChange, onR
   return <div className="macro-action-row"><div className="macro-action-row-heading"><span>{String(index + 1).padStart(2, "0")} · {macroActionSummary(action)}</span><button type="button" className="session-action danger" onClick={() => onRemove(index)} aria-label={`Remove action ${index + 1}`} title="Remove action"><Trash2 size={13} /></button></div><label>Type<select value={action.kind} onChange={(event) => onChange(index, newMacroAction(event.target.value as MacroAction["kind"]))}><option value="sendText">Send text</option><option value="executeCommand">Execute command</option><option value="sendKey">Send key</option><option value="wait">Wait</option><option value="openSession">Open saved session</option><option value="switchWorkspace">Switch workspace</option></select></label>{action.kind === "sendText" && <label>Text<textarea value={action.text} onChange={(event) => onChange(index, { kind: "sendText", text: event.target.value })} rows={2} placeholder="Text sent exactly as entered" /></label>}{action.kind === "executeCommand" && <label>Command<textarea value={action.command} onChange={(event) => onChange(index, { kind: "executeCommand", command: event.target.value })} rows={2} placeholder="systemctl status app" /></label>}{action.kind === "sendKey" && <label>Key<select value={action.key} onChange={(event) => onChange(index, { kind: "sendKey", key: event.target.value as MacroKey })}><option value="enter">Enter</option><option value="escape">Escape</option><option value="tab">Tab</option><option value="backspace">Backspace</option><option value="ctrlC">Ctrl+C</option><option value="ctrlD">Ctrl+D</option><option value="arrowUp">Arrow up</option><option value="arrowDown">Arrow down</option><option value="arrowLeft">Arrow left</option><option value="arrowRight">Arrow right</option></select></label>}{action.kind === "wait" && <label>Milliseconds<input type="number" min="1" max="300000" value={action.milliseconds} onChange={(event) => onChange(index, { kind: "wait", milliseconds: Number(event.target.value) })} /></label>}{action.kind === "openSession" && <label>Saved session<select value={action.sessionId} onChange={(event) => onChange(index, { kind: "openSession", sessionId: event.target.value })}><option value="">Select a saved session</option>{savedSessions.map((session) => <option key={session.id} value={session.id}>{session.name} · {session.protocol}</option>)}</select></label>}{action.kind === "switchWorkspace" && <label>Workspace<select value={action.workspaceId} onChange={(event) => onChange(index, { kind: "switchWorkspace", workspaceId: event.target.value })}><option value="">Select a workspace</option>{terminals.map((terminal) => <option key={terminal.id} value={terminal.id}>{terminal.label}</option>)}</select></label>}</div>;
 }
 
-function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }: {
+function BroadcastModal({ terminals, selectedIds, guardOf, onClose, onToggle, onEnable }: {
   terminals: WorkspaceTerminal[];
   selectedIds: string[];
   onClose: () => void;
+  /** The environment of a terminal that is only chosen by hand, one by one. */
+  guardOf: (id: string) => Environment | undefined;
   onToggle: (id: string) => void;
-  onEnable: () => string | void;
+  onEnable: () => Promise<string | void>;
 }) {
   const [enableError, setEnableError] = useState<string | null>(null);
   const ready = new Set(terminals.filter(({ status, remoteProtocol }) => status === "connected" && hasTerminal(remoteProtocol)).map(({ id }) => id));
@@ -5178,7 +5477,7 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
   const targetLabels = broadcastTargetLabels(terminals);
   const canEnable = selectedIds.length > 0 && selectedIds.every((id) => ready.has(id));
   return <Modal label="Broadcast input" onClose={onClose}>
-    <form className="broadcast-modal" onSubmit={(event) => { event.preventDefault(); if (canEnable) setEnableError(onEnable() ?? null); }}>
+    <form className="broadcast-modal" onSubmit={(event) => { event.preventDefault(); if (canEnable) void onEnable().then((problem) => setEnableError(problem ?? null)); }}>
       <div className="session-editor-heading">
         <div><h2>Broadcast input</h2><p>Space picks a terminal, the arrows move, Enter starts.</p></div>
         <button type="button" className="icon-button" aria-label="Close broadcast settings" onClick={onClose}><X size={17} /></button>
@@ -5187,7 +5486,7 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
         <strong>All selected terminals receive the same input.</strong>
         <span>Press <kbd>Esc</kbd> at any time to stop broadcast.</span>
       </div></div>
-      <div className="macro-targets-heading"><span>{selectedIds.length} of {ready.size} selected</span><button type="button" className="outline-button" onClick={() => { setEnableError(null); terminals.forEach(({ id, remoteProtocol }) => { if (ready.has(id) && remoteProtocol && !selectedIds.includes(id)) onToggle(id); }); }}>Select all servers</button></div>
+      <div className="macro-targets-heading"><span>{selectedIds.length} of {ready.size} selected</span><button type="button" className="outline-button" onClick={() => { setEnableError(null); terminals.forEach(({ id, remoteProtocol }) => { if (ready.has(id) && remoteProtocol && !guardOf(id) && !selectedIds.includes(id)) onToggle(id); }); }}>Select all servers</button></div>
       <div className="broadcast-target-list" onKeyDown={(event) => {
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         event.preventDefault();
@@ -5199,7 +5498,7 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
         const checked = selectedIds.includes(terminal.id);
         return <label className={`macro-target ${isReady ? "" : "disabled"}`} key={terminal.id}>
           <input type="checkbox" data-initial-focus={terminal.id === firstReady || undefined} disabled={!isReady && !checked} checked={checked} onChange={() => { setEnableError(null); onToggle(terminal.id); }} />
-          <span title={targetLabels.get(terminal.id)}>{targetLabels.get(terminal.id)}</span>
+          <span title={targetLabels.get(terminal.id)}>{targetLabels.get(terminal.id)} {guardOf(terminal.id) && <EnvironmentLabel environment={guardOf(terminal.id)!} />}</span>
           <small>{isReady ? (terminal.remoteHost ?? "Local shell") : terminal.remoteProtocol === "ftp" ? "Files only" : !hasTerminal(terminal.remoteProtocol) ? "Remote desktop" : terminal.status}</small>
         </label>;
       })}</div>

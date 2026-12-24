@@ -9,6 +9,7 @@ pub mod highlight;
 pub mod lifecycle;
 pub mod logging;
 pub mod r#macro;
+mod marks;
 pub mod options;
 pub mod screen_text;
 pub mod session;
@@ -18,6 +19,7 @@ pub mod snippet;
 pub mod ssh_options;
 pub mod terminal;
 pub mod transfer;
+mod workspace;
 
 pub use audit::{AuditEvent, AuditEventKind};
 pub use color_scheme::ColorScheme;
@@ -30,6 +32,7 @@ pub use r#macro::{
     MAX_MACRO_ACTIONS, MAX_MACRO_TEXT_BYTES, MAX_MACRO_WAIT_MILLISECONDS, MacroAction,
     MacroApprovalPolicy, MacroKey, MacroRecord, MacroValidationError,
 };
+pub use marks::{EnvironmentColor, FolderMarks, SessionEnvironment};
 pub use options::SessionOptions;
 pub use screen_text::{ScreenLine, ScreenText, html_style_sheet};
 pub use session::{
@@ -56,3 +59,4 @@ pub use terminal::{
     validate_terminal_input,
 };
 pub use transfer::{TransferEvent, TransferLifecycle, TransferState};
+pub use workspace::{SplitDirection, Workspace, WorkspaceLayout, WorkspaceTab};

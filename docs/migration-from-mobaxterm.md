@@ -10,8 +10,9 @@ Everything here is in v0.3.0.
 2. In MobaXterm, right-click the sessions folder and choose **Export sessions
    from this folder**. Keep the `.mxtsessions` file and the original private
    keys you use. [MobaXterm export documentation](https://mobaxterm.mobatek.net/documentation.html)
-3. In MobaRust, choose **Import MobaXterm sessions** in the session sidebar.
-   Pick your `.mxtsessions` export, a single-session `.moba` file or
+3. In MobaRust, choose **Import sessions** in the session sidebar, or **Manage →
+   Import from MobaXterm, PuTTY, SecureCRT or CSV** (**Import MobaXterm sessions**
+   in v0.3.0). Pick your `.mxtsessions` export, a single-session `.moba` file or
    `MobaXterm.ini` up to 1 MiB. Review the folders, targets and skipped entries before
    clicking **Import**. For a duplicate, choose **Skip**, **Keep both** or
    **Replace**. The importer accepts Windows-1252, UTF-8 and UTF-16 with a BOM.
@@ -115,3 +116,22 @@ If MobaRust reports a damaged session file, choose **Restore export** in the
 sidebar and paste the saved JSON. MobaRust validates the export first and
 shows the path to the preserved original after restoring your sessions. If
 the catalog is from a newer release, open it with a compatible version.
+
+## From PuTTY, SecureCRT or a spreadsheet
+
+These are on `main` and not in v0.3.0. The same preview shows what will be imported,
+finds duplicates and counts passwords without reading them.
+
+| From | What to choose |
+| --- | --- |
+| PuTTY on Windows | A `.reg` export of `HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions` |
+| PuTTY on Linux or macOS | The folder `~/.putty/sessions` |
+| SecureCRT | **Tools → Export Settings** as `.xml`, or the folder `Config/Sessions` |
+| A spreadsheet | A `.csv` file whose first line names the columns: `name`, `host`, and if you like `protocol`, `port`, `username`, `folder`, `tags`, `notes` |
+
+PuTTY keys in the `.ppk` format work as they are. Tunnels, scripts, colors and fonts
+are not imported. **Manage → Export as CSV** writes the list back for a spreadsheet,
+without passwords.
+
+To see the hosts of `~/.ssh/config` without importing them, choose **Manage → Show the
+hosts of an SSH config**. The group follows the file, and MobaRust never writes to it.

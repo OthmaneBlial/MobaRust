@@ -1,3 +1,4 @@
+import type { Environment } from "./marks";
 import type { LogFormat } from "./settings-model";
 import type { SignInStep } from "./sign-in";
 import type { SshOptions } from "./ssh-options";
@@ -70,6 +71,9 @@ export type SessionOptions = {
   ssh?: SshOptions;
   sign_in?: SignInStep[];
   ftp?: FtpOptions;
+  /** Follows the folder when it is left out. */
+  environment?: Environment;
+  icon?: string;
 };
 
 export type FtpOptions = { security: "none" | "explicit" | "implicit"; /** SHA-256 of the certificate the user trusted. */ trusted_certificate?: string };

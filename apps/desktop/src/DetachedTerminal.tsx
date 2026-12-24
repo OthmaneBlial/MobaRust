@@ -1,10 +1,11 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { copyText, readClipboardText } from "./clipboard";
 import { DETACHED_INIT, DETACHED_MESSAGE, DETACHED_OPTIONS, DETACHED_OUTPUT, type DetachedInit, type DetachedMessage, type DetachedOptions } from "./detached-windows";
-import { clipboardShortcut, formatShortcut, matchesShortcut, matchesTerminalShortcut, terminalShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
+import { clipboardShortcut, formatShortcut, fullScreenShortcut, matchesShortcut, matchesTerminalShortcut, terminalShortcut, usesMacShortcuts } from "./keyboard-shortcuts";
 import { MenuPopup, type MenuItem } from "./Menu";
 import { matchHighlights } from "./terminal-behavior";
 import { addCopyAndPaste, type TerminalPasteSource } from "./terminal-copy-paste";
@@ -14,6 +15,7 @@ import { createHighlighter } from "./terminal-highlight";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
 import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
+import { EnvironmentStrip } from "./PaneStrip";
 import type { SearchQuery } from "./terminal-search";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 import { TransferBar } from "./TransferBar";
@@ -82,7 +84,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       try {
         let text: string | null = typeof source === "string" ? source : await source();
         if (!text || disposed) return;
-        if (shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)) text = await reviewPaste(text, [current?.label ?? "this terminal"]);
+        if (current?.behavior.confirmEveryPaste || shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)) text = await reviewPaste(text, [current?.label ?? "this terminal"]);
         if (!text || disposed) return;
         await send({ kind: "paste", text });
         setError(null);
@@ -120,6 +122,12 @@ export function DetachedTerminal({ id }: { id: string }) {
         event.preventDefault();
         event.stopPropagation();
         if (terminal.hasSelection()) void copy();
+        return;
+      }
+      if (!mac && matchesShortcut(event, fullScreenShortcut())) {
+        event.preventDefault();
+        event.stopPropagation();
+        void invoke("window_toggle_full_screen");
         return;
       }
       const inTerminal = event.target instanceof Node && host.contains(event.target);
@@ -192,6 +200,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       {error && <span role="alert">{error}</span>}
       <button type="button" className="outline-button" title="Return this terminal to the main window. The session keeps running." onClick={() => void emitTo("main", DETACHED_MESSAGE, { kind: "attach", id })}>Bring back</button>
     </header>
+    {options?.environment && <EnvironmentStrip environment={options.environment} place={options.place} />}
     {searchOpen && <TerminalSearchBar getTerminal={getTerminal} query={query} onQuery={setQuery} onClose={closeSearch} />}
     {options?.transferId && <TransferBar terminalId={options.transferId} onDone={() => terminalRef.current?.focus()} />}
     <div className="detached-host" style={terminalPaneStyle(options?.terminal.theme ?? {})} ref={hostRef} role="group" aria-label={`${options?.label ?? "Terminal"} terminal`} />

@@ -28,6 +28,8 @@ const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["emergencyBroadcastDisable", "Disable broadcast"],
 ];
 
+const INTERFACE_SIZES = [100, 110, 125, 150, 175, 200];
+
 export function SettingsDialog({ settings, look, terminalAppearance, error, initialSection, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
   settings: AppSettings;
   look: Look;
@@ -74,12 +76,14 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // Servers are edited in their own view while this window may stay open.
-    onSave({ ...draft, monitoringServers: settings.monitoringServers }, appearance);
+    onSave({ ...draft, monitoringServers: settings.monitoringServers, folderMarks: settings.folderMarks, workspaces: settings.workspaces }, appearance);
   };
 
   const general = <div className="settings-section">
     <div className="settings-grid">
       <label>Theme<select value={draft.general.theme} onChange={(event) => update("general", { theme: event.target.value as ThemePreference })}>{Object.entries(themeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><small>System also follows the contrast setting of your computer.</small></label>
+      <label>Size of the interface<select value={draft.appearance.interfaceSize ?? 100} onChange={(event) => update("appearance", { interfaceSize: Number(event.target.value) })}>{INTERFACE_SIZES.map((size) => <option key={size} value={size}>{size} %</option>)}</select><small>Text, buttons and terminals of every window.</small></label>
+      <label className="settings-check"><input type="checkbox" checked={!draft.general.closeWithoutAsking} onChange={(event) => update("general", { closeWithoutAsking: !event.target.checked })} /> Ask before closing connected sessions</label>
     </div>
   </div>;
 

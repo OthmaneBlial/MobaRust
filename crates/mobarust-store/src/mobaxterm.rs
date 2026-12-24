@@ -577,7 +577,7 @@ fn import_serial_profile(fields: &[&str]) -> Option<SerialProfile> {
 }
 
 /// "<default>" means MobaXterm's global default login, which is not exported.
-fn clean_user(value: &str) -> Option<String> {
+pub(crate) fn clean_user(value: &str) -> Option<String> {
     Some(value.trim())
         .filter(|user| {
             !user.is_empty() && *user != "<default>" && !user.chars().any(char::is_control)
@@ -606,7 +606,7 @@ fn unescape(value: &str) -> String {
 
 /// Windows key paths cannot be used elsewhere; point at the same file name in
 /// ~/.ssh, where users copy their keys.
-fn key_auth(path: &str) -> (AuthMethod, Option<String>) {
+pub(crate) fn key_auth(path: &str) -> (AuthMethod, Option<String>) {
     let file = path.rsplit(['\\', '/']).next().unwrap_or_default().trim();
     if file.is_empty() || file.chars().any(char::is_control) {
         return (AuthMethod::Agent, None);
@@ -653,7 +653,10 @@ fn folder_from_subrep(value: &str) -> String {
     }
 }
 
-fn find_duplicate(existing: &[SessionRecord], session: &SessionRecord) -> Option<SessionId> {
+pub(crate) fn find_duplicate(
+    existing: &[SessionRecord],
+    session: &SessionRecord,
+) -> Option<SessionId> {
     existing
         .iter()
         .find(|item| {

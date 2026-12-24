@@ -21,7 +21,9 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
+mod import;
 mod mobaxterm;
+pub use import::{ImportFile, read_import_path};
 pub use mobaxterm::{
     ImportAction, ImportDecision, MobaXtermCandidate, MobaXtermPreview, decode_mobaxterm_bytes,
     parse_mobaxterm_sessions, use_agent_for_missing_keys,
@@ -701,10 +703,14 @@ impl SettingsStore {
     }
 
     pub fn reset(&mut self) -> Result<AppSettings, StoreError> {
-        // Color schemes are the user's own work, not a preference.
-        let color_schemes = self.settings.color_schemes.clone();
+        // These lists are the user's own work, not preferences.
+        let own = self.settings.clone();
         self.save(AppSettings {
-            color_schemes,
+            color_schemes: own.color_schemes,
+            monitoring_servers: own.monitoring_servers,
+            saved_logins: own.saved_logins,
+            folder_marks: own.folder_marks,
+            workspaces: own.workspaces,
             ..AppSettings::default()
         })
     }
@@ -1072,130 +1078,26 @@ impl SessionStore {
     ) -> Result<OpenSshImportReport, StoreError> {
         self.check_available()?;
         let path = path.into();
-        let contents = read_openssh_config(&path)?;
-        let (blocks, unsupported_directives) = parse_openssh_config(&contents);
-        let mut imported = Vec::new();
-        let mut skipped_hosts = Vec::new();
-        let mut seen = HashSet::new();
-
-        for alias in blocks
+        let OpenSshImportReport {
+            source,
+            imported: found,
+            mut skipped_hosts,
+            unsupported_directives,
+        } = read_openssh_sessions(&path)?;
+        let known: HashSet<_> = self
+            .sessions
             .iter()
-            .flat_map(|block| block.patterns.iter())
-            .filter(|pattern| is_exact_host_pattern(pattern))
-        {
-            if !seen.insert(alias.clone()) {
-                continue;
-            }
-            if self
-                .sessions
-                .iter()
-                .any(|session| session.protocol == Protocol::Ssh && session.name == *alias)
-            {
-                skipped_hosts.push(format!("{alias} (already exists)"));
-                continue;
-            }
-            let options = effective_options(&blocks, alias);
-            let hostname = options
-                .get("hostname")
-                .cloned()
-                .filter(|value| !value.trim().is_empty() && value != "%h")
-                .unwrap_or_else(|| alias.clone());
-            let port = match options.get("port") {
-                None => 22,
-                Some(value) => match value.parse::<u16>() {
-                    Ok(port) if port > 0 => port,
-                    _ => {
-                        skipped_hosts.push(format!("{alias} (invalid Port)"));
-                        continue;
-                    }
-                },
-            };
-            let identity = options
-                .get("identityfile")
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty());
-            let username = options
-                .get("user")
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty());
-            let mut jump_hosts = options
-                .get("proxyjump")
+            .filter(|session| session.protocol == Protocol::Ssh)
+            .map(|session| session.name.clone())
+            .collect();
+        let (existing, imported): (Vec<_>, Vec<_>) = found
+            .into_iter()
+            .partition(|session| known.contains(&session.name));
+        skipped_hosts.extend(
+            existing
                 .into_iter()
-                .flat_map(|value| value.split(','))
-                .map(str::trim)
-                .filter(|value| !value.is_empty() && *value != "none")
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            if jump_hosts.len() > MAX_SSH_JUMP_HOSTS {
-                skipped_hosts.push(format!("{alias} (too many ProxyJump hosts)"));
-                continue;
-            }
-            let mut proxy = None;
-            if let Some(command) = options
-                .get("proxycommand")
-                .filter(|command| !options.contains_key("proxyjump") && *command != "none")
-            {
-                match proxy_command(command, alias) {
-                    Some(ProxyCommand::Jump(jump)) => jump_hosts.push(jump),
-                    Some(ProxyCommand::Program(arguments)) => {
-                        proxy = Some(Proxy::Command { arguments });
-                    }
-                    None => {
-                        skipped_hosts.push(format!("{alias} (its ProxyCommand needs a shell)"));
-                        continue;
-                    }
-                }
-            }
-            let notes = options
-                .get("serveraliveinterval")
-                .map(|interval| format!("Imported from OpenSSH; ServerAliveInterval={interval}"));
-            let server_alive_interval = options
-                .get("serveraliveinterval")
-                .and_then(|interval| interval.parse::<u64>().ok())
-                .filter(|seconds| *seconds <= MAX_SERVER_ALIVE_INTERVAL_SECONDS);
-            let session = SessionRecord {
-                id: SessionId::new(),
-                name: alias.clone(),
-                protocol: Protocol::Ssh,
-                hostname,
-                port,
-                username,
-                auth: identity.map_or(AuthMethod::Agent, |key_ref| AuthMethod::PrivateKey {
-                    key_ref,
-                    credential_ref: None,
-                }),
-                last_used_at: None,
-                known_hosts_path: None,
-                pinned_fingerprint: None,
-                x11_display: None,
-                x11_single_connection: false,
-                server_alive_interval,
-                folder: Some("Imported / OpenSSH".into()),
-                tags: vec!["imported".into(), "openssh".into()],
-                favorite: false,
-                startup_directory: None,
-                startup_command: None,
-                environment: Vec::new(),
-                jump_hosts,
-                jump_host_profiles: Vec::new(),
-                notes,
-                serial_profile: None,
-                telnet_profile: None,
-                remote_desktop_profile: None,
-                options: SessionOptions {
-                    ssh: SshOptions {
-                        proxy,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                },
-            };
-            if let Err(error) = session.validate() {
-                skipped_hosts.push(format!("{alias} ({error})"));
-                continue;
-            }
-            imported.push(session);
-        }
+                .map(|session| format!("{} (already exists)", session.name)),
+        );
         if !imported.is_empty() {
             let previous = self.sessions.clone();
             self.sessions.extend(imported.iter().cloned());
@@ -1205,7 +1107,7 @@ impl SessionStore {
             }
         }
         Ok(OpenSshImportReport {
-            source: path.to_string_lossy().into_owned(),
+            source,
             imported,
             skipped_hosts,
             unsupported_directives,
@@ -1232,14 +1134,21 @@ impl SessionStore {
             )));
         }
         let mut preview = parse_mobaxterm_sessions(&decode_mobaxterm_bytes(bytes), &self.sessions);
-        let home = std::env::home_dir();
-        use_agent_for_missing_keys(&mut preview, |key_ref| {
-            key_ref
-                .strip_prefix("~/")
-                .zip(home.as_ref())
-                .is_some_and(|(relative, home)| home.join(relative).is_file())
-        });
+        use_agent_for_missing_keys(&mut preview, key_in_home);
         Ok(preview)
+    }
+
+    /// Finds the sessions in files of other programs. Nothing is saved.
+    pub fn preview_import(&self, files: &[ImportFile]) -> Result<MobaXtermPreview, StoreError> {
+        self.check_available()?;
+        let mut preview = import::preview_import(files, &self.sessions);
+        use_agent_for_missing_keys(&mut preview, key_in_home);
+        Ok(preview)
+    }
+
+    pub fn export_csv(&self) -> Result<String, StoreError> {
+        self.check_available()?;
+        Ok(import::export_csv(&self.sessions))
     }
 
     /// Applies reviewed import decisions in one durable write. Nothing changes
@@ -1662,6 +1571,141 @@ fn host_pattern_matches(pattern: &str, host: &str) -> bool {
         pattern_index += 1;
     }
     pattern_index == pattern.len()
+}
+
+/// The hosts of an OpenSSH configuration as sessions. The same host has the
+/// same id each time.
+pub fn read_openssh_sessions(path: &Path) -> Result<OpenSshImportReport, StoreError> {
+    let contents = read_openssh_config(path)?;
+    let (blocks, unsupported_directives) = parse_openssh_config(&contents);
+    let mut imported = Vec::new();
+    let mut skipped_hosts = Vec::new();
+    let mut seen = HashSet::new();
+
+    for alias in blocks
+        .iter()
+        .flat_map(|block| block.patterns.iter())
+        .filter(|pattern| is_exact_host_pattern(pattern))
+    {
+        if !seen.insert(alias.clone()) {
+            continue;
+        }
+        let options = effective_options(&blocks, alias);
+        let hostname = options
+            .get("hostname")
+            .cloned()
+            .filter(|value| !value.trim().is_empty() && value != "%h")
+            .unwrap_or_else(|| alias.clone());
+        let port = match options.get("port") {
+            None => 22,
+            Some(value) => match value.parse::<u16>() {
+                Ok(port) if port > 0 => port,
+                _ => {
+                    skipped_hosts.push(format!("{alias} (invalid Port)"));
+                    continue;
+                }
+            },
+        };
+        let identity = options
+            .get("identityfile")
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let username = options
+            .get("user")
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let mut jump_hosts = options
+            .get("proxyjump")
+            .into_iter()
+            .flat_map(|value| value.split(','))
+            .map(str::trim)
+            .filter(|value| !value.is_empty() && *value != "none")
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if jump_hosts.len() > MAX_SSH_JUMP_HOSTS {
+            skipped_hosts.push(format!("{alias} (too many ProxyJump hosts)"));
+            continue;
+        }
+        let mut proxy = None;
+        if let Some(command) = options
+            .get("proxycommand")
+            .filter(|command| !options.contains_key("proxyjump") && *command != "none")
+        {
+            match proxy_command(command, alias) {
+                Some(ProxyCommand::Jump(jump)) => jump_hosts.push(jump),
+                Some(ProxyCommand::Program(arguments)) => {
+                    proxy = Some(Proxy::Command { arguments });
+                }
+                None => {
+                    skipped_hosts.push(format!("{alias} (its ProxyCommand needs a shell)"));
+                    continue;
+                }
+            }
+        }
+        let notes = options
+            .get("serveraliveinterval")
+            .map(|interval| format!("Imported from OpenSSH; ServerAliveInterval={interval}"));
+        let server_alive_interval = options
+            .get("serveraliveinterval")
+            .and_then(|interval| interval.parse::<u64>().ok())
+            .filter(|seconds| *seconds <= MAX_SERVER_ALIVE_INTERVAL_SECONDS);
+        let digest = Sha256::digest(format!("{}\n{alias}", path.display()));
+        let session = SessionRecord {
+            id: SessionId::from_bytes(std::array::from_fn(|index| digest[index])),
+            name: alias.clone(),
+            protocol: Protocol::Ssh,
+            hostname,
+            port,
+            username,
+            auth: identity.map_or(AuthMethod::Agent, |key_ref| AuthMethod::PrivateKey {
+                key_ref,
+                credential_ref: None,
+            }),
+            last_used_at: None,
+            known_hosts_path: None,
+            pinned_fingerprint: None,
+            x11_display: None,
+            x11_single_connection: false,
+            server_alive_interval,
+            folder: Some("Imported / OpenSSH".into()),
+            tags: vec!["imported".into(), "openssh".into()],
+            favorite: false,
+            startup_directory: None,
+            startup_command: None,
+            environment: Vec::new(),
+            jump_hosts,
+            jump_host_profiles: Vec::new(),
+            notes,
+            serial_profile: None,
+            telnet_profile: None,
+            remote_desktop_profile: None,
+            options: SessionOptions {
+                ssh: SshOptions {
+                    proxy,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        };
+        if let Err(error) = session.validate() {
+            skipped_hosts.push(format!("{alias} ({error})"));
+            continue;
+        }
+        imported.push(session);
+    }
+    Ok(OpenSshImportReport {
+        source: path.to_string_lossy().into_owned(),
+        imported,
+        skipped_hosts,
+        unsupported_directives,
+    })
+}
+
+fn key_in_home(key_ref: &str) -> bool {
+    key_ref
+        .strip_prefix("~/")
+        .zip(std::env::home_dir())
+        .is_some_and(|(relative, home)| home.join(relative).is_file())
 }
 
 fn read_openssh_config(path: &Path) -> Result<String, StoreError> {

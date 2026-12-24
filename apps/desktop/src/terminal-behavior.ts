@@ -8,6 +8,8 @@ export type TerminalBehavior = {
   middleClickPaste: boolean;
   ctrlCopyPaste: boolean;
   confirmMultilinePaste: boolean;
+  /** Set by the environment of the session; every paste asks. */
+  confirmEveryPaste?: boolean;
   highlighting: Highlighting;
 };
 

@@ -17,7 +17,7 @@ A free, open-source app for SSH, remote files and tunnels on macOS, Windows and 
 ## Switch from MobaXterm
 
 1. In MobaXterm, right-click your sessions folder and export it.
-2. In MobaRust, choose **Import → Import MobaXterm sessions** and open the file.
+2. In MobaRust, choose **Manage → Import from MobaXterm, PuTTY, SecureCRT or CSV** and open the file.
 3. Check the list, then import it. Your folders come along. Passwords are never read.
 4. Click a server. The first time, compare its fingerprint and choose **Trust and connect**.
 
@@ -38,7 +38,10 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Drag files out** | Drop server files on the desktop or in another program. |
 | **FTP and FTPS** | Servers that offer nothing else open in the same file manager. FTPS is the default, unknown certificates are shown before you type a password, and plain FTP is marked "Not encrypted". |
 | **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
-| **Broadcast a command** | Pick several terminals and type once. Escape stops it. |
+| **Broadcast a command** | Pick several terminals and type once. Escape stops it. Each pane says whether it receives. |
+| **Know where you are** | Mark sessions or folders as Production, Staging, Lab or your own name. The name is on the pane, the tab and the list. Production asks before you paste, broadcast, close, reconnect, delete or replace a file. |
+| **Keep a set of tabs** | Save tabs, splits and names as a workspace. Open it later with every tab connected, or waiting until you need it. |
+| **Arrange tabs** | Drag a tab beside another one and back. Splits stay together. Pin and color tabs, or open up to nine sessions as one grid. |
 | **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |
 | **Compare servers** | See CPU, memory and disk for every open SSH connection. Click a value to go to its terminal. It follows a second `ssh` inside a tab, and shows results from Nagios, Icinga 2, Splunk, PRTG scripts and Netdata. Add your Splunk or PRTG server to see its alerts too. |
 | **Use your password manager** | Sign in with passwords from Bitwarden, Vaultwarden, 1Password or KeePassXC. |

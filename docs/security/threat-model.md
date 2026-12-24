@@ -74,6 +74,19 @@ The UI provides an explicit clear action. Audit history is not part of session
 import/export, and a corrupt or unknown-schema audit file is rejected rather
 than silently replaced.
 
+## Marked environments
+
+The questions for sessions marked as production protect against mistakes of the
+person at the keyboard: a paste, a broadcast, a macro or a close in the wrong tab.
+They run in the interface and are no permission system. Someone who controls the
+interface or the account of the user can answer them or remove the mark.
+
+Workspaces, folder marks and CSV exports hold names, folders and, for CSV, addresses
+and user names. They never hold passwords or keys.
+
+The administrator window on Windows belongs to the system. MobaRust passes a fixed
+command to it, never text from a session, and cannot type into it afterwards.
+
 ## Backup and recovery boundary
 
 MobaRust does not silently synchronize its session store or vault to a cloud

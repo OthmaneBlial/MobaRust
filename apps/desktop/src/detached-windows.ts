@@ -2,6 +2,7 @@ import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import type { ITerminalOptions, Terminal } from "@xterm/xterm";
+import type { Environment } from "./marks";
 import type { TerminalBehavior } from "./terminal-behavior.ts";
 import type { Look } from "./theme.ts";
 import { createOrderedSender } from "./terminal-input.ts";
@@ -20,6 +21,9 @@ export type DetachedOptions = {
   findKeys: string;
   /** The session whose file transfers the window shows. */
   transferId: string | null;
+  /** Shown in a strip, with the server of the terminal. */
+  environment?: Environment;
+  place: string;
 };
 export type DetachedInit = { options: DetachedOptions; screen: string; cols: number; rows: number };
 export type DetachedMessage =

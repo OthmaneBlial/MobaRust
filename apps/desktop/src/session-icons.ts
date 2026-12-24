@@ -1,0 +1,21 @@
+/** Every picture a session or folder can have, by the name it is saved with. */
+export const SESSION_ICONS: Record<string, string> = {
+  server: "Server",
+  router: "Router",
+  switch: "Switch",
+  firewall: "Firewall",
+  wireless: "Access point",
+  database: "Database",
+  storage: "Storage",
+  web: "Web",
+  cloud: "Cloud",
+  container: "Container",
+  desktop: "Desktop",
+  laptop: "Laptop",
+  phone: "Phone",
+  camera: "Camera",
+  printer: "Printer",
+  lock: "Bastion",
+  code: "Development",
+  terminal: "Terminal",
+};

@@ -760,3 +760,20 @@ Release build of `main` (0.2.0), run as an isolated lab copy (`tools/prepare-mac
 ### Native terminal shortcuts on the packaged Mac app (2026-12-08)
 
 The unsigned `fc50c15` Apple Silicon package was launched with a disposable home and no real SSH credentials. Two local shells held different environment values. From the focused terminal, Ctrl+Tab and Ctrl+Shift+Tab selected the other tab and commands written after each switch produced the corresponding `first` and `second` markers. Cmd+F opened and focused terminal search; Cmd+Shift+Right showed two terminal panes and a divider. This checks local shells, not the remaining SSH or full keyboard-only scenarios. A synthetic Cmd+Q did not close the app in this run; the isolated process was stopped by its recorded PID, so this run does not establish a native Quit result.
+
+### Tabs, environments, workspaces and imports (2026-12-24)
+
+Debug build on Ubuntu 24.04 arm64 in a container, driven through the real window, with
+three disposable OpenSSH servers on loopback. A folder marked Production put its name on
+two panes, tabs and a separate window. Closing, deleting, reconnecting and joining a
+broadcast asked first, and the close question had no way to turn itself off. Typing in a
+broadcast reached only the marked panes. A pane moved between splits and back to its own
+tab while its shell stayed connected. Four sessions opened as one grid, two of them
+already open. A workspace came back with its split and no connection, then one tab
+connected in place. PuTTY, SecureCRT and CSV files were imported, and the passwords in
+them were in no file of the program. Hosts of a separate SSH config file appeared,
+followed a change and stayed unwritten. Looked at in dark, light, 700 pixels wide and at
+150 %.
+
+Not tested: Windows, including the administrator window, which was only compiled; real
+exports of PuTTY and SecureCRT; several monitors; the same screens on macOS.

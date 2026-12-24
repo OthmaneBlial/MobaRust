@@ -61,6 +61,13 @@ Local PTY writes reserve one writer before running on a blocking worker;
 queued actions recheck lifecycle bindings before dispatch. [Input recovery and
 validation scope](testing/terminal-input.md).
 
+A tab is one terminal. `tab-layouts.ts` keeps the split that is shown and the ones
+that wait; terminals stay mounted, so moving a pane never touches its connection.
+`marks.ts` answers which environment and icon a session has, and `guardOf` in
+`App.tsx` is the one place that says whether an action has to ask first. Workspaces
+and folder marks are part of the settings. Files of other programs are read in
+`mobarust-store/src/import`. [Decision](adr/0057-environments-workspaces-and-imports.md).
+
 Session closure uses a separate cancellation signal, observes in-flight
 setup/reconnect work, and cleans up owned transfers/tunnels. EOF on a shell
 does not discard a later exit status; normal shell exits and transport loss

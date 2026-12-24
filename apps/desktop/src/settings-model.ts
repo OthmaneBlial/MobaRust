@@ -3,15 +3,21 @@ import type { SavedLogin } from "./saved-logins";
 import type { MonitoringServer } from "./MonitoringServers";
 import type { Highlighting } from "./terminal-highlight";
 import type { OwnColorScheme } from "./color-schemes";
+import type { FolderMarks } from "./marks";
+import type { Workspace } from "./workspaces";
 import type { TerminalAppearance, ThemePreference } from "./theme";
 
 export type AppSettings = {
   general: {
     theme: ThemePreference;
     confirmMultilinePaste: boolean;
+    /** Left out of the file while it is off. */
+    closeWithoutAsking?: boolean;
   };
   appearance: {
     fontSize: number;
+    /** In percent; left out of the file for 100. */
+    interfaceSize?: number;
   };
   terminal: {
     scrollbackLines: number;
@@ -55,6 +61,8 @@ export type AppSettings = {
   highlight: Highlighting;
   /** Left out of the file while there are none. */
   colorSchemes?: OwnColorScheme[];
+  folderMarks?: FolderMarks;
+  workspaces?: Workspace[];
 };
 
 export type FileSettings = {

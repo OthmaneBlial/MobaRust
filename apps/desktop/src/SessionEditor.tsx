@@ -19,7 +19,10 @@ import { SshSwitches } from "./SshSwitches";
 import { X11Fields } from "./X11Fields";
 import { proxyDraft, proxyFromDraft, SHELL_STARTS, type ShellStart, startsAsRoot, x11Draft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
-import { sessionAccentOptions, type SessionAccent } from "./workspace-layout";
+import { EnvironmentField } from "./EnvironmentField";
+import { folderValue, type FolderMarks } from "./marks";
+import { IconField } from "./SessionIcon";
+import { normalizeFolder, sessionAccentOptions, type SessionAccent } from "./workspace-layout";
 
 export function AgentSocketFields({ path, requireBinding, onPath, onRequireBinding }: { path: string; requireBinding: boolean; onPath: (path: string) => void; onRequireBinding: (required: boolean) => void }) {
   const windows = navigator.platform.includes("Win");
@@ -36,7 +39,7 @@ export function AgentSocketFields({ path, requireBinding, onPath, onRequireBindi
   </>;
 }
 
-export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; colorSchemes: OwnColorScheme[] | undefined; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
+export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; folderMarks: FolderMarks | undefined; colorSchemes: OwnColorScheme[] | undefined; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
   const [name, setName] = useState(session.name);
   const [accent, setAccent] = useState(savedAccent);
   const [folder, setFolder] = useState(session.folder ?? "");
@@ -208,6 +211,8 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
       <small>Separate tags with commas.</small>
     </label>
     <label>Session color<select value={accent} onChange={(event) => setAccent(event.target.value as SessionAccent)}>{Object.entries(sessionAccentOptions).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select><small>Marks the saved profile and its tabs on this device.</small></label>
+    <EnvironmentField value={options.environment} around={session.protocol === "LOCAL" ? undefined : folderValue(folderMarks, normalizeFolder(folder, "Unfiled"), "environment")} onChange={(environment) => changeOptions({ environment })} />
+    <IconField value={options.icon} inherit="Usual" onChange={(icon) => changeOptions({ icon })} />
     <label className="quick-connect-wide">
       Notes <span className="optional">optional</span>
       <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Operational notes" rows={3} />
