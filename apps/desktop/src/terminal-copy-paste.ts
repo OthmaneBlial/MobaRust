@@ -76,6 +76,6 @@ export function addCopyAndPaste(terminal: Terminal, host: HTMLElement, { behavio
   for (const [type, listener] of Object.entries(listeners)) host.addEventListener(type, listener as EventListener, true);
   return () => {
     selection.dispose();
-    for (const [type, listener] of Object.entries(listeners)) host.removeEventListener(type, listener as EventListener, true);
+    for (const [type, listener] of Object.entries(listeners)) host.removeEventListener(type, listener as EventListener, { capture: true });
   };
 }

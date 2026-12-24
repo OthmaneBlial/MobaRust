@@ -68,7 +68,7 @@ test('Windows collector preserves installer bytes and hashes the delivered file'
     .startsWith(`${createHash('sha256').update('windows-package').digest('hex')}  ${name}\n`));
   const listing = spawnSync('tar', ['-tf', join(cwd, 'target/release-assets/MobaRust-0.1.0-windows-x64.zip')], { encoding: 'utf8' }).stdout;
   for (const part of ['mobarust.exe', 'helpers/mobarust-rdp-helper.exe', 'helpers/mobarust-vnc-helper.exe', 'LICENSE', 'NOTICE', 'portable-data/']) {
-    assert.ok(listing.split('\n').includes(`MobaRust-0.1.0-windows-x64/${part}`), `${part} is not in the ZIP`);
+    assert.ok(listing.split(/\r?\n/).includes(`MobaRust-0.1.0-windows-x64/${part}`), `${part} is not in the ZIP`);
   }
 }));
 
