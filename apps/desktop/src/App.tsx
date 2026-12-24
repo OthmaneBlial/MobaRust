@@ -1,6 +1,8 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent as ReactClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { RemoteFramebufferQueue } from "./remote-desktop-framebuffer";
+import { DesktopPane } from "./DesktopPane";
+import { type DesktopOptions, desktopFormFrom, desktopRequest, withDesktop } from "./desktop-session";
+import { parseRemoteDesktopProfile } from "./remote-desktop-profile";
 import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -10,12 +12,6 @@ import { WebPane } from "./WebPane";
 import { type WebOptions, hostOf, webAddress } from "./web-session";
 import { parseQuickConnectUri, type QuickConnectUri } from "./connection-uri";
 import { remoteEditorSaveNotice, reloadRemoteEditorDocument } from "./remote-editor";
-import {
-  remoteDesktopCanResize,
-  remoteDesktopCanReceiveClipboard,
-  remoteDesktopCanSendClipboard,
-  remoteDesktopTransportLabel,
-} from "./remote-desktop-profile";
 import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
 import { approveTerminalPaste, prepareTerminalPaste, settleTerminalWrites, TerminalInputQueue } from "./terminal-input";
@@ -46,7 +42,6 @@ import { layoutTerminalIds, neighborPane, paneBounds, resizePane, swapWithNextPa
 import { confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
 import { useAppearance } from "./appearance";
 import { cachedTheme, lookClass, oppositeTheme, terminalAppearanceFromPrefs, terminalPaneStyle, terminalTheme } from "./theme";
-import { boundedRemoteDesktopSize, enqueueRemoteDesktopPointer, mapRemoteDesktopPoint, remoteDesktopKeyCode, remoteDesktopKeyState, remoteDesktopPointerPoint, remoteDesktopSizeChanged, type RemoteDesktopPointerQueueItem, type RemoteDesktopPoint, type RemoteDesktopSize } from "./remote-desktop-input";
 import { startSessionDrag, type SessionDrop } from "./session-drag";
 import { TipsDialog } from "./TipsDialog";
 import { TransferBar } from "./TransferBar";
@@ -91,10 +86,6 @@ import { WorkspacesDialog } from "./WorkspacesDialog";
 import { Modal } from "./Modal";
 import { approveSignIn } from "./sign-in-approval";
 import {
-  preserveRemoteDesktopError,
-  REMOTE_DESKTOP_FALLBACK_ERROR,
-} from "./remote-desktop-errors";
-import {
   appendMacroAction,
   appendMacroRecordingInput,
   createRecordedMacroDraft,
@@ -112,7 +103,7 @@ import { isCurrentSessionRequest } from "./session-request";
 import { hostKeyHistory, hostKeyOwner, hostKeyQuestion, pinObservedHostKey, type ObservedHostKey } from "./host-key-trust";
 import { acceptNetworkDiagnosticEvent, acceptNetworkDiagnosticResponse, beginNetworkDiagnostic, failNetworkDiagnosticStart, requestNetworkDiagnosticCancel, takePendingNetworkDiagnosticCancel, type NetworkDiagnosticRun } from "./network-diagnostic-lifecycle";
 import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, defaultSettings, settingsCommand } from "./settings-model";
-import { type ConnectionTarget, type DesktopProtocol, type FtpConnectRequest, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
+import { type ConnectionTarget, type FtpConnectRequest, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
 import { serialFrom } from "./serial";
@@ -142,7 +133,6 @@ import {
   CircleHelp,
   CircleX,
   Command,
-  Copy,
   FileText,
   ExternalLink,
   Folder,
@@ -186,32 +176,6 @@ const NO_TUNNELS: SavedTunnel[] = [];
 const NO_MONITORING_SERVERS: MonitoringServer[] = [];
 
 type VaultBackend = "platform" | "portable";
-
-type RemoteDesktopConnectResponse = {
-  sessionId: string;
-  protocol: DesktopProtocol;
-  host: string;
-};
-
-type RemoteDesktopCapabilities = {
-  protocol: DesktopProtocol;
-  clipboard: boolean;
-  audio: boolean;
-  serverResize: boolean;
-  localScaling: boolean;
-  gateway: boolean;
-  transportEncrypted: boolean;
-  colorDepths: number[];
-};
-
-type RemoteDesktopEvent =
-    | { event: "hello"; payload: { version: number } }
-    | { event: "capabilities"; payload: { capabilities: RemoteDesktopCapabilities } }
-    | { event: "state"; payload: { state: "created" | "starting" | "ready" | "active" | "reconnecting" | "stopping" | "stopped" | "crashed" | "failed" } }
-    | { event: "framebuffer"; payload: { width: number; height: number; generation: number } }
-    | { event: "clipboard"; payload: { text: string } }
-    | { event: "diagnostic"; payload: { level: string; message: string } };
-
 
 const SAVE_COMMANDS = { ssh: "session_save_ssh", telnet: "session_save_telnet", serial: "session_save_serial", desktop: "session_save_remote_desktop", ftp: "session_save_ftp", web: "session_save_web" } as const;
 
@@ -387,338 +351,6 @@ function auditProtocol(protocol: string | null | undefined): AuditProtocol | nul
   return normalized === "SSH" || normalized === "FTP" || normalized === "WEB" || normalized === "SFTP" || normalized === "SCP" || normalized === "RDP" || normalized === "VNC" || normalized === "TELNET" || normalized === "SERIAL" || normalized === "LOCAL"
     ? normalized
     : null;
-}
-
-function RemoteDesktopViewport({ workspaceId, instanceKey, request, onStatusChange, onNativeTerminalId }: {
-  workspaceId: string;
-  instanceKey: number;
-  request: RemoteDesktopConnectRequest;
-  onStatusChange: (workspaceId: string, status: TerminalStatus) => void;
-  onNativeTerminalId: (workspaceId: string, terminalId: string | null) => void;
-}) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const sessionIdRef = useRef<string | null>(null);
-  const capabilitiesRef = useRef<RemoteDesktopCapabilities | null>(null);
-  const [capabilities, setCapabilities] = useState<RemoteDesktopCapabilities | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [dimensions, setDimensions] = useState({ width: request.width, height: request.height });
-  const [remoteClipboard, setRemoteClipboard] = useState<string | null>(null);
-  const [clipboardCopied, setClipboardCopied] = useState(false);
-  const [connectAttempt, setConnectAttempt] = useState(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [fullscreenError, setFullscreenError] = useState<string | null>(null);
-  const lastRemotePointerRef = useRef<RemoteDesktopPoint | null>(null);
-  const pressedRemoteKeysRef = useRef<Set<number>>(new Set());
-  const pointerQueueRef = useRef<RemoteDesktopPointerQueueItem[]>([]);
-  const pointerFlushActiveRef = useRef(false);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    const canvas = canvasRef.current;
-    if (!host || !canvas) return;
-    let disposed = false;
-    let failed = false;
-    let resizeTimer: number | null = null;
-    let pendingResize: RemoteDesktopSize | null = null;
-    let lastSentResize: RemoteDesktopSize | null = null;
-
-    const setErrorAndFail = (message: string) => {
-      if (disposed) return;
-      failed = true;
-      frames.reset();
-      const sessionId = sessionIdRef.current;
-      if (sessionId) void invoke("remote_desktop_stop", { sessionId }).catch(() => undefined);
-      setError(message);
-      onStatusChange(workspaceId, "error");
-    };
-
-    const sendResize = () => {
-      if (!remoteDesktopCanResize(request.protocol, capabilitiesRef.current)) return;
-      const size = boundedRemoteDesktopSize(host.clientWidth, host.clientHeight);
-      if (!size) return;
-      setDimensions(size);
-      pendingResize = size;
-      if (resizeTimer !== null) return;
-      resizeTimer = window.setTimeout(() => {
-        resizeTimer = null;
-        const next = pendingResize;
-        pendingResize = null;
-        const sessionId = sessionIdRef.current;
-        if (disposed || !next || !IS_TAURI || !sessionId || !remoteDesktopSizeChanged(lastSentResize, next)) return;
-        lastSentResize = next;
-        void invoke("remote_desktop_resize", { sessionId, ...next }).catch(() => undefined);
-      }, 75);
-    };
-
-    const frames = new RemoteFramebufferQueue(
-      async (generation) => {
-        const sessionId = sessionIdRef.current;
-        if (disposed || !sessionId) return new ArrayBuffer(0);
-        return invoke<ArrayBuffer>("remote_desktop_framebuffer", { sessionId, generation });
-      },
-      ({ width, height, pixels }) => {
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width;
-          canvas.height = height;
-          setDimensions({ width, height });
-        }
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("The remote desktop renderer is unavailable.");
-        context.putImageData(new ImageData(pixels, width, height), 0, 0);
-      },
-      (error) => setErrorAndFail(String(error)),
-    );
-
-    const boot = async () => {
-      setError(null);
-      setCapabilities(null);
-      capabilitiesRef.current = null;
-      setRemoteClipboard(null);
-      setClipboardCopied(false);
-      setFullscreenError(null);
-      lastRemotePointerRef.current = null;
-      pressedRemoteKeysRef.current.clear();
-      pointerQueueRef.current = [];
-      onStatusChange(workspaceId, "starting");
-      if (!IS_TAURI) {
-        setError(`${request.protocol.toUpperCase()} requires the desktop runtime; browser preview does not open remote hosts.`);
-        onStatusChange(workspaceId, "error");
-        return;
-      }
-      try {
-        const onEvent = new Channel<RemoteDesktopEvent>((helperEvent) => {
-          if (disposed) return;
-          if (helperEvent.event === "capabilities") {
-            if (helperEvent.payload.capabilities.protocol !== request.protocol) {
-              setErrorAndFail("The remote desktop helper reported the wrong protocol.");
-              return;
-            }
-            capabilitiesRef.current = helperEvent.payload.capabilities;
-            setCapabilities(helperEvent.payload.capabilities);
-            if (helperEvent.payload.capabilities.serverResize) sendResize();
-          }
-          if (helperEvent.event === "state") {
-            if (helperEvent.payload.state === "ready" || helperEvent.payload.state === "active") {
-              setError(null);
-              onStatusChange(workspaceId, "connected");
-            }
-            if (helperEvent.payload.state === "reconnecting") {
-              frames.reset();
-              canvas.width = request.width;
-              canvas.height = request.height;
-              canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-              setDimensions({ width: request.width, height: request.height });
-              capabilitiesRef.current = null;
-              setCapabilities(null);
-              setRemoteClipboard(null);
-              setClipboardCopied(false);
-              lastRemotePointerRef.current = null;
-              pressedRemoteKeysRef.current.clear();
-              pointerQueueRef.current = [];
-              onStatusChange(workspaceId, "reconnecting");
-            }
-            if (helperEvent.payload.state === "failed" || helperEvent.payload.state === "crashed") {
-              failed = true;
-              frames.reset();
-              setError((current) => preserveRemoteDesktopError(current, REMOTE_DESKTOP_FALLBACK_ERROR));
-              onStatusChange(workspaceId, "error");
-            }
-            if (helperEvent.payload.state === "stopped") { failed = true; frames.reset(); onStatusChange(workspaceId, "closed"); }
-          }
-          if (helperEvent.event === "framebuffer") frames.request(helperEvent.payload.generation);
-          if (helperEvent.event === "clipboard") {
-            if (!remoteDesktopCanReceiveClipboard(request.protocol, request.clipboardEnabled, capabilitiesRef.current)) {
-              setErrorAndFail("The remote desktop helper sent clipboard data without negotiated opt-in.");
-              return;
-            }
-            setRemoteClipboard(helperEvent.payload.text);
-            setClipboardCopied(false);
-          }
-          if (helperEvent.event === "diagnostic") setError(helperEvent.payload.message);
-        });
-        const response = await invoke<RemoteDesktopConnectResponse>("remote_desktop_start", { request, onEvent });
-        if (disposed || failed) {
-          void invoke("remote_desktop_stop", { sessionId: response.sessionId }).catch(() => undefined);
-          return;
-        }
-        sessionIdRef.current = response.sessionId;
-        onNativeTerminalId(workspaceId, response.sessionId);
-        frames.refresh();
-        sendResize();
-      } catch (startError) {
-        setErrorAndFail(String(startError));
-      }
-    };
-
-    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === host);
-    document.addEventListener("fullscreenchange", syncFullscreen);
-
-    const observer = new ResizeObserver(sendResize);
-    observer.observe(host);
-    void boot();
-
-    return () => {
-      disposed = true;
-      frames.dispose();
-      lastRemotePointerRef.current = null;
-      pressedRemoteKeysRef.current.clear();
-      pointerQueueRef.current = [];
-      observer.disconnect();
-      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
-      resizeTimer = null;
-      pendingResize = null;
-      document.removeEventListener("fullscreenchange", syncFullscreen);
-      const sessionId = sessionIdRef.current;
-      sessionIdRef.current = null;
-      onNativeTerminalId(workspaceId, null);
-      if (IS_TAURI && sessionId) void invoke("remote_desktop_stop", { sessionId }).catch(() => undefined);
-    };
-  }, [connectAttempt, instanceKey, onNativeTerminalId, onStatusChange, request, workspaceId]);
-
-  const copyRemoteClipboard = async () => {
-    if (remoteClipboard === null) return;
-    if (!navigator.clipboard?.writeText) {
-      setError("The desktop runtime does not expose a safe clipboard writer.");
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(remoteClipboard);
-      setClipboardCopied(true);
-    } catch {
-      setError("Copying remote clipboard text was blocked by the desktop runtime.");
-    }
-  };
-
-  const dismissRemoteClipboard = () => {
-    setRemoteClipboard(null);
-    setClipboardCopied(false);
-  };
-
-  const toggleFullscreen = async () => {
-    const host = hostRef.current;
-    if (!host) return;
-    setFullscreenError(null);
-    try {
-      if (document.fullscreenElement === host) await document.exitFullscreen();
-      else await host.requestFullscreen();
-    } catch {
-      setFullscreenError("Fullscreen mode was blocked by the desktop runtime.");
-    }
-  };
-
-  const sendKey = (event: ReactKeyboardEvent<HTMLCanvasElement>, pressed: boolean) => {
-    const sessionId = sessionIdRef.current;
-    const code = remoteDesktopKeyCode(request.protocol, event.code, event.key);
-    if (!IS_TAURI || !sessionId || code === null) return;
-    event.preventDefault();
-    pressedRemoteKeysRef.current = new Set(remoteDesktopKeyState([...pressedRemoteKeysRef.current], code, pressed));
-    void invoke("remote_desktop_key", { sessionId, scancode: code, pressed }).catch((sendError) => setError(String(sendError)));
-  };
-
-  const flushPointerQueue = useCallback(async () => {
-    if (pointerFlushActiveRef.current) return;
-    pointerFlushActiveRef.current = true;
-    try {
-      while (pointerQueueRef.current.length > 0) {
-        const item = pointerQueueRef.current.shift();
-        if (!item || item.command.sessionId !== sessionIdRef.current) continue;
-        try {
-          await invoke("remote_desktop_pointer", item.command);
-        } catch (sendError) {
-          pointerQueueRef.current = [];
-          setError(String(sendError));
-          break;
-        }
-      }
-    } finally {
-      pointerFlushActiveRef.current = false;
-    }
-  }, []);
-
-  const queuePointer = useCallback((command: { sessionId: string; x: number; y: number; buttons: number }, coalescible: boolean) => {
-    pointerQueueRef.current = enqueueRemoteDesktopPointer(pointerQueueRef.current, { command, coalescible });
-    if (!pointerFlushActiveRef.current) void flushPointerQueue();
-  }, [flushPointerQueue]);
-
-  const sendPointer = (event: ReactPointerEvent<HTMLCanvasElement>, coalescible = false) => {
-    const sessionId = sessionIdRef.current;
-    const canvas = canvasRef.current;
-    if (!IS_TAURI || !sessionId || !canvas) return;
-    const mapped = mapRemoteDesktopPoint(event.clientX, event.clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
-    const point = remoteDesktopPointerPoint(mapped, lastRemotePointerRef.current, event.buttons);
-    if (!point) return;
-    if (mapped) lastRemotePointerRef.current = mapped;
-    const { x, y } = point;
-    queuePointer({ sessionId, x, y, buttons: event.buttons }, coalescible);
-    if (event.buttons === 0) lastRemotePointerRef.current = null;
-  };
-
-  const capturePointer = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    event.currentTarget.focus();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    sendPointer(event);
-  };
-
-  const releasePointer = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    sendPointer(event);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  };
-
-  const releaseRemoteInput = useCallback(() => {
-    const sessionId = sessionIdRef.current;
-    const lastPointer = lastRemotePointerRef.current;
-    if (IS_TAURI && sessionId && lastPointer) {
-      queuePointer({ sessionId, ...lastPointer, buttons: 0 }, false);
-    }
-    if (IS_TAURI && sessionId) {
-      for (const scancode of pressedRemoteKeysRef.current) {
-        void invoke("remote_desktop_key", { sessionId, scancode, pressed: false }).catch((sendError) => setError(String(sendError)));
-      }
-    }
-    lastRemotePointerRef.current = null;
-    pressedRemoteKeysRef.current.clear();
-  }, [queuePointer]);
-
-  useEffect(() => {
-    window.addEventListener("blur", releaseRemoteInput);
-    return () => window.removeEventListener("blur", releaseRemoteInput);
-  }, [releaseRemoteInput]);
-
-  const sendWheel = (event: ReactWheelEvent<HTMLCanvasElement>) => {
-    const sessionId = sessionIdRef.current;
-    const canvas = canvasRef.current;
-    if (!IS_TAURI || !sessionId || !canvas || !Number.isFinite(event.deltaY) || event.deltaY === 0) return;
-    const point = mapRemoteDesktopPoint(event.clientX, event.clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
-    if (!point) return;
-    const { x, y } = point;
-    event.preventDefault();
-    void invoke("remote_desktop_wheel", { sessionId, x, y, delta: event.deltaY > 0 ? 120 : -120 }).catch((sendError) => setError(String(sendError)));
-  };
-
-  const paste = (event: ReactClipboardEvent<HTMLCanvasElement>) => {
-    const sessionId = sessionIdRef.current;
-    const text = event.clipboardData.getData("text/plain");
-    if (!IS_TAURI || !sessionId || !text) return;
-    if (!remoteDesktopCanSendClipboard(request.protocol, request.clipboardEnabled, capabilitiesRef.current)) {
-      event.preventDefault();
-      setError(!request.clipboardEnabled
-        ? `${request.protocol.toUpperCase()} clipboard redirection is disabled for this session.`
-        : "The native helper does not advertise clipboard input for this session.");
-      return;
-    }
-    event.preventDefault();
-    void invoke("remote_desktop_clipboard", { payload: { sessionId, text } }).catch((sendError) => setError(String(sendError)));
-  };
-
-  return <div className="remote-desktop-viewport" ref={hostRef} aria-label={`${request.protocol.toUpperCase()} remote desktop`}>
-    <canvas ref={canvasRef} className="remote-desktop-canvas" tabIndex={0} onKeyDown={(event) => sendKey(event, true)} onKeyUp={(event) => sendKey(event, false)} onPointerDown={capturePointer} onPointerUp={releasePointer} onPointerCancel={releasePointer} onPointerMove={(event) => event.buttons > 0 && sendPointer(event, true)} onWheel={sendWheel} onPaste={paste} onContextMenu={(event) => event.preventDefault()} />
-    {remoteClipboard !== null && <div className="remote-desktop-clipboard" role="status" aria-live="polite"><div><strong>Remote clipboard received</strong><small>Review it before copying to this computer.</small></div><button type="button" className="outline-button" onClick={() => void copyRemoteClipboard()}><Copy size={13} />{clipboardCopied ? "Copied" : "Copy text"}</button><button type="button" className="outline-button" onClick={dismissRemoteClipboard}>Dismiss</button></div>}
-    {error && <div className="remote-desktop-reconnect" role="alert"><div><strong>Remote desktop unavailable</strong><small>{error}</small></div><button type="button" className="outline-button" onClick={() => setConnectAttempt((attempt) => attempt + 1)}><RefreshCw size={13} />Reconnect</button></div>}
-    {fullscreenError && <div className="remote-desktop-notice" role="status" aria-live="polite">{fullscreenError}</div>}
-    <button type="button" className="remote-desktop-fullscreen" aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"} title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"} onClick={() => void toggleFullscreen()}>{isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
-    <div className="remote-desktop-overlay"><span className="eyebrow">{request.protocol.toUpperCase()} / NATIVE HELPER</span><strong>{dimensions.width} × {dimensions.height}</strong><small>Click the canvas to focus · input stays inside the native protocol boundary</small>{capabilities && <small>{capabilities.clipboard ? "Clipboard available" : "Clipboard unavailable"} · {capabilities.serverResize ? "server resize" : "local scaling"}{capabilities.gateway ? " · Gateway" : ""} · {remoteDesktopTransportLabel(capabilities)}</small>}{request.protocol === "vnc" && <small>Server resolution is unchanged · viewport scaling is local</small>}</div>
-  </div>;
 }
 
 function TerminalLayoutView({
@@ -1034,7 +666,7 @@ function App() {
 
   const requestTerminalFocus = useCallback((workspaceId: string) => {
     const instance = terminalInstancesRef.current.get(workspaceId);
-    if (!instance) return document.querySelector<HTMLElement>(`[data-pane-id="${workspaceId}"] .terminal-cold button`)?.focus();
+    if (!instance) return document.querySelector<HTMLElement>(`[data-pane-id="${workspaceId}"] .terminal-cold button, [data-pane-id="${workspaceId}"] .desktop-typing`)?.focus();
     focusConnectedTerminal(instance.terminal, () =>
       selectedTerminalIdRef.current === workspaceId
       && terminalInstancesRef.current.get(workspaceId) === instance
@@ -2239,7 +1871,7 @@ function App() {
   }, []);
 
   const saveConnection = useCallback(async (target: ConnectionTarget, { name, folder }: SaveAs) => {
-    const saved = await invoke<SavedSession>(SAVE_COMMANDS[target.kind], { payload: { name, request: target.request } });
+    const saved = await invoke<SavedSession>(SAVE_COMMANDS[target.kind], { payload: { name, request: target.request, ...target.kind === "desktop" && { desktop: target.options } } });
     if (folder) await invoke("session_edit_many", { edit: { ids: [saved.id], folder } });
     refreshSavedSessions();
     return saved.id;
@@ -2251,7 +1883,7 @@ function App() {
       setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id !== id ? terminal : {
         ...terminal,
         unsaved: undefined,
-        ...(target.kind === "ssh" || target.kind === "ftp" || target.kind === "web" ? { savedId } : { profileId: savedId }),
+        ...(target.kind === "ssh" || target.kind === "ftp" || target.kind === "web" || target.kind === "desktop" ? { savedId } : { profileId: savedId }),
         reopen: terminal.reopen?.kind === "ssh" ? { ...terminal.reopen, origin: { ...terminal.reopen.origin, savedId } } : terminal.reopen && { ...terminal.reopen, savedId },
       }));
       setSessionNotice(`Saved ${save.name}.`);
@@ -2500,26 +2132,37 @@ function App() {
     }
   }, [addTerminalTab, recordAudit, saveTab]);
 
-  const connectRemoteDesktop = useCallback(async (request: RemoteDesktopConnectRequest, save?: SaveAs | null, profileId?: string) => {
-    if (request.protocol === "vnc" && request.allowInsecureVnc && !await confirmAction("VNC over TCP is unencrypted. Continue only if this target is trusted or protected by an external tunnel?")) {
-      return;
-    }
+  const connectRemoteDesktop = useCallback(async (request: RemoteDesktopConnectRequest, options: DesktopOptions, save?: SaveAs | null, saved?: { label: string; savedId?: string }) => {
     setConnectionError(null);
     setSessionNotice(null);
     recordAudit("sessionOpened", request.protocol.toUpperCase());
+    const label = save?.name ?? saved?.label ?? `${request.protocol.toUpperCase()} · ${request.host}`;
     const terminal = createWorkspaceTerminal({
-      label: save?.name ?? `${request.protocol.toUpperCase()} · ${request.host}`,
+      label,
       remoteProtocol: request.protocol,
       remoteHost: request.host,
-      profileId,
-      unsaved: profileId ? undefined : { kind: "desktop", request },
-      remoteDesktopRequest: request,
+      reopen: { kind: "desktop", request, options, label, savedId: saved?.savedId },
+      savedId: saved?.savedId,
+      unsaved: saved?.savedId ? undefined : { kind: "desktop", request, options },
     });
     addTerminalTab(terminal);
     setQuickConnect(null);
-    setSessionNotice(`${request.protocol.toUpperCase()} session queued. The native helper will report its actual connection state.`);
-    if (save) await saveTab(terminal.id, { kind: "desktop", request }, save);
+    if (save) await saveTab(terminal.id, { kind: "desktop", request, options }, save);
   }, [addTerminalTab, recordAudit, saveTab]);
+
+  /** Keeps what the user answered while a remote desktop connected in the tab, and in its saved session. */
+  const learnDesktop = useCallback(async (id: string, request: RemoteDesktopConnectRequest, options: DesktopOptions) => {
+    const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
+    setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id !== id || terminal.reopen?.kind !== "desktop" ? terminal : { ...terminal, reopen: { ...terminal.reopen, request, options }, unsaved: terminal.unsaved && { kind: "desktop", request, options } }));
+    const session = savedSessionsRef.current.find((item) => item.id === tab?.savedId);
+    if (!session) return;
+    try {
+      await invoke("session_save", { session: withDesktop(session, request, options), original: session });
+      refreshSavedSessions();
+    } catch (error) {
+      setConnectionError(`Your answer could not be saved in the session: ${String(error)}`);
+    }
+  }, [refreshSavedSessions]);
 
   const submitConnection = useCallback(async (target: ConnectionTarget, save: SaveAs | undefined, connect: boolean) => {
     if (!connect && save) {
@@ -2536,7 +2179,7 @@ function App() {
     else if (target.kind === "web") await connectWeb(target.request, save);
     else if (target.kind === "telnet") await connectTelnet(target.request, save);
     else if (target.kind === "serial") await connectSerial(target.request, save);
-    else await connectRemoteDesktop(target.request, save);
+    else await connectRemoteDesktop(target.request, target.options, save);
   }, [connectFtp, connectNewSsh, connectRemoteDesktop, connectSerial, connectTelnet, connectWeb, saveConnection]);
 
   /** One line at the top of the window. Resolves to true once the text has been used. */
@@ -2796,37 +2439,16 @@ function App() {
       }, null, session.id);
     }
     if (session.protocol === "RDP" || session.protocol === "VNC") {
-      const profile = session.remote_desktop_profile;
-      if (!profile || session.port === 0) {
-        setConnectionError("This remote desktop profile has no saved display parameters.");
-        return;
-      }
-      const protocol = session.protocol.toLowerCase() as DesktopProtocol;
-      const credentialId = session.auth.kind === "password" ? session.auth.credentialRef : undefined;
-      if (protocol === "rdp" && (!session.username?.trim() || !credentialId?.trim())) {
-        setConnectionError("Edit this RDP profile to set its username and select a vault credential, then reconnect.");
-        return;
-      }
-      return connectRemoteDesktop({
-        protocol,
+      const form = desktopFormFrom(session);
+      const parsed = parseRemoteDesktopProfile(session.protocol, form);
+      if (!parsed.ok) return setConnectionError(parsed.error);
+      return connectRemoteDesktop(desktopRequest({
+        protocol: session.protocol === "RDP" ? "rdp" : "vnc",
         host: session.hostname,
-        port: session.port,
-        username: session.username ?? "",
-        domain: profile.domain ?? undefined,
-        gatewayEndpoint: profile.gateway?.endpoint ?? undefined,
-        gatewayUsername: profile.gateway?.username ?? undefined,
-        gatewayCredentialId: profile.gateway?.credential_ref ?? undefined,
-        credentialId,
-        width: profile.width,
-        height: profile.height,
-        colorDepth: profile.color_depth,
-        audioEnabled: profile.audio_enabled,
-        clipboardEnabled: profile.clipboard_enabled ?? false,
-        vncQuality: profile.vnc_quality ?? "balanced",
-        allowInsecureVnc: profile.allow_insecure_vnc ?? false,
-        reconnectEnabled: profile.reconnect_enabled ?? true,
-        reconnectAttempts: profile.reconnect_attempts ?? 3,
-      }, null, session.id);
+        port: session.port || (session.protocol === "RDP" ? 3389 : 5900),
+        username: form.username,
+        credentialId: form.credentialId || undefined,
+      }, parsed.profile), form.options, null, { label: session.name, savedId: session.id });
     }
     const origin = { hue: groupHue(session.folder), savedId: session.id };
     let current = session;
@@ -2916,8 +2538,9 @@ function App() {
     if (spec.kind === "ssh") void connectSsh(spec.request, null, spec.label, spec.origin);
     else if (spec.kind === "ftp") void connectFtp(spec.request, null, spec);
     else if (spec.kind === "web") void connectWeb(spec.request, null, spec);
+    else if (spec.kind === "desktop") void connectRemoteDesktop(spec.request, spec.options, null, spec);
     else startNewTerminal(spec.target, spec.label, spec.savedId);
-  }, [connectFtp, connectSsh, connectWeb, startNewTerminal]);
+  }, [connectFtp, connectRemoteDesktop, connectSsh, connectWeb, startNewTerminal]);
 
   const openTerminalIn = useCallback((folder: string) => {
     const terminal = terminalTabsRef.current.find((item) => item.id === selectedTerminalId);
@@ -3930,6 +3553,7 @@ function App() {
     if (closing) return;
     // Capture emergency keys before xterm and modal inputs stop propagation.
     const inTerminal = (event: KeyboardEvent) => event.target instanceof HTMLElement && Boolean(event.target.closest(".xterm"));
+    const inDesktop = (event: KeyboardEvent) => event.target instanceof HTMLElement && event.target.matches(".desktop-typing");
     const isEmergency = (event: KeyboardEvent) => event.key === "Escape" || matchesShortcut(event, settings.keyboard.emergencyBroadcastDisable);
     const onEmergencyKeyDown = (event: KeyboardEvent) => {
       if (!isEmergency(event) && !broadcastOpen && !editingRemoteFile && !document.querySelector("dialog[open]")
@@ -3975,8 +3599,9 @@ function App() {
         return;
       }
       const terminalTarget = inTerminal(event);
-      const matches = (shortcut: string) => matchesTerminalShortcut(event, shortcut) || (!terminalTarget && matchesShortcut(event, shortcut));
-      if (isEditableKeyboardTarget(event.target) && !terminalTarget) return;
+      const captured = terminalTarget || inDesktop(event);
+      const matches = (shortcut: string) => matchesTerminalShortcut(event, shortcut) || (!captured && matchesShortcut(event, shortcut));
+      if (isEditableKeyboardTarget(event.target) && !captured) return;
       const zoomModifier = usesMacShortcuts() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
       if (terminalTarget && zoomModifier && !event.altKey) {
         if (event.key === "=" || event.key === "+") {
@@ -4124,12 +3749,12 @@ function App() {
     };
     // xterm swallows the keys it knows, so inside a terminal the app looks first.
     const onTerminalKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !inTerminal(event)) return;
+      if (event.defaultPrevented || !(inTerminal(event) || inDesktop(event))) return;
       onKeyDown(event);
       if (event.defaultPrevented) event.stopPropagation();
     };
     const onPageKeyDown = (event: KeyboardEvent) => {
-      if (!inTerminal(event)) onKeyDown(event);
+      if (!inTerminal(event) && !inDesktop(event)) onKeyDown(event);
     };
     window.addEventListener("keydown", onEmergencyKeyDown, true);
     window.addEventListener("keydown", onTerminalKeyDown, true);
@@ -4525,8 +4150,7 @@ function App() {
   };
 
   const renderTerminalPane = useCallback((terminal: WorkspaceTerminal) => {
-    const isDesktop = (terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc") && terminal.remoteDesktopRequest;
-    return isDesktop ? <RemoteDesktopViewport workspaceId={terminal.id} instanceKey={terminal.instanceKey} request={terminal.remoteDesktopRequest!} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} /> : <>{terminal.detached && <div className="terminal-detached">
+    return <>{terminal.detached && <div className="terminal-detached">
       <strong>{terminal.label} is in its own window</strong>
       <span>The session keeps running. Closing that window brings it back here.</span>
       <div>
@@ -4739,7 +4363,7 @@ function App() {
                         {closedTabs.length > 0 && <button type="button" className="outline-button" onClick={reopenClosedTerminal}><RefreshCw size={14} /> Reopen closed tab <kbd>{formatShortcut("Mod+Shift+T")}</kbd></button>}
                       </div>
                     </div>}
-                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.cold ? <ColdPane terminal={terminal} onConnect={() => connectColdTab(terminal.id)} /> : terminal.reopen?.kind === "web" ? <WebPane key={terminal.instanceKey} workspaceId={terminal.id} web={terminal.reopen.request} onOpenTunnel={tunnels.openForPage} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onTitle={handleTerminalTitle} onTrusted={(id, web) => void trustPage(id, web)} onNotice={setSessionNotice} /> : terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} stripOf={(terminal) => { const environment = environmentOfTab(terminal); return environment && <EnvironmentStrip environment={environment} place={placeOf(terminal)} />; }} leftOutBecause={leftOutBecause} onToggleTarget={(id) => void toggleBroadcastTarget(id)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
+                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.cold ? <ColdPane terminal={terminal} onConnect={() => connectColdTab(terminal.id)} /> : terminal.reopen?.kind === "web" ? <WebPane key={terminal.instanceKey} workspaceId={terminal.id} web={terminal.reopen.request} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onTitle={handleTerminalTitle} onTrusted={(id, web) => void trustPage(id, web)} onNotice={setSessionNotice} /> : terminal.reopen?.kind === "desktop" ? <DesktopPane key={terminal.instanceKey} workspaceId={terminal.id} savedId={terminal.savedId} request={terminal.reopen.request} options={terminal.reopen.options} sessions={savedSessions} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onLearned={(id, request, options) => void learnDesktop(id, request, options)} onNotice={setSessionNotice} /> : terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} stripOf={(terminal) => { const environment = environmentOfTab(terminal); return environment && <EnvironmentStrip environment={environment} place={placeOf(terminal)} />; }} leftOutBecause={leftOutBecause} onToggleTarget={(id) => void toggleBroadcastTarget(id)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <div className="terminal-statusbar"><span><span className="status-square" /> {activeTerminal ? terminalStatus : "no terminal"}</span><span>{!activeTerminal ? null : remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>{settings.appearance.fontSize}px</span><span className="terminal-status-spacer" />{sshNotes(activeTerminal?.reopen?.kind === "ssh" ? activeTerminal.reopen.request.ssh : undefined).map((note) => <span key={note} className="terminal-status-note">{note}</span>)}{activeNativeId && <SessionLogStatus log={sessionLogs.get(activeNativeId)} onStart={() => terminalOutputItems(selectedTerminalId)[0].onSelect()} onStop={() => stopSessionLog(activeNativeId)} onShowFolder={openLogFolder} />}{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>

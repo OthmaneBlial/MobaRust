@@ -5,28 +5,31 @@
 //! versioned native pipe after an explicit Start command. It never consults
 //! the user's SSH files, SSH agent, clipboard, or host configuration.
 
+mod security;
+
 use std::env;
 use std::error::Error;
 use std::fmt;
 use std::future::Future;
 use std::io::Cursor;
-use std::net::IpAddr;
-use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use jpeg_decoder::{ColorTransform, Decoder, PixelFormat as JpegPixelFormat};
 use mobarust_remote_desktop::{
-    DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED,
-    DesktopProtocol, DisplaySize, HelperCapabilities, HelperCommand, HelperCredential,
-    HelperCredentialKind, HelperEvent, HelperProtocolError, HelperState, MAX_CLIPBOARD_BYTES,
-    MAX_FRAME_BYTES, MAX_FRAMEBUFFER_BYTES, MAX_HOST_BYTES, MAX_USERNAME_BYTES, ReconnectPolicy,
-    WIRE_VERSION, decode_command_frame, decode_credential_frame, vnc_keysym_is_supported,
+    Area, CursorShape, DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS,
+    DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED, DesktopProtocol, DisplaySize, HelperCapabilities,
+    HelperCommand, HelperCredential, HelperCredentialKind, HelperEvent, HelperProtocolError,
+    HelperState, MAX_CLIPBOARD_BYTES, MAX_FRAME_BYTES, MAX_HOST_BYTES, MAX_SURFACE_BYTES,
+    MAX_USERNAME_BYTES, ReconnectPolicy, WIRE_VERSION, decode_command_frame,
+    decode_credential_frame, fingerprint_is_valid, framebuffer_events, vnc_keysym_is_supported,
     write_event_frame,
 };
+use security::{Problem, Ready, SignIn, settle};
 use tokio::io::AsyncWrite;
-use tokio::net::TcpStream;
+use tokio::net::{TcpStream, lookup_host};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{sleep, timeout};
 use vnc::{
@@ -36,17 +39,20 @@ use vnc::{
 use zeroize::Zeroizing;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+const NOT_RESOLVED: &str = "VNC host could not be resolved";
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const VNC_INPUT_TIMEOUT: Duration = Duration::from_secs(2);
 const VNC_EVENT_POLL_TIMEOUT: Duration = Duration::from_millis(250);
 const RECONNECT_INITIAL_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_JPEG_BYTES: usize = 4 * 1024 * 1024;
-const VNC_TARGET_UNSUPPORTED: &str = "VNC target requires an IP-literal loopback address unless explicit insecure TCP mode is enabled";
 
 #[derive(Debug)]
 struct Arguments {
     host: String,
     port: u16,
+    username: String,
+    trusted_certificate: Option<String>,
+    tunnel_port: Option<u16>,
     display: DisplaySize,
     quality: String,
     allow_insecure_vnc: bool,
@@ -131,16 +137,6 @@ async fn run_main() -> Result<(), Box<dyn Error>> {
     )
     .await?;
     write_state(&mut stdout, HelperState::Starting).await?;
-    if !vnc_target_is_allowed(
-        &arguments.host,
-        arguments.port,
-        arguments.allow_insecure_vnc,
-    ) {
-        send_error(&mut stdout, VNC_TARGET_UNSUPPORTED).await?;
-        write_state(&mut stdout, HelperState::Failed).await?;
-        return Ok(());
-    }
-
     let (incoming_tx, mut incoming_rx) = mpsc::channel(8);
     let stop_signal = StopSignal::default();
     let command_stop_signal = stop_signal.clone();
@@ -274,29 +270,35 @@ async fn run_vnc_session<W: AsyncWrite + Unpin>(
     };
     let client = match wait_for_vnc_connection(arguments, &credential, stdout, incoming_rx).await? {
         ConnectionOutcome::Connected(client) => client,
-        ConnectionOutcome::Failed(message) => {
-            send_error(stdout, message).await?;
-            write_state(stdout, HelperState::Failed).await?;
+        ConnectionOutcome::Failed(problem) => {
+            write_problem(stdout, problem).await?;
             return Ok(());
         }
         ConnectionOutcome::Fatal | ConnectionOutcome::Stopped => return Ok(()),
     };
-    let mut client = client;
+    let (mut client, mut encrypted) = client;
 
     loop {
         let mut canvas = Canvas::new(display, arguments.clipboard_enabled)?;
         let mut capabilities = HelperCapabilities::vnc();
         capabilities.clipboard = arguments.clipboard_enabled;
+        capabilities.transport_encrypted = encrypted;
         write_state(stdout, HelperState::Ready).await?;
-        write_event_frame(stdout, &HelperEvent::Capabilities { capabilities }).await?;
+        write_event_frame(
+            stdout,
+            &HelperEvent::Capabilities {
+                capabilities: capabilities.clone(),
+            },
+        )
+        .await?;
 
         match run_connected_vnc_session(
             &client,
             &mut canvas,
             stdout,
             incoming_rx,
-            quality_refresh_interval(&arguments.quality),
-            arguments.clipboard_enabled,
+            &arguments.quality,
+            capabilities,
             stop_signal,
         )
         .await?
@@ -311,7 +313,7 @@ async fn run_vnc_session<W: AsyncWrite + Unpin>(
                     return Ok(());
                 }
                 write_state(stdout, HelperState::Reconnecting).await?;
-                client = match reconnect_vnc_client(
+                (client, encrypted) = match reconnect_vnc_client(
                     arguments,
                     &credential,
                     message,
@@ -333,9 +335,12 @@ async fn close_vnc_client(client: &VncClient) {
     let _ = timeout(CLOSE_TIMEOUT, client.close()).await;
 }
 
+/// A signed-in client, and whether others can read the connection.
+type Connected = (VncClient, bool);
+
 enum ConnectionOutcome {
-    Connected(VncClient),
-    Failed(&'static str),
+    Connected(Connected),
+    Failed(Problem),
     Fatal,
     Stopped,
 }
@@ -374,7 +379,7 @@ async fn wait_for_vnc_connection<W: AsyncWrite + Unpin>(
         tokio::select! {
             result = &mut connect_future => match result {
                 Ok(client) => return Ok(ConnectionOutcome::Connected(client)),
-                Err(message) => return Ok(ConnectionOutcome::Failed(message)),
+                Err(problem) => return Ok(ConnectionOutcome::Failed(problem)),
             },
             incoming = incoming_rx.recv() => match incoming {
                 Some(Incoming::Command(HelperCommand::Stop)) | Some(Incoming::End) | None => {
@@ -395,12 +400,12 @@ async fn wait_for_vnc_connection<W: AsyncWrite + Unpin>(
 async fn reconnect_vnc_client<W: AsyncWrite + Unpin>(
     arguments: &Arguments,
     credential: &HelperCredential,
-    initial_reason: &'static str,
+    initial_reason: &str,
     reconnect_policy: ReconnectPolicy,
     stdout: &mut W,
     incoming_rx: &mut mpsc::Receiver<Incoming>,
-) -> Result<Option<VncClient>, Box<dyn Error>> {
-    let mut last_reason = initial_reason;
+) -> Result<Option<Connected>, Box<dyn Error>> {
+    let mut last_reason = initial_reason.to_owned();
     for attempt in 0..reconnect_policy.attempts {
         let backoff = RECONNECT_INITIAL_BACKOFF.saturating_mul(1_u32 << attempt);
         if !wait_reconnect_backoff(backoff, stdout, incoming_rx).await? {
@@ -409,16 +414,20 @@ async fn reconnect_vnc_client<W: AsyncWrite + Unpin>(
         write_state(stdout, HelperState::Starting).await?;
         match wait_for_vnc_connection(arguments, credential, stdout, incoming_rx).await? {
             ConnectionOutcome::Connected(client) => return Ok(Some(client)),
-            ConnectionOutcome::Failed(message) => {
+            ConnectionOutcome::Failed(Problem::Broken(message)) => {
                 last_reason = message;
                 if attempt + 1 < reconnect_policy.attempts {
-                    send_error(stdout, last_reason).await?;
+                    send_error(stdout, &last_reason).await?;
                 }
+            }
+            ConnectionOutcome::Failed(problem) => {
+                write_problem(stdout, problem).await?;
+                return Ok(None);
             }
             ConnectionOutcome::Fatal | ConnectionOutcome::Stopped => return Ok(None),
         }
     }
-    send_error(stdout, last_reason).await?;
+    send_error(stdout, &last_reason).await?;
     write_state(stdout, HelperState::Failed).await?;
     Ok(None)
 }
@@ -426,57 +435,92 @@ async fn reconnect_vnc_client<W: AsyncWrite + Unpin>(
 async fn connect_vnc_client(
     arguments: &Arguments,
     credential: &HelperCredential,
-) -> Result<VncClient, &'static str> {
-    if !vnc_target_is_allowed(
-        &arguments.host,
-        arguments.port,
-        arguments.allow_insecure_vnc,
-    ) {
-        return Err(VNC_TARGET_UNSUPPORTED);
-    }
-    let connect_result = if arguments.allow_insecure_vnc {
-        timeout(
-            CONNECT_TIMEOUT,
-            TcpStream::connect((arguments.host.as_str(), arguments.port)),
-        )
+) -> Result<Connected, Problem> {
+    let too_slow = |_| Problem::Broken("The VNC server does not answer.".into());
+    let mut settled = timeout(CONNECT_TIMEOUT, sign_in(arguments, credential, false))
         .await
-    } else {
-        let address = loopback_socket_address(&arguments.host, arguments.port)
-            .map_err(|_| VNC_TARGET_UNSUPPORTED)?;
-        timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await
-    };
-    let stream = match connect_result {
-        Ok(Ok(stream)) => stream,
-        Ok(Err(error)) => return Err(connection_error_message(&error)),
-        Err(_) => return Err("VNC connection timed out"),
-    };
+        .map_err(too_slow)?;
+    if settled.as_ref().err() == Some(&Problem::OnlyAnonymous) {
+        settled = timeout(CONNECT_TIMEOUT, sign_in(arguments, credential, true))
+            .await
+            .map_err(too_slow)?;
+    }
+    let (stream, tls) = settled?;
 
-    // vnc-rs 0.5.3 currently requires its auth callback to return an owned
-    // String. Move the helper-owned buffer into that required value instead
-    // of creating a second `to_string()` copy. The upstream-owned String is
-    // still not zeroizing, so this API remains a promotion gate until it can
-    // accept a zeroizing/borrowed credential type directly.
-    let mut password = Zeroizing::new(credential.password().to_owned());
-    let encodings =
-        quality_encodings(&arguments.quality).ok_or("VNC quality profile is invalid")?;
     let mut connector = VncConnector::new(stream)
-        .set_auth_method(async move { Ok::<String, VncError>(std::mem::take(&mut *password)) })
+        .set_auth_method(async { Err::<String, VncError>(VncError::NoPassword) })
         .allow_shared(true)
         .set_pixel_format(PixelFormat::rgba());
-    for &encoding in encodings {
+    for &encoding in quality_encodings(&arguments.quality)
+        .ok_or_else(|| Problem::Final("VNC quality profile is invalid".into()))?
+    {
         connector = connector.add_encoding(encoding);
     }
     let connector = connector
         .build()
-        .map_err(|_| "VNC client configuration failed")?;
-    let state = match timeout(CONNECT_TIMEOUT, connector.try_start()).await {
-        Ok(Ok(state)) => state,
-        Ok(Err(error)) => return Err(negotiation_error_message(&error)),
-        Err(_) => return Err("VNC negotiation timed out"),
+        .map_err(|_| Problem::Final("VNC client configuration failed".into()))?;
+    let state = timeout(CONNECT_TIMEOUT, connector.try_start())
+        .await
+        .map_err(too_slow)?
+        .map_err(|error| engine_problem(&error))?;
+    let client = state.finish().map_err(|error| engine_problem(&error))?;
+    Ok((client, tls || arguments.tunnel_port.is_some()))
+}
+
+async fn sign_in(
+    arguments: &Arguments,
+    credential: &HelperCredential,
+    skip_vencrypt: bool,
+) -> Result<(Ready, bool), Problem> {
+    let host = arguments.host.trim_matches(['[', ']']);
+    let address = match arguments.tunnel_port {
+        Some(port) => ("127.0.0.1", port),
+        None => (host, arguments.port),
     };
-    state
-        .finish()
-        .map_err(|_| "VNC protocol negotiation failed")
+    let addresses: Vec<_> = lookup_host(address)
+        .await
+        .map_err(|_| Problem::Broken(NOT_RESOLVED.into()))?
+        .collect();
+    let stream = TcpStream::connect(&addresses[..])
+        .await
+        .map_err(|error| Problem::Broken(connection_error_message(&error).into()))?;
+    let _ = stream.set_nodelay(true);
+    let this_computer = stream
+        .peer_addr()
+        .is_ok_and(|address| address.ip().is_loopback());
+    let sign = SignIn {
+        host,
+        username: &arguments.username,
+        password: credential.password(),
+        trusted_certificate: arguments.trusted_certificate.as_deref(),
+        private: this_computer,
+        allow_insecure: arguments.allow_insecure_vnc,
+    };
+    settle(stream, &sign, skip_vencrypt).await
+}
+
+fn engine_problem(error: &VncError) -> Problem {
+    match error {
+        VncError::IoError(error) => Problem::Broken(connection_error_message(error).into()),
+        VncError::WrongPixelFormat | VncError::InvalidImageData => {
+            Problem::Final("The VNC server sent a picture that cannot be read.".into())
+        }
+        _ => Problem::Broken("The VNC session could not be started.".into()),
+    }
+}
+
+async fn write_problem<W: AsyncWrite + Unpin>(
+    stdout: &mut W,
+    problem: Problem,
+) -> Result<(), HelperProtocolError> {
+    match problem {
+        Problem::Refused(refusal) => {
+            write_event_frame(stdout, &HelperEvent::Refused { refusal }).await?;
+        }
+        Problem::Final(message) | Problem::Broken(message) => send_error(stdout, &message).await?,
+        Problem::OnlyAnonymous => send_error(stdout, security::ANONYMOUS).await?,
+    }
+    write_state(stdout, HelperState::Failed).await
 }
 
 async fn wait_reconnect_backoff<W: AsyncWrite + Unpin>(
@@ -510,12 +554,17 @@ async fn run_connected_vnc_session<W: AsyncWrite + Unpin>(
     canvas: &mut Canvas,
     stdout: &mut W,
     incoming_rx: &mut mpsc::Receiver<Incoming>,
-    refresh_interval: Duration,
-    clipboard_enabled: bool,
+    quality: &str,
+    mut capabilities: HelperCapabilities,
     stop_signal: &StopSignal,
 ) -> Result<ConnectedOutcome, Box<dyn Error>> {
+    let clipboard_enabled = capabilities.clipboard;
+    let refresh_interval = quality_refresh_interval(quality);
     let mut active_sent = false;
     let mut last_refresh = Instant::now();
+    // The server confirms a new size while the picture goes on; the last wish wins.
+    let mut resizing: Option<Pin<Box<dyn Future<Output = ()> + '_>>> = None;
+    let mut wanted_size: Option<DisplaySize> = None;
 
     loop {
         tokio::select! {
@@ -526,6 +575,11 @@ async fn run_connected_vnc_session<W: AsyncWrite + Unpin>(
             }
             incoming = incoming_rx.recv() => {
                 match incoming {
+                    Some(Incoming::Command(HelperCommand::Resize { display, .. })) => {
+                        if capabilities.server_resize {
+                            wanted_size = Some(display);
+                        }
+                    }
                     Some(Incoming::Command(command)) => {
                         let command_execution = finish_vnc_operation(
                             handle_command(client, command, canvas.size, stdout, clipboard_enabled),
@@ -563,37 +617,60 @@ async fn run_connected_vnc_session<W: AsyncWrite + Unpin>(
                     }
                 }
             }
+            _ = async { resizing.as_mut().expect("checked before").await }, if resizing.is_some() => {
+                resizing = None;
+            }
             _ = sleep(Duration::from_millis(16)) => {
-                let mut framebuffer_dirty = false;
+                if resizing.is_none()
+                    && let Some(size) = wanted_size.take()
+                {
+                    resizing = Some(Box::pin(async move {
+                        // A server that refuses keeps its size; the picture is scaled then.
+                        let _ = client.resize_desktop(size.width, size.height).await;
+                    }));
+                }
+                let mut changed = false;
                 let connection_loss = loop {
                     match timeout(VNC_EVENT_POLL_TIMEOUT, client.poll_event()).await {
                         Ok(Ok(Some(event))) => {
-                            if framebuffer_dirty && Canvas::is_resolution_boundary(&event) {
-                                write_event_frame(stdout, &canvas.framebuffer_event()).await?;
-                                framebuffer_dirty = false;
+                            if active_sent && Canvas::is_resolution_boundary(&event) {
+                                write_changes(canvas, stdout).await?;
                             }
-                            match canvas.apply(event) {
-                                Ok(CanvasUpdate::FramebufferDirty) => {
-                                    if !active_sent {
-                                        active_sent = true;
-                                        write_state(stdout, HelperState::Active).await?;
-                                    }
-                                    framebuffer_dirty = true;
-                                }
-                                Ok(CanvasUpdate::Clipboard(text)) => {
-                                    if !active_sent {
-                                        active_sent = true;
-                                        write_state(stdout, HelperState::Active).await?;
-                                    }
-                                    write_event_frame(stdout, &HelperEvent::Clipboard { text })
-                                        .await?;
-                                }
-                                Ok(CanvasUpdate::None) => {}
+                            let update = match canvas.apply(event) {
+                                Ok(update) => update,
                                 Err(_) => {
                                     send_error(stdout, "VNC framebuffer update was invalid").await?;
                                     close_vnc_client(client).await;
                                     write_state(stdout, HelperState::Failed).await?;
                                     return Ok(ConnectedOutcome::Fatal);
+                                }
+                            };
+                            if !active_sent && !matches!(update, CanvasUpdate::None) {
+                                active_sent = true;
+                                write_state(stdout, HelperState::Active).await?;
+                            }
+                            match update {
+                                CanvasUpdate::None => {}
+                                CanvasUpdate::FramebufferDirty => changed = true,
+                                CanvasUpdate::Clipboard(text) => {
+                                    write_event_frame(stdout, &HelperEvent::Clipboard { text })
+                                        .await?;
+                                }
+                                CanvasUpdate::Cursor(shape) => {
+                                    write_event_frame(stdout, &HelperEvent::Cursor { shape })
+                                        .await?;
+                                }
+                                CanvasUpdate::Resizable => {
+                                    if !capabilities.server_resize {
+                                        capabilities.server_resize = true;
+                                        write_event_frame(
+                                            stdout,
+                                            &HelperEvent::Capabilities {
+                                                capabilities: capabilities.clone(),
+                                            },
+                                        )
+                                        .await?;
+                                    }
                                 }
                             }
                         }
@@ -605,10 +682,14 @@ async fn run_connected_vnc_session<W: AsyncWrite + Unpin>(
                 if let Some(reason) = connection_loss {
                     return Ok(ConnectedOutcome::Lost(reason));
                 }
-                if framebuffer_dirty {
-                    write_event_frame(stdout, &canvas.framebuffer_event()).await?;
+                // The first size arrives before the first picture.
+                if active_sent {
+                    write_changes(canvas, stdout).await?;
                 }
-                if last_refresh.elapsed() >= refresh_interval {
+                // Ask for the next picture at once, except where bytes are dear.
+                if (changed && quality != "low-bandwidth")
+                    || last_refresh.elapsed() >= refresh_interval
+                {
                     match finish_vnc_operation(
                         send_vnc_input(
                             client.input(X11Event::Refresh),
@@ -645,12 +726,17 @@ async fn handle_command<W: AsyncWrite + Unpin>(
 ) -> Result<bool, Box<dyn Error>> {
     match command {
         HelperCommand::Stop => Ok(true),
-        HelperCommand::Resize { .. } => {
-            send_error(
-                stdout,
-                "VNC server-side resize is not supported; viewport scaling remains local",
-            )
-            .await?;
+        HelperCommand::Text { text } => {
+            for letter in text.chars() {
+                for pressed in [true, false] {
+                    send_vnc_input(
+                        client.input(X11Event::KeyEvent((keysym_of(letter), pressed).into())),
+                        "VNC keyboard input failed",
+                        "VNC keyboard input timed out",
+                    )
+                    .await?;
+                }
+            }
             Ok(false)
         }
         HelperCommand::Key { scancode, pressed } => {
@@ -718,7 +804,23 @@ async fn handle_command<W: AsyncWrite + Unpin>(
             }
             Ok(false)
         }
-        HelperCommand::Start { .. } => Ok(false),
+        HelperCommand::Start { .. }
+        | HelperCommand::Resize { .. }
+        | HelperCommand::OfferFiles { .. }
+        | HelperCommand::SaveFiles { .. }
+        | HelperCommand::CancelFiles => Ok(false),
+    }
+}
+
+/// X11 names Latin letters by their number and all others by Unicode.
+fn keysym_of(letter: char) -> u32 {
+    match letter {
+        '\n' | '\r' => 0xff0d,
+        '\t' => 0xff09,
+        '\u{8}' => 0xff08,
+        '\u{1b}' => 0xff1b,
+        ' '..='~' | '\u{a0}'..='\u{ff}' => letter.into(),
+        _ => 0x0100_0000 | u32::from(letter),
     }
 }
 
@@ -785,11 +887,26 @@ enum CanvasUpdate {
     None,
     FramebufferDirty,
     Clipboard(Zeroizing<String>),
+    Cursor(CursorShape),
+    /// The server takes a new screen size from its viewer.
+    Resizable,
+}
+
+async fn write_changes<W: AsyncWrite + Unpin>(
+    canvas: &mut Canvas,
+    stdout: &mut W,
+) -> Result<(), HelperProtocolError> {
+    for event in canvas.changes()? {
+        write_event_frame(stdout, &event).await?;
+    }
+    Ok(())
 }
 
 struct Canvas {
     size: DisplaySize,
     pixels: Vec<u8>,
+    /// What changed since the last events.
+    dirty: Option<Area>,
     clipboard_enabled: bool,
 }
 
@@ -800,6 +917,7 @@ impl Canvas {
         Ok(Self {
             size,
             pixels: vec![0; bytes],
+            dirty: None,
             clipboard_enabled,
         })
     }
@@ -807,13 +925,7 @@ impl Canvas {
     fn apply(&mut self, event: VncEvent) -> Result<CanvasUpdate, HelperProtocolError> {
         match event {
             VncEvent::SetResolution(screen) => {
-                let size = DisplaySize {
-                    width: screen.width,
-                    height: screen.height,
-                };
-                size.validate()?;
-                self.size = size;
-                self.pixels = vec![0; framebuffer_bytes(size)?];
+                self.resize(screen.width, screen.height)?;
                 Ok(CanvasUpdate::None)
             }
             VncEvent::RawImage(rect, data) => {
@@ -829,9 +941,21 @@ impl Canvas {
                 self.copy_rect(rect, &decoded)?;
                 Ok(CanvasUpdate::FramebufferDirty)
             }
-            VncEvent::SetPixelFormat(_) | VncEvent::SetCursor(_, _) | VncEvent::Bell => {
-                Ok(CanvasUpdate::None)
+            VncEvent::SetCursor(rect, _) if rect.width == 0 || rect.height == 0 => {
+                Ok(CanvasUpdate::Cursor(CursorShape::Hidden))
             }
+            VncEvent::SetCursor(rect, data) => Ok(CanvasUpdate::Cursor(
+                CursorShape::picture(rect.width, rect.height, rect.x, rect.y, &data)
+                    .unwrap_or(CursorShape::Default),
+            )),
+            VncEvent::DesktopUpdate(update) => match update.layout {
+                Some(layout) => {
+                    self.resize(layout.width, layout.height)?;
+                    Ok(CanvasUpdate::Resizable)
+                }
+                None => Ok(CanvasUpdate::None),
+            },
+            VncEvent::SetPixelFormat(_) | VncEvent::Bell => Ok(CanvasUpdate::None),
             VncEvent::Text(_) if !self.clipboard_enabled => Ok(CanvasUpdate::None),
             VncEvent::Text(text) => {
                 if text.len() > MAX_CLIPBOARD_BYTES {
@@ -844,8 +968,23 @@ impl Canvas {
         }
     }
 
+    /// A size that stays the same keeps the picture.
+    fn resize(&mut self, width: u16, height: u16) -> Result<(), HelperProtocolError> {
+        let size = DisplaySize { width, height };
+        if size != self.size {
+            size.validate()?;
+            self.pixels = vec![0; framebuffer_bytes(size)?];
+            self.size = size;
+            self.dirty = Some(Area::whole(width, height));
+        }
+        Ok(())
+    }
+
     fn is_resolution_boundary(event: &VncEvent) -> bool {
-        matches!(event, VncEvent::SetResolution(_))
+        matches!(
+            event,
+            VncEvent::SetResolution(_) | VncEvent::DesktopUpdate(_)
+        )
     }
 
     fn decode_jpeg(&self, rect: Rect, data: &[u8]) -> Result<Vec<u8>, HelperProtocolError> {
@@ -927,6 +1066,15 @@ impl Canvas {
             self.pixels[destination_start..destination_start + width * 4]
                 .copy_from_slice(&data[source_start..source_start + width * 4]);
         }
+        let area = Area {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        };
+        if area.pixels() > 0 {
+            self.dirty = Some(self.dirty.map_or(area, |dirty| dirty.with(area)));
+        }
         Ok(())
     }
 
@@ -967,12 +1115,22 @@ impl Canvas {
         Ok(())
     }
 
-    fn framebuffer_event(&self) -> HelperEvent {
-        HelperEvent::Framebuffer {
-            width: self.size.width,
-            height: self.size.height,
-            pixels: self.pixels.clone(),
-        }
+    /// The changed part of the picture, once.
+    fn changes(&mut self) -> Result<Vec<HelperEvent>, HelperProtocolError> {
+        let Some(area) = self.dirty.take() else {
+            return Ok(Vec::new());
+        };
+        let line = usize::from(self.size.width) * 4;
+        let start = usize::from(area.x) * 4;
+        let pixels = self
+            .pixels
+            .chunks(line)
+            .skip(area.y.into())
+            .take(area.height.into())
+            .flat_map(|row| &row[start..start + usize::from(area.width) * 4])
+            .copied()
+            .collect();
+        framebuffer_events(self.size.width, self.size.height, area, pixels)
     }
 }
 
@@ -985,7 +1143,7 @@ fn framebuffer_bytes(size: DisplaySize) -> Result<usize, HelperProtocolError> {
         .checked_mul(usize::from(size.height))
         .and_then(|pixels| pixels.checked_mul(4))
         .ok_or(HelperProtocolError::FrameTooLarge { bytes: usize::MAX })?;
-    if bytes > MAX_FRAMEBUFFER_BYTES {
+    if bytes > MAX_SURFACE_BYTES {
         return Err(HelperProtocolError::FrameTooLarge { bytes });
     }
     Ok(bytes)
@@ -1014,25 +1172,13 @@ async fn send_error<W: AsyncWrite + Unpin>(
 
 fn connection_error_message(error: &std::io::Error) -> &'static str {
     match error.kind() {
-        std::io::ErrorKind::NotFound => "VNC host could not be resolved",
         std::io::ErrorKind::ConnectionRefused => "VNC connection was refused",
         std::io::ErrorKind::TimedOut => "VNC connection timed out",
-        std::io::ErrorKind::AddrNotAvailable => "VNC address is unavailable",
-        _ => "VNC connection failed",
-    }
-}
-
-fn negotiation_error_message(error: &VncError) -> &'static str {
-    match error {
-        VncError::NoPassword => "VNC server requires a password",
-        VncError::WrongPassword => "VNC authentication was rejected",
-        VncError::InvalidSecurityTyep(_) => "VNC server offered an unsupported security type",
-        VncError::WrongPixelFormat | VncError::InvalidImageData => {
-            "VNC server sent invalid framebuffer data"
+        std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable => {
+            "The VNC host cannot be reached from this network"
         }
-        VncError::WrongServerMessage => "VNC server sent an unsupported message",
-        VncError::IoError(error) => connection_error_message(error),
-        _ => "VNC protocol negotiation failed",
+        std::io::ErrorKind::NotFound => NOT_RESOLVED,
+        _ => "VNC connection failed",
     }
 }
 
@@ -1042,7 +1188,9 @@ where
 {
     let mut host = None;
     let mut port = None;
-    let mut username = None;
+    let mut username = String::new();
+    let mut trusted_certificate = None;
+    let mut tunnel_port = None;
     let mut width = 1280_u16;
     let mut height = 720_u16;
     let mut quality = "balanced".to_owned();
@@ -1070,10 +1218,24 @@ where
             }
             "--port" => port = Some(parse_u16("port", &next_argument(&mut iterator, "--port")?)?),
             "--username" => {
-                username = Some(validated_text(
+                username = validated_text(
                     "username",
                     &next_argument(&mut iterator, "--username")?,
                     MAX_USERNAME_BYTES,
+                )?
+            }
+            "--trusted-certificate" => {
+                trusted_certificate = Some(
+                    next_argument(&mut iterator, "--trusted-certificate")
+                        .ok()
+                        .filter(|text| fingerprint_is_valid(text))
+                        .ok_or_else(|| ArgumentError("invalid trusted certificate".into()))?,
+                )
+            }
+            "--tunnel-port" => {
+                tunnel_port = Some(parse_u16(
+                    "tunnel port",
+                    &next_argument(&mut iterator, "--tunnel-port")?,
                 )?)
             }
             "--width" => width = parse_u16("width", &next_argument(&mut iterator, "--width")?)?,
@@ -1093,10 +1255,12 @@ where
         }
     }
 
-    let _username = username;
     let arguments = Arguments {
         host: host.ok_or_else(|| ArgumentError("missing host".into()))?,
         port: port.ok_or_else(|| ArgumentError("missing port".into()))?,
+        username,
+        trusted_certificate,
+        tunnel_port,
         display: DisplaySize { width, height },
         quality,
         allow_insecure_vnc,
@@ -1130,6 +1294,7 @@ const LOW_LATENCY_ENCODINGS: &[VncEncoding] = &[
     VncEncoding::Zrle,
     VncEncoding::CursorPseudo,
     VncEncoding::DesktopSizePseudo,
+    VncEncoding::ExtendedDesktopSizePseudo,
 ];
 
 const BALANCED_ENCODINGS: &[VncEncoding] = &[
@@ -1138,6 +1303,7 @@ const BALANCED_ENCODINGS: &[VncEncoding] = &[
     VncEncoding::Raw,
     VncEncoding::CursorPseudo,
     VncEncoding::DesktopSizePseudo,
+    VncEncoding::ExtendedDesktopSizePseudo,
 ];
 
 const LOW_BANDWIDTH_ENCODINGS: &[VncEncoding] = &[
@@ -1147,6 +1313,7 @@ const LOW_BANDWIDTH_ENCODINGS: &[VncEncoding] = &[
     VncEncoding::Raw,
     VncEncoding::CursorPseudo,
     VncEncoding::DesktopSizePseudo,
+    VncEncoding::ExtendedDesktopSizePseudo,
 ];
 
 fn quality_encodings(value: &str) -> Option<&'static [VncEncoding]> {
@@ -1199,26 +1366,6 @@ fn validated_text(name: &str, value: &str, max_bytes: usize) -> Result<String, A
         return Err(ArgumentError(format!("invalid {name}")));
     }
     Ok(value.to_owned())
-}
-
-fn loopback_socket_address(host: &str, port: u16) -> Result<SocketAddr, &'static str> {
-    let address = host.parse::<IpAddr>().map_err(|_| VNC_TARGET_UNSUPPORTED)?;
-    if !address.is_loopback() || port == 0 {
-        return Err(VNC_TARGET_UNSUPPORTED);
-    }
-    Ok(SocketAddr::new(address, port))
-}
-
-fn vnc_target_is_allowed(host: &str, port: u16, allow_insecure_vnc: bool) -> bool {
-    if allow_insecure_vnc {
-        port != 0
-            && !host.trim().is_empty()
-            && host.len() <= MAX_HOST_BYTES
-            && !host.chars().any(char::is_control)
-            && host == host.trim()
-    } else {
-        loopback_socket_address(host, port).is_ok()
-    }
 }
 
 #[cfg(test)]
@@ -1400,31 +1547,6 @@ mod tests {
     }
 
     #[test]
-    fn insecure_vnc_candidate_is_restricted_to_loopback_ip_literals() {
-        assert!(loopback_socket_address("127.0.0.1", 5900).is_ok());
-        assert!(loopback_socket_address("::1", 5900).is_ok());
-        assert!(loopback_socket_address("localhost", 5900).is_err());
-        assert!(loopback_socket_address("example.invalid", 5900).is_err());
-        let documentation_address = std::net::Ipv4Addr::new(192, 0, 2, 10).to_string();
-        assert!(loopback_socket_address(&documentation_address, 5900).is_err());
-    }
-
-    #[test]
-    fn insecure_vnc_target_requires_an_explicit_flag_and_still_bounds_metadata() {
-        assert!(!vnc_target_is_allowed("example.invalid", 5900, false));
-        assert!(vnc_target_is_allowed("example.invalid", 5900, true));
-        let documentation_address = std::net::Ipv4Addr::new(192, 0, 2, 10).to_string();
-        assert!(vnc_target_is_allowed(&documentation_address, 5900, true));
-        assert!(!vnc_target_is_allowed(" example.invalid", 5900, true));
-        assert!(!vnc_target_is_allowed("example.invalid", 0, true));
-        assert!(!vnc_target_is_allowed(
-            "h".repeat(MAX_HOST_BYTES + 1).as_str(),
-            5900,
-            true
-        ));
-    }
-
-    #[test]
     fn parser_requires_the_explicit_insecure_vnc_flag_for_remote_metadata() {
         let arguments = parse_arguments(
             [
@@ -1444,21 +1566,6 @@ mod tests {
     }
 
     #[test]
-    fn loopback_socket_address_formats_ipv4_and_ipv6_without_ambiguity() {
-        assert_eq!(
-            loopback_socket_address("127.0.0.1", 5900)
-                .unwrap()
-                .to_string(),
-            "127.0.0.1:5900"
-        );
-        assert_eq!(
-            loopback_socket_address("::1", 5900).unwrap().to_string(),
-            "[::1]:5900"
-        );
-        assert!(loopback_socket_address("localhost", 5900).is_err());
-    }
-
-    #[test]
     fn connection_errors_are_actionable_without_raw_host_details() {
         assert_eq!(
             connection_error_message(&std::io::Error::from(std::io::ErrorKind::ConnectionRefused)),
@@ -1467,18 +1574,6 @@ mod tests {
         assert_eq!(
             connection_error_message(&std::io::Error::from(std::io::ErrorKind::NotFound)),
             "VNC host could not be resolved"
-        );
-    }
-
-    #[test]
-    fn negotiation_errors_are_categorized_without_server_text() {
-        assert_eq!(
-            negotiation_error_message(&VncError::WrongPassword),
-            "VNC authentication was rejected"
-        );
-        assert_eq!(
-            negotiation_error_message(&VncError::General("secret server detail".into())),
-            "VNC protocol negotiation failed"
         );
     }
 
@@ -1526,10 +1621,39 @@ mod tests {
             ))
             .unwrap();
         assert!(matches!(update, CanvasUpdate::FramebufferDirty));
-        let event = canvas.framebuffer_event();
-        assert!(
-            matches!(event, HelperEvent::Framebuffer { width: 320, height: 200, ref pixels } if pixels[..4] == [0x11, 0x22, 0x33, 0xff])
+        let pixel = vec![0x11, 0x22, 0x33, 0xff];
+        assert_eq!(
+            canvas.changes().unwrap(),
+            [HelperEvent::Framebuffer {
+                width: 320,
+                height: 200,
+                area: Area::whole(1, 1),
+                pixels: pixel.clone(),
+            }]
         );
+        assert!(canvas.changes().unwrap().is_empty());
+
+        // Two changes travel as the rectangle around them.
+        for (x, y) in [(5, 3), (7, 4)] {
+            canvas
+                .apply(VncEvent::RawImage(
+                    Rect {
+                        x,
+                        y,
+                        width: 1,
+                        height: 1,
+                    },
+                    pixel.clone(),
+                ))
+                .unwrap();
+        }
+        let [HelperEvent::Framebuffer { area, pixels, .. }] = &canvas.changes().unwrap()[..] else {
+            panic!("one event expected");
+        };
+        assert_eq!((area.x, area.y, area.width, area.height), (5, 3, 3, 2));
+        assert_eq!(pixels[..4], pixel);
+        assert_eq!(pixels[4..20], [0; 16]);
+        assert_eq!(pixels[20..], pixel);
     }
 
     #[test]

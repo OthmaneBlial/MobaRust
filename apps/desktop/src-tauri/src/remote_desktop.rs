@@ -1,12 +1,12 @@
 use mobarust_remote_desktop::{
-    DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED,
+    Area, DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED,
     DesktopProtocol, DisplaySize, HelperCapabilities, HelperCommand, HelperCredential, HelperEvent,
     HelperLaunchConfig, HelperProtocolError, HelperSupervisor, MAX_CREDENTIAL_REFERENCE_BYTES,
     MAX_DOMAIN_BYTES, MAX_GATEWAY_ENDPOINT_BYTES, MAX_HOST_BYTES,
-    MAX_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, MAX_USERNAME_BYTES, ReconnectPolicy,
-    VNC_TRANSPORT_INSECURE_TCP, VNC_TRANSPORT_LOOPBACK_ONLY, decode_event_frame,
-    encode_command_frame, read_frame, validate_gateway_endpoint, validate_rdp_color_depth,
-    vnc_keysym_is_supported, write_frame_with_timeout,
+    MAX_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, MAX_USERNAME_BYTES, ReconnectPolicy, WIRE_VERSION,
+    decode_event_frame, encode_command_frame, fingerprint_is_valid, read_frame,
+    validate_gateway_endpoint, validate_rdp_color_depth, vnc_keysym_is_supported,
+    write_frame_with_timeout,
 };
 use mobarust_vault::{CredentialId, CredentialLookup};
 use serde::{Deserialize, Serialize};
@@ -24,9 +24,12 @@ use zeroize::Zeroizing;
 
 const HELPER_GRACE_PERIOD: Duration = Duration::from_secs(2);
 const HELPER_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a connection may take, with the sign-in.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 const COMMAND_CAPACITY: usize = 32;
 
-#[derive(Debug, Deserialize)]
+// No Debug: it can hold a password.
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RemoteDesktopConnectRequest {
     pub protocol: DesktopProtocol,
@@ -59,6 +62,19 @@ pub struct RemoteDesktopConnectRequest {
     pub reconnect_enabled: bool,
     #[serde(default = "default_reconnect_attempts")]
     pub reconnect_attempts: u8,
+    /// A password for this connection only.
+    #[serde(default)]
+    pub password: Option<Zeroizing<String>>,
+    /// SHA-256 of a certificate the user trusts for this server.
+    #[serde(default)]
+    pub trusted_certificate: Option<String>,
+    #[serde(default)]
+    pub keyboard_layout: Option<u32>,
+    #[serde(default)]
+    pub view_only: bool,
+    /// The local end of an SSH tunnel to the host.
+    #[serde(default)]
+    pub tunnel_port: Option<u16>,
 }
 
 fn default_reconnect_enabled() -> bool {
@@ -84,21 +100,15 @@ struct HelperCapabilityRequirements {
     audio: bool,
     gateway: bool,
     color_depth: Option<u16>,
+    /// The user agreed to a connection that others can read.
+    unencrypted: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SessionCommandPolicy {
     protocol: DesktopProtocol,
     clipboard_enabled: bool,
-}
-
-impl From<HelperCapabilityRequirements> for SessionCommandPolicy {
-    fn from(requirements: HelperCapabilityRequirements) -> Self {
-        Self {
-            protocol: requirements.protocol,
-            clipboard_enabled: requirements.clipboard,
-        }
-    }
+    view_only: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -139,36 +149,84 @@ fn required_helper_capabilities(
         audio: request.audio_enabled,
         gateway: request.gateway_endpoint.is_some(),
         color_depth: (request.protocol == DesktopProtocol::Rdp).then_some(request.color_depth),
+        unencrypted: request.protocol == DesktopProtocol::Vnc
+            && (request.allow_insecure_vnc
+                || request.tunnel_port.is_some()
+                || is_loopback_ip_literal(&request.host)),
     }
 }
 
+/// The whole remote screen, and the part of it that the window has not fetched yet.
 #[derive(Default)]
 struct PendingFramebuffer {
-    frame: Option<Zeroizing<Vec<u8>>>,
+    width: u16,
+    height: u16,
+    pixels: Zeroizing<Vec<u8>>,
+    dirty: Option<Area>,
     generation: u64,
     notified: bool,
 }
 
 impl PendingFramebuffer {
-    fn replace(&mut self, frame: Zeroizing<Vec<u8>>) -> bool {
-        self.frame = Some(frame);
-        let notify = !self.notified;
-        self.notified = true;
-        notify
+    /// Draws a checked event. True means: tell the window.
+    fn draw(&mut self, width: u16, height: u16, area: Area, pixels: &[u8]) -> bool {
+        if (width, height) != (self.width, self.height) {
+            (self.width, self.height) = (width, height);
+            self.pixels = Zeroizing::new(vec![0; usize::from(width) * usize::from(height) * 4]);
+            self.dirty = Some(Area::whole(width, height));
+        }
+        let line = usize::from(width) * 4;
+        let start = usize::from(area.x) * 4;
+        let row = usize::from(area.width) * 4;
+        for (target, source) in self
+            .pixels
+            .chunks_mut(line)
+            .skip(area.y.into())
+            .zip(pixels.chunks(row))
+        {
+            target[start..start + row].copy_from_slice(source);
+        }
+        self.dirty = Some(self.dirty.map_or(area, |dirty| dirty.with(area)));
+        !std::mem::replace(&mut self.notified, true)
     }
 
-    fn take(&mut self, generation: u64) -> Option<Zeroizing<Vec<u8>>> {
+    /// The changed part, in the form that `remote-desktop-framebuffer.ts` reads.
+    fn take(&mut self, generation: u64) -> Option<Vec<u8>> {
         if generation != self.generation {
             return None;
         }
         self.notified = false;
-        self.frame.take()
+        let area = self.dirty.take()?;
+        let mut data = Vec::with_capacity(18 + area.pixels() * 4);
+        data.extend_from_slice(b"MRFB");
+        for value in [
+            WIRE_VERSION,
+            self.width,
+            self.height,
+            area.x,
+            area.y,
+            area.width,
+            area.height,
+        ] {
+            data.extend_from_slice(&value.to_be_bytes());
+        }
+        let start = usize::from(area.x) * 4;
+        for line in self
+            .pixels
+            .chunks(usize::from(self.width) * 4)
+            .skip(area.y.into())
+            .take(area.height.into())
+        {
+            data.extend_from_slice(&line[start..start + usize::from(area.width) * 4]);
+        }
+        Some(data)
     }
 
     fn clear(&mut self) {
-        self.frame = None;
-        self.notified = false;
-        self.generation = self.generation.wrapping_add(1);
+        *self = Self {
+            generation: self.generation.wrapping_add(1),
+            ..Self::default()
+        };
     }
 }
 
@@ -197,6 +255,9 @@ impl RemoteDesktopManager {
         request: RemoteDesktopConnectRequest,
     ) -> Result<RemoteDesktopConnectResponse, String> {
         validate_request(&request)?;
+        if request.protocol == DesktopProtocol::Rdp && request.username.is_empty() {
+            return Err("RDP needs a user name".into());
+        }
         let capability_requirements = required_helper_capabilities(&request);
         let credential_id = request
             .credential_id
@@ -210,10 +271,9 @@ impl RemoteDesktopManager {
             .unwrap_or_default()
             .trim()
             .to_owned();
-        let credential = if credential_id.is_empty() {
-            if request.protocol == DesktopProtocol::Rdp {
-                return Err("RDP requires a saved credential reference".into());
-            }
+        let credential = if let Some(password) = request.password {
+            HelperCredential::from_zeroizing(password)
+        } else if credential_id.is_empty() {
             HelperCredential::new("")
         } else {
             let id = CredentialId::new(&credential_id).map_err(|error| error.to_string())?;
@@ -254,6 +314,11 @@ impl RemoteDesktopManager {
             credential_ref: credential_id,
             reconnect_enabled: request.reconnect_enabled,
             reconnect_attempts: request.reconnect_attempts,
+            trusted_certificate: request.trusted_certificate,
+            tunnel_port: request.tunnel_port,
+            keyboard_layout: request
+                .keyboard_layout
+                .filter(|_| request.protocol == DesktopProtocol::Rdp),
         };
         let mut supervisor = HelperSupervisor::spawn(&config).map_err(|error| error.to_string())?;
         if let Err(error) = supervisor
@@ -305,7 +370,11 @@ impl RemoteDesktopManager {
                 commands: command_tx,
                 supervisor: Arc::clone(&supervisor),
                 stop_requested: Arc::clone(&stop_requested),
-                command_policy: capability_requirements.into(),
+                command_policy: SessionCommandPolicy {
+                    protocol: request.protocol,
+                    clipboard_enabled: request.clipboard_enabled,
+                    view_only: request.view_only,
+                },
                 capabilities: Arc::clone(&capabilities),
                 phase: Arc::clone(&phase),
                 framebuffer: Arc::clone(&framebuffer),
@@ -390,7 +459,6 @@ impl RemoteDesktopManager {
             .lock()
             .await
             .take(generation)
-            .map(|mut frame| std::mem::take(&mut *frame))
             .unwrap_or_default();
         Ok(Response::new(data))
     }
@@ -463,16 +531,7 @@ pub(crate) fn validate_request(request: &RemoteDesktopConnectRequest) -> Result<
     if request.protocol != DesktopProtocol::Vnc && request.allow_insecure_vnc {
         return Err("insecure VNC transport is supported only for VNC".into());
     }
-    if request.protocol == DesktopProtocol::Vnc
-        && !request.allow_insecure_vnc
-        && !is_loopback_ip_literal(&request.host)
-    {
-        return Err(format!(
-            "VNC transport must be {VNC_TRANSPORT_LOOPBACK_ONLY}; explicitly enable {VNC_TRANSPORT_INSECURE_TCP} for an unencrypted remote target"
-        ));
-    }
-    if (request.protocol == DesktopProtocol::Rdp && request.username.trim().is_empty())
-        || request.username != request.username.trim()
+    if request.username != request.username.trim()
         || request.username.len() > MAX_USERNAME_BYTES
         || request.username.chars().any(char::is_control)
     {
@@ -528,8 +587,13 @@ pub(crate) fn validate_request(request: &RemoteDesktopConnectRequest) -> Result<
     if request.audio_enabled {
         return Err("remote desktop audio redirection is not enabled in this helper".into());
     }
-    if request.protocol == DesktopProtocol::Rdp && request.clipboard_enabled && !cfg!(windows) {
-        return Err("RDP clipboard redirection requires the native Windows backend".into());
+    if request
+        .trusted_certificate
+        .as_deref()
+        .is_some_and(|text| !fingerprint_is_valid(text))
+        || request.tunnel_port == Some(0)
+    {
+        return Err("remote desktop certificate or tunnel is invalid".into());
     }
     if request.color_depth == 0 {
         return Err("remote desktop color depth is invalid".into());
@@ -697,11 +761,11 @@ async fn read_helper_events(
         framebuffer,
     } = context;
     let mut progress = HelperEventProgress::default();
-    let mut handshake_deadline = Instant::now() + HELPER_HANDSHAKE_TIMEOUT;
+    let mut deadline = Instant::now() + HELPER_HANDSHAKE_TIMEOUT;
     loop {
         let frame = match read_next_helper_frame(
             &mut stdout,
-            (!progress.capabilities_seen).then_some(handshake_deadline),
+            (!progress.capabilities_seen).then_some(deadline),
         )
         .await
         {
@@ -809,9 +873,9 @@ async fn read_helper_events(
             }
         ) {
             *capabilities.lock().await = None;
-            handshake_deadline = Instant::now() + HELPER_HANDSHAKE_TIMEOUT;
         }
         if let HelperEvent::State { state } = &event {
+            deadline = Instant::now() + CONNECT_TIMEOUT;
             if !matches!(state, mobarust_remote_desktop::HelperState::Active) {
                 framebuffer.lock().await.clear();
             }
@@ -837,9 +901,15 @@ async fn read_helper_events(
                     | mobarust_remote_desktop::HelperState::Crashed
             }
         );
-        let delivery = if let HelperEvent::Framebuffer { width, height, .. } = event {
+        let delivery = if let HelperEvent::Framebuffer {
+            width,
+            height,
+            area,
+            pixels,
+        } = event
+        {
             let mut pending = framebuffer.lock().await;
-            if pending.replace(frame) {
+            if pending.draw(width, height, area, &pixels) {
                 events.send(InvokeResponseBody::Json(serde_json::json!({
                     "event": "framebuffer",
                     "payload": { "width": width, "height": height, "generation": pending.generation }
@@ -887,15 +957,21 @@ fn validate_helper_event(
             if !progress.ready_seen {
                 return Err("remote desktop helper reported capabilities before ready state");
             }
-            if progress.data_phase == HelperDataPhase::Active {
-                return Err("remote desktop helper sent a duplicate capability report");
-            }
-            if progress.data_phase == HelperDataPhase::AwaitingActive {
-                return Err("remote desktop helper sent a duplicate capability report");
-            }
             validate_helper_capabilities(capabilities, requirements)?;
+            // A server says later that it takes a new size or no typed text.
+            if progress
+                .reported_capabilities
+                .as_ref()
+                .is_some_and(|before| {
+                    before.transport_encrypted && !capabilities.transport_encrypted
+                })
+            {
+                return Err("remote desktop helper reported incompatible transport security");
+            }
+            if progress.data_phase == HelperDataPhase::AwaitingCapabilities {
+                progress.data_phase = HelperDataPhase::AwaitingActive;
+            }
             progress.capabilities_seen = true;
-            progress.data_phase = HelperDataPhase::AwaitingActive;
             progress.reported_capabilities = Some(capabilities.clone());
             Ok(progress)
         }
@@ -942,12 +1018,21 @@ fn validate_helper_event(
             }
             HelperDataPhase::Active => Err("remote desktop helper sent a duplicate active state"),
         },
-        HelperEvent::Framebuffer { .. } | HelperEvent::Clipboard { .. }
+        HelperEvent::Framebuffer { .. }
+        | HelperEvent::Clipboard { .. }
+        | HelperEvent::Files { .. }
+        | HelperEvent::FileProgress { .. }
+        | HelperEvent::FilesSaved { .. }
             if progress.data_phase != HelperDataPhase::Active =>
         {
             Err("remote desktop helper sent active data before entering the active state")
         }
-        HelperEvent::Clipboard { .. } if !requirements.clipboard => {
+        HelperEvent::Clipboard { .. }
+        | HelperEvent::Files { .. }
+        | HelperEvent::FileProgress { .. }
+        | HelperEvent::FilesSaved { .. }
+            if !requirements.clipboard =>
+        {
             Err("remote desktop helper sent clipboard data without requested clipboard opt-in")
         }
         HelperEvent::Clipboard { .. }
@@ -969,7 +1054,7 @@ fn validate_helper_capabilities(
     if capabilities.protocol != requirements.protocol {
         return Err("remote desktop helper reported an incompatible protocol");
     }
-    if capabilities.transport_encrypted != (requirements.protocol == DesktopProtocol::Rdp) {
+    if !capabilities.transport_encrypted && !requirements.unencrypted {
         return Err("remote desktop helper reported incompatible transport security");
     }
     if requirements.clipboard && !capabilities.clipboard {
@@ -999,11 +1084,21 @@ fn validate_command_for_session(
         return Err("remote desktop helper is not active yet".into());
     }
     match command {
-        HelperCommand::Resize { .. } if policy.protocol != DesktopProtocol::Rdp => {
-            Err("remote desktop server resize is unavailable for this protocol".into())
-        }
         HelperCommand::Resize { .. } if capabilities.is_some_and(|value| !value.server_resize) => {
             Err("remote desktop helper does not support server resize for this session".into())
+        }
+        HelperCommand::Resize { .. }
+        | HelperCommand::Stop
+        | HelperCommand::SaveFiles { .. }
+        | HelperCommand::CancelFiles => Ok(()),
+        _ if policy.view_only => Err("this session only shows the remote screen".into()),
+        HelperCommand::Text { .. } if capabilities.is_some_and(|value| !value.typed_text) => {
+            Err("this server takes no characters, only keys".into())
+        }
+        HelperCommand::OfferFiles { .. }
+            if !policy.clipboard_enabled || capabilities.is_some_and(|value| !value.files) =>
+        {
+            Err("files cannot be sent in this session".into())
         }
         HelperCommand::Clipboard { .. } if !policy.clipboard_enabled => {
             Err("remote desktop clipboard input is disabled for this session".into())
@@ -1037,11 +1132,12 @@ mod tests {
         HelperSessionPhase, MAX_CREDENTIAL_REFERENCE_BYTES, MAX_DOMAIN_BYTES, MAX_HOST_BYTES,
         MAX_USERNAME_BYTES, PendingFramebuffer, RemoteDesktopConnectRequest, RemoteDesktopManager,
         SessionCommandPolicy, claim_unexpected_helper_exit, helper_input_failure_message,
-        read_next_helper_frame, validate_command_for_session, validate_helper_capabilities,
-        validate_helper_event, validate_helper_resource, validate_request,
+        read_next_helper_frame, required_helper_capabilities, validate_command_for_session,
+        validate_helper_capabilities, validate_helper_event, validate_helper_resource,
+        validate_request,
     };
     use mobarust_remote_desktop::{
-        DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DesktopProtocol, HelperCapabilities,
+        Area, DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DesktopProtocol, HelperCapabilities,
         HelperCommand, HelperEvent, HelperProtocolError, HelperState,
         MAX_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, WIRE_VERSION, encode_event_frame,
     };
@@ -1052,16 +1148,31 @@ mod tests {
     #[test]
     fn pending_framebuffer_keeps_only_latest_and_rejects_old_generation_pulls() {
         let mut pending = PendingFramebuffer::default();
-        assert!(pending.replace(zeroize::Zeroizing::new(vec![1])));
-        assert!(!pending.replace(zeroize::Zeroizing::new(vec![2])));
-        assert_eq!(&*pending.take(0).unwrap(), &[2]);
-        assert!(pending.replace(zeroize::Zeroizing::new(vec![3])));
-        pending.clear();
-        assert!(pending.replace(zeroize::Zeroizing::new(vec![4])));
+        let dot = |x, y| Area {
+            x,
+            y,
+            width: 1,
+            height: 1,
+        };
+        assert!(pending.draw(4, 3, dot(3, 2), &[1; 4]));
+        // The first picture is always the whole screen.
+        let data = pending.take(0).unwrap();
+        assert_eq!(data.len(), 18 + 4 * 3 * 4);
+        assert_eq!(&data[..6], b"MRFB\0\x03");
+        assert_eq!(data[data.len() - 4..], [1; 4]);
         assert!(pending.take(0).is_none());
-        assert!(pending.notified);
-        assert_eq!(&*pending.take(1).unwrap(), &[4]);
-        assert!(pending.take(1).is_none());
+
+        assert!(pending.draw(4, 3, dot(1, 0), &[2; 4]));
+        assert!(!pending.draw(4, 3, dot(2, 1), &[3; 4]));
+        let data = pending.take(0).unwrap();
+        assert_eq!(data[10..18], [0, 1, 0, 0, 0, 2, 0, 2]);
+        assert_eq!(data[18..22], [2; 4]);
+        assert_eq!(data[30..], [3; 4]);
+
+        pending.clear();
+        assert!(pending.draw(4, 3, dot(0, 0), &[4; 4]));
+        assert!(pending.take(0).is_none());
+        assert_eq!(pending.take(1).unwrap().len(), 18 + 4 * 3 * 4);
     }
 
     #[test]
@@ -1151,6 +1262,7 @@ mod tests {
             audio: false,
             gateway: false,
             color_depth: Some(32),
+            unencrypted: false,
         };
         let hello = validate_helper_event(
             &HelperEvent::Hello {
@@ -1217,6 +1329,7 @@ mod tests {
             audio: false,
             gateway: false,
             color_depth: Some(32),
+            unencrypted: false,
         };
         assert!(
             validate_helper_event(&rdp_capabilities, rdp_requirements, Default::default()).is_err()
@@ -1277,6 +1390,7 @@ mod tests {
                     audio: false,
                     gateway: false,
                     color_depth: None,
+                    unencrypted: true,
                 },
                 ready.clone(),
             )
@@ -1291,6 +1405,7 @@ mod tests {
                     audio: false,
                     gateway: false,
                     color_depth: None,
+                    unencrypted: true,
                 },
             )
             .is_err()
@@ -1301,21 +1416,25 @@ mod tests {
             validate_helper_capabilities(&insecure_rdp, rdp_requirements),
             Err("remote desktop helper reported incompatible transport security")
         );
-        let mut encrypted_vnc = HelperCapabilities::vnc();
-        encrypted_vnc.transport_encrypted = true;
-        assert_eq!(
-            validate_helper_capabilities(
-                &encrypted_vnc,
-                HelperCapabilityRequirements {
-                    protocol: DesktopProtocol::Vnc,
-                    clipboard: false,
-                    audio: false,
-                    gateway: false,
-                    color_depth: None,
-                },
-            ),
-            Err("remote desktop helper reported incompatible transport security")
-        );
+        // A VNC server with TLS is fine; one without needs the consent of the user.
+        for (encrypted, unencrypted, accepted) in [
+            (true, false, true),
+            (false, true, true),
+            (false, false, false),
+        ] {
+            let mut vnc = HelperCapabilities::vnc();
+            vnc.transport_encrypted = encrypted;
+            let requirements = HelperCapabilityRequirements {
+                protocol: DesktopProtocol::Vnc,
+                color_depth: None,
+                unencrypted,
+                ..rdp_requirements
+            };
+            assert_eq!(
+                validate_helper_capabilities(&vnc, requirements).is_ok(),
+                accepted
+            );
+        }
         assert!(
             validate_helper_event(
                 &HelperEvent::State {
@@ -1346,9 +1465,23 @@ mod tests {
         .unwrap();
         assert_eq!(active_progress.data_phase, HelperDataPhase::Active);
         assert_ne!(active_progress, rdp_progress);
+        // A later report may take something back, but never the encryption.
+        let again =
+            validate_helper_event(&rdp_capabilities, rdp_requirements, active_progress.clone())
+                .unwrap();
+        assert_eq!(again.data_phase, HelperDataPhase::Active);
         assert!(
-            validate_helper_event(&rdp_capabilities, rdp_requirements, active_progress.clone(),)
-                .is_err()
+            validate_helper_event(
+                &HelperEvent::Capabilities {
+                    capabilities: insecure_rdp,
+                },
+                HelperCapabilityRequirements {
+                    unencrypted: true,
+                    ..rdp_requirements
+                },
+                active_progress.clone(),
+            )
+            .is_err()
         );
         assert!(
             validate_helper_event(
@@ -1370,6 +1503,7 @@ mod tests {
             audio: false,
             gateway: false,
             color_depth: Some(32),
+            unencrypted: false,
         };
         let hello = validate_helper_event(
             &HelperEvent::Hello {
@@ -1402,6 +1536,7 @@ mod tests {
         let framebuffer = HelperEvent::Framebuffer {
             width: 1,
             height: 1,
+            area: Area::whole(1, 1),
             pixels: vec![0; 4],
         };
         let error =
@@ -1489,6 +1624,7 @@ mod tests {
             audio: false,
             gateway: false,
             color_depth: Some(32),
+            unencrypted: false,
         };
         let mut capabilities = HelperCapabilities::rdp();
         capabilities.clipboard = false;
@@ -1642,6 +1778,11 @@ mod tests {
             allow_insecure_vnc: false,
             reconnect_enabled: true,
             reconnect_attempts: DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS,
+            password: None,
+            trusted_certificate: None,
+            keyboard_layout: None,
+            view_only: false,
+            tunnel_port: None,
         }
     }
 
@@ -1650,20 +1791,22 @@ mod tests {
         let vnc_policy = SessionCommandPolicy {
             protocol: DesktopProtocol::Vnc,
             clipboard_enabled: false,
+            view_only: false,
         };
         let resize_error = validate_command_for_session(
             vnc_policy,
-            None,
+            Some(&HelperCapabilities::vnc()),
             HelperSessionPhase::Active,
             &HelperCommand::Resize {
                 display: mobarust_remote_desktop::DisplaySize {
                     width: 1024,
                     height: 768,
                 },
+                scale: 100,
             },
         )
         .unwrap_err();
-        assert!(resize_error.contains("unavailable"));
+        assert!(resize_error.contains("server resize"));
 
         let clipboard_error = validate_command_for_session(
             vnc_policy,
@@ -1690,10 +1833,56 @@ mod tests {
     }
 
     #[test]
+    fn a_session_that_only_shows_takes_no_input() {
+        let policy = SessionCommandPolicy {
+            protocol: DesktopProtocol::Rdp,
+            clipboard_enabled: true,
+            view_only: true,
+        };
+        let capabilities = HelperCapabilities::rdp();
+        let check = |command: HelperCommand| {
+            validate_command_for_session(
+                policy,
+                Some(&capabilities),
+                HelperSessionPhase::Active,
+                &command,
+            )
+        };
+        let text = || String::from("x").into();
+        for command in [
+            HelperCommand::Text { text: text() },
+            HelperCommand::Clipboard { text: text() },
+            HelperCommand::OfferFiles { paths: Vec::new() },
+            HelperCommand::Key {
+                scancode: 30,
+                pressed: true,
+            },
+            HelperCommand::Pointer {
+                x: 1,
+                y: 1,
+                buttons: 0,
+            },
+            HelperCommand::Wheel {
+                x: 1,
+                y: 1,
+                delta: 120,
+            },
+        ] {
+            assert!(check(command).is_err());
+        }
+        check(HelperCommand::SaveFiles {
+            folder: "/tmp".into(),
+        })
+        .unwrap();
+        check(HelperCommand::Stop).unwrap();
+    }
+
+    #[test]
     fn interactive_commands_wait_for_active_helper_but_stop_is_always_allowed() {
         let policy = SessionCommandPolicy {
             protocol: DesktopProtocol::Rdp,
             clipboard_enabled: false,
+            view_only: false,
         };
         let error = validate_command_for_session(
             policy,
@@ -1721,6 +1910,7 @@ mod tests {
         let policy = SessionCommandPolicy {
             protocol: DesktopProtocol::Rdp,
             clipboard_enabled: true,
+            view_only: false,
         };
         validate_command_for_session(
             policy,
@@ -1731,6 +1921,7 @@ mod tests {
                     width: 1280,
                     height: 720,
                 },
+                scale: 100,
             },
         )
         .unwrap();
@@ -1760,6 +1951,7 @@ mod tests {
         let policy = SessionCommandPolicy {
             protocol: DesktopProtocol::Vnc,
             clipboard_enabled: true,
+            view_only: false,
         };
         validate_command_for_session(
             policy,
@@ -1777,6 +1969,7 @@ mod tests {
         let policy = SessionCommandPolicy {
             protocol: DesktopProtocol::Rdp,
             clipboard_enabled: true,
+            view_only: false,
         };
         let mut capabilities = HelperCapabilities::rdp();
         capabilities.server_resize = false;
@@ -1789,6 +1982,7 @@ mod tests {
                     width: 1280,
                     height: 720,
                 },
+                scale: 100,
             },
         )
         .unwrap_err();
@@ -1821,9 +2015,8 @@ mod tests {
     }
 
     #[test]
-    fn parent_boundary_still_requires_rdp_username() {
-        let error = validate_request(&request(DesktopProtocol::Rdp, "")).unwrap_err();
-        assert!(error.contains("username"));
+    fn a_session_can_be_saved_before_its_user_name_is_known() {
+        validate_request(&request(DesktopProtocol::Rdp, "")).unwrap();
     }
 
     #[test]
@@ -1840,15 +2033,6 @@ mod tests {
         request.audio_enabled = true;
         let error = validate_request(&request).unwrap_err();
         assert!(error.contains("audio"));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn parent_boundary_rejects_rdp_clipboard_before_helper_launch() {
-        let mut request = request(DesktopProtocol::Rdp, "Administrator");
-        request.clipboard_enabled = true;
-        let error = validate_request(&request).unwrap_err();
-        assert!(error.contains("Windows"));
     }
 
     #[test]
@@ -1904,15 +2088,17 @@ mod tests {
     }
 
     #[test]
-    fn parent_boundary_keeps_vnc_targets_loopback_only() {
+    fn only_a_private_way_or_consent_allows_vnc_without_encryption() {
         let mut request = request(DesktopProtocol::Vnc, "fixture-user");
+        assert!(required_helper_capabilities(&request).unencrypted);
         request.host = "example.invalid".into();
-        let error = validate_request(&request).unwrap_err();
-        assert!(error.contains("VNC"));
-        assert!(error.contains("loopback"));
-
-        request.allow_insecure_vnc = true;
         validate_request(&request).unwrap();
+        assert!(!required_helper_capabilities(&request).unencrypted);
+        request.tunnel_port = Some(40_123);
+        assert!(required_helper_capabilities(&request).unencrypted);
+        request.tunnel_port = None;
+        request.allow_insecure_vnc = true;
+        assert!(required_helper_capabilities(&request).unencrypted);
     }
 
     #[test]
@@ -1995,8 +2181,9 @@ mod tests {
             "height": 768,
             "unexpected": "must not cross the IPC boundary"
         });
-        let error = serde_json::from_value::<RemoteDesktopConnectRequest>(payload)
-            .expect_err("unknown fields must be rejected");
+        let Err(error) = serde_json::from_value::<RemoteDesktopConnectRequest>(payload) else {
+            panic!("unknown fields must be rejected");
+        };
         assert!(error.to_string().contains("unknown field"));
     }
 

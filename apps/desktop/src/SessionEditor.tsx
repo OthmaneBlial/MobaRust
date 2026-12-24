@@ -11,13 +11,15 @@ import { SessionHighlightField } from "./HighlightSettings";
 import { SessionLogFields } from "./LogSettings";
 import { Modal } from "./Modal";
 import { ProxyFields } from "./ProxyFields";
-import { parseRemoteDesktopProfile, supportsNativeRdpClipboard } from "./remote-desktop-profile";
+import { parseRemoteDesktopProfile } from "./remote-desktop-profile";
 import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, type SessionOptions } from "./saved-session";
 import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
 import { CertificateNote } from "./CertificateNote";
 import { SignInSteps } from "./SignInSteps";
 import { SerialFields } from "./SerialFields";
+import { DesktopFields } from "./DesktopFields";
+import { desktopFormFrom } from "./desktop-session";
 import { WebFields } from "./WebFields";
 import { webAddress, withWeb } from "./web-session";
 import { serialFrom, serialProfile } from "./serial";
@@ -61,21 +63,8 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
   const isFtp = session.protocol === "FTP";
   const isWeb = session.protocol === "WEB";
   const isRemoteDesktop = session.protocol === "RDP" || session.protocol === "VNC";
-  const nativeRdpClipboardAvailable = session.protocol === "RDP" && supportsNativeRdpClipboard();
-  const remoteDesktopClipboardAvailable = session.protocol === "VNC" || nativeRdpClipboardAvailable;
   const supportsStartup = isSsh || isLocal;
-  const [desktopDomain, setDesktopDomain] = useState(session.remote_desktop_profile?.domain ?? "");
-  const [gatewayEndpoint, setGatewayEndpoint] = useState(session.remote_desktop_profile?.gateway?.endpoint ?? "");
-  const [gatewayUsername, setGatewayUsername] = useState(session.remote_desktop_profile?.gateway?.username ?? "");
-  const [gatewayCredentialRef, setGatewayCredentialRef] = useState(session.remote_desktop_profile?.gateway?.credential_ref ?? "");
-  const [desktopWidth, setDesktopWidth] = useState(String(session.remote_desktop_profile?.width ?? 1280));
-  const [desktopHeight, setDesktopHeight] = useState(String(session.remote_desktop_profile?.height ?? 720));
-  const [desktopColorDepth, setDesktopColorDepth] = useState(String(session.remote_desktop_profile?.color_depth ?? 32));
-  const [desktopClipboardEnabled, setDesktopClipboardEnabled] = useState((session.remote_desktop_profile?.clipboard_enabled ?? false) && remoteDesktopClipboardAvailable);
-  const [vncQuality, setVncQuality] = useState<NonNullable<SavedSession["remote_desktop_profile"]>["vnc_quality"]>(session.remote_desktop_profile?.vnc_quality ?? "balanced");
-  const [allowInsecureVnc, setAllowInsecureVnc] = useState(session.remote_desktop_profile?.allow_insecure_vnc ?? false);
-  const [desktopReconnectEnabled, setDesktopReconnectEnabled] = useState(session.remote_desktop_profile?.reconnect_enabled ?? true);
-  const [desktopReconnectAttempts, setDesktopReconnectAttempts] = useState(String(session.remote_desktop_profile?.reconnect_attempts ?? 3));
+  const [desktopForm, setDesktopForm] = useState(() => desktopFormFrom(session));
   const [authKind, setAuthKind] = useState<Exclude<SavedAuth["kind"], "none">>(
     session.auth.kind === "none" ? "agent" : session.auth.kind,
   );
@@ -154,20 +143,7 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
     let remoteDesktopProfile = session.remote_desktop_profile;
     if (isRemoteDesktop) {
       auth = credentialRef.trim() ? { kind: "password", credentialRef: credentialRef.trim() } : { kind: "none" };
-      const parsedProfile = parseRemoteDesktopProfile(session.protocol === "RDP" ? "RDP" : "VNC", {
-        domain: desktopDomain,
-        gatewayEndpoint,
-        gatewayUsername,
-        gatewayCredentialRef,
-        width: desktopWidth,
-        height: desktopHeight,
-        colorDepth: desktopColorDepth,
-        vncQuality,
-        clipboardEnabled: desktopClipboardEnabled,
-        allowInsecureVnc,
-        reconnectEnabled: desktopReconnectEnabled,
-        reconnectAttempts: desktopReconnectAttempts,
-      });
+      const parsedProfile = parseRemoteDesktopProfile(session.protocol === "RDP" ? "RDP" : "VNC", desktopForm);
       if (!parsedProfile.ok) {
         setFormError(parsedProfile.error);
         return;
@@ -199,7 +175,7 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
       ...(serial ? { hostname: serial.device.trim(), serial_profile: serialProfile(serial) } : {}),
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
       ...(isSsh ? { x11_display: x11?.display.trim() || null, x11_single_connection: x11?.singleConnection ?? false } : {}),
-      options: { ...options, ssh, web: page.options?.web },
+      options: { ...options, ssh, web: page.options?.web, ...isRemoteDesktop ? { desktop: Object.values(desktopForm.options).some(Boolean) ? desktopForm.options : undefined } : {} },
     };
     setSaving(true);
     try {
@@ -330,83 +306,7 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
     changeOptions({ ftp: { security: form.security, trusted_certificate: form.trusted_certificate } });
   }} /></div>;
 
-  const desktop = <>
-    <div className="session-editor-grid">
-      <label>
-        User name <span className="optional">{session.protocol === "RDP" ? "" : "optional"}</span>
-        <input required={session.protocol === "RDP"} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} />
-      </label>
-      <label>
-        Credential reference <span className="optional">{session.protocol === "RDP" ? "" : "optional"}</span>
-        <input required={session.protocol === "RDP"} value={credentialRef} onChange={(event) => setCredentialRef(event.target.value)} autoComplete="off" spellCheck={false} />
-      </label>
-      <div className="quick-connect-wide"><PasswordPicker onPick={(item) => { setCredentialRef(item.credentialId); if (item.username) setUsername(item.username); }} /></div>
-      {session.protocol === "RDP" && <label>
-        Domain <span className="optional">optional</span>
-        <input value={desktopDomain} onChange={(event) => setDesktopDomain(event.target.value)} placeholder="WORKGROUP" />
-        <small>Passed as RDP session metadata; credentials remain opaque references.</small>
-      </label>}
-      {session.protocol === "RDP" && <>
-        <label>
-          Gateway endpoint <span className="optional">optional · host:port</span>
-          <input value={gatewayEndpoint} onChange={(event) => setGatewayEndpoint(event.target.value)} placeholder="rdg.example.com:443" />
-          <small>Explicit RDS gateway only; no ambient system gateway settings are read.</small>
-        </label>
-        <label>
-          Gateway username <span className="optional">required with gateway</span>
-          <input value={gatewayUsername} onChange={(event) => setGatewayUsername(event.target.value)} placeholder="gateway-user" />
-        </label>
-        <label className="quick-connect-wide">
-          Gateway credential reference <span className="optional">required with gateway</span>
-          <input value={gatewayCredentialRef} onChange={(event) => setGatewayCredentialRef(event.target.value)} placeholder="rdg-password" autoComplete="off" />
-          <small>Separate opaque vault reference; it is delivered in a distinct native credential frame.</small>
-        </label>
-      </>}
-      <label>
-        Width
-        <input type="number" min="320" max="16384" value={desktopWidth} onChange={(event) => setDesktopWidth(event.target.value)} />
-      </label>
-      <label>
-        Height
-        <input type="number" min="200" max="16384" value={desktopHeight} onChange={(event) => setDesktopHeight(event.target.value)} />
-      </label>
-      {session.protocol === "RDP" && <label>
-        Color depth
-        <select value={desktopColorDepth} onChange={(event) => setDesktopColorDepth(event.target.value)}>
-          <option value="16">16-bit</option>
-          <option value="32">32-bit</option>
-        </select>
-        <small>Only the candidate’s validated 16/32-bit modes are accepted.</small>
-      </label>}
-      {session.protocol === "VNC" && <label>
-        Quality profile
-        <select value={vncQuality ?? "balanced"} onChange={(event) => setVncQuality(event.target.value as NonNullable<SavedSession["remote_desktop_profile"]>["vnc_quality"])}>
-          <option value="balanced">Balanced</option>
-          <option value="low-latency">Low latency</option>
-          <option value="low-bandwidth">Low bandwidth</option>
-        </select>
-        <small>Controls client-side encoding preference and refresh cadence.</small>
-      </label>}
-      {session.protocol === "VNC" && <label className="quick-connect-wide quick-connect-check-row">
-        <input type="checkbox" checked={allowInsecureVnc} onChange={(event) => setAllowInsecureVnc(event.target.checked)} />
-        <span>Allow unencrypted VNC over TCP <small>explicit opt-in · use an SSH tunnel or TLS-capable VNC server when possible</small></span>
-      </label>}
-      <label className="quick-connect-wide quick-connect-check-row">
-        <input type="checkbox" checked={desktopClipboardEnabled} disabled={!remoteDesktopClipboardAvailable} onChange={(event) => setDesktopClipboardEnabled(event.target.checked)} />
-        <span>Enable clipboard redirection <small>{session.protocol === "VNC" ? "opt-in · local Latin-1 helper path" : nativeRdpClipboardAvailable ? "opt-in · native Windows backend" : "Windows only · unavailable in this build"}</small></span>
-      </label>
-      <label className="quick-connect-wide quick-connect-check-row">
-        <input type="checkbox" checked={desktopReconnectEnabled} onChange={(event) => setDesktopReconnectEnabled(event.target.checked)} />
-        <span>Reconnect after connection loss <small>bounded and cancellable</small></span>
-      </label>
-      <label>
-        Reconnect attempts
-        <input type="number" min="0" max="10" step="1" value={desktopReconnectAttempts} onChange={(event) => setDesktopReconnectAttempts(event.target.value)} />
-        <small>0–10 retries after an active connection is lost.</small>
-      </label>
-    </div>
-    <div className="credential-modal-note"><ShieldCheck size={14} /><span>{session.protocol === "RDP" ? "RDP audio redirection remains disabled until a reviewed native backend exists." : "VNC keeps server-side resize and transport security capability-dependent; unsupported behavior is reported."}</span></div>
-  </>;
+  const desktop = <div className="quick-connect-grid session-editor-grid"><DesktopFields protocol={session.protocol === "RDP" ? "rdp" : "vnc"} form={{ ...desktopForm, username, credentialId: credentialRef }} sessions={sessions} onChange={(form) => { setDesktopForm(form); setUsername(form.username); setCredentialRef(form.credentialId); }} /></div>;
 
   return (
     <Modal label={`Edit ${session.name}`} onClose={() => { if (!saving) onClose(); }}>

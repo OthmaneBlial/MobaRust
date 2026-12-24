@@ -2,14 +2,15 @@ import { useRef, useState, type FormEvent } from "react";
 import { LoaderCircle, Network, ShieldCheck, X } from "lucide-react";
 import type { ManagedItem } from "./ManagedItems";
 import { PasswordPicker } from "./PasswordPicker";
-import type { ConnectionTarget, DesktopProtocol, QuickConnectPreset, RemoteDesktopConnectRequest, SaveAs, SshAuthRequest } from "./connection-requests";
-import { experimentalDesktopTargetError } from "./connection-safety";
+import type { ConnectionTarget, DesktopProtocol, QuickConnectPreset, SaveAs, SshAuthRequest } from "./connection-requests";
 import { parseQuickConnectUri } from "./connection-uri";
 import { type FtpForm, NEW_FTP } from "./ftp-session";
 import { FtpFields } from "./FtpSession";
 import { Modal } from "./Modal";
 import { ProxyFields } from "./ProxyFields";
-import { supportsNativeRdpClipboard } from "./remote-desktop-profile";
+import { DesktopFields } from "./DesktopFields";
+import { desktopRequest, NEW_DESKTOP } from "./desktop-session";
+import { parseRemoteDesktopProfile } from "./remote-desktop-profile";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedSession } from "./saved-session";
 import { AgentSocketFields } from "./SessionEditor";
 import { parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
@@ -60,18 +61,7 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
     setCredentialId(item.credentialId);
     if (item.username && (!username.trim() || item.credentialId.startsWith("login."))) setUsername(item.username);
   };
-  const [domain, setDomain] = useState("");
-  const [gatewayEndpoint, setGatewayEndpoint] = useState("");
-  const [gatewayUsername, setGatewayUsername] = useState("");
-  const [gatewayCredentialId, setGatewayCredentialId] = useState("");
-  const [desktopWidth, setDesktopWidth] = useState("1280");
-  const [desktopHeight, setDesktopHeight] = useState("720");
-  const [desktopColorDepth, setDesktopColorDepth] = useState("32");
-  const [vncQuality, setVncQuality] = useState<RemoteDesktopConnectRequest["vncQuality"]>("balanced");
-  const [allowInsecureVnc, setAllowInsecureVnc] = useState(false);
-  const [desktopClipboardEnabled, setDesktopClipboardEnabled] = useState(false);
-  const [desktopReconnectEnabled, setDesktopReconnectEnabled] = useState(true);
-  const [desktopReconnectAttempts, setDesktopReconnectAttempts] = useState("3");
+  const [desktop, setDesktop] = useState(NEW_DESKTOP);
   const [knownHostsPath, setKnownHostsPath] = useState("");
   const [pinnedFingerprint, setPinnedFingerprint] = useState("");
   const [x11, setX11] = useState<X11Draft | null>(null);
@@ -86,7 +76,6 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
   const [encoding, setEncoding] = useState<"utf-8" | "windows-1252">("utf-8");
   const [serial, setSerial] = useState(newSerial);
   const [web, setWeb] = useState<WebOptions>({ address: "" });
-  const nativeRdpClipboardAvailable = supportsNativeRdpClipboard();
 
   /** The host field also takes user@host:port and full addresses, and fills in the rest. */
   const readHost = () => {
@@ -117,11 +106,6 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
     event.preventDefault();
     const connect = !saveOnlyRef.current;
     const send = (target: ConnectionTarget) => onSubmit(target, name.trim() ? { name: name.trim(), folder: folder.trim() || undefined } : undefined, connect);
-    const targetError = experimentalDesktopTargetError(protocol, host, allowInsecureVnc);
-    if (targetError) {
-      setValidationError(targetError);
-      return;
-    }
     setValidationError(null);
     if (protocol === "telnet") {
       send({ kind: "telnet", request: {
@@ -151,31 +135,9 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
       return;
     }
     if (protocol === "rdp" || protocol === "vnc") {
-      const parsedReconnectAttempts = Number(desktopReconnectAttempts);
-      if (!Number.isInteger(parsedReconnectAttempts) || parsedReconnectAttempts < 0 || parsedReconnectAttempts > 10) {
-        setValidationError("Reconnect attempts must be between 0 and 10.");
-        return;
-      }
-      send({ kind: "desktop", request: {
-        protocol,
-        host: host.trim(),
-        port: Number(port),
-        username: username.trim() || (protocol === "vnc" ? "viewer" : ""),
-        domain: domain.trim() || undefined,
-        gatewayEndpoint: protocol === "rdp" ? gatewayEndpoint.trim() || undefined : undefined,
-        gatewayUsername: protocol === "rdp" ? gatewayUsername.trim() || undefined : undefined,
-        gatewayCredentialId: protocol === "rdp" ? gatewayCredentialId.trim() || undefined : undefined,
-        credentialId: credentialId.trim() || undefined,
-        width: Number(desktopWidth),
-        height: Number(desktopHeight),
-        colorDepth: Number(desktopColorDepth),
-        audioEnabled: false,
-        clipboardEnabled: desktopClipboardEnabled && (protocol === "vnc" || nativeRdpClipboardAvailable),
-        vncQuality,
-        allowInsecureVnc: protocol === "vnc" && allowInsecureVnc,
-        reconnectEnabled: desktopReconnectEnabled,
-        reconnectAttempts: parsedReconnectAttempts,
-      } });
+      const parsed = parseRemoteDesktopProfile(protocol === "rdp" ? "RDP" : "VNC", desktop);
+      if (!parsed.ok) return setValidationError(parsed.error);
+      send({ kind: "desktop", options: desktop.options, request: desktopRequest({ protocol, host: host.trim(), port: Number(port), username: username.trim(), credentialId: credentialId.trim() || undefined }, parsed.profile) });
       return;
     }
     const auth = method === "keyboardInteractivePrompt"
@@ -258,7 +220,6 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
                 onChange={(event) => {
                   const next = event.target.value as typeof protocol;
                   setProtocol(next);
-                  setAllowInsecureVnc(false);
                   setPort(DEFAULT_PORTS[next]);
                   setValidationError(null);
                 }}
@@ -267,8 +228,8 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
                 <option value="ftp">FTP and FTPS · files only</option>
                 <option value="web">Web page of a device</option>
                 <option value="telnet">Telnet · unencrypted</option>
-                <option value="rdp">RDP · experimental</option>
-                <option value="vnc">VNC · experimental</option>
+                <option value="rdp">RDP · Windows and Linux desktops</option>
+                <option value="vnc">VNC · shared screens</option>
                 <option value="serial">Serial device</option>
               </select>
             </label>
@@ -288,7 +249,6 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
                     if (event.key === "Enter" && !event.nativeEvent.isComposing && readHost()) event.preventDefault();
                   }} placeholder="bastion.example.com" />
                   <small>A name or IP address. You can also enter user@host:port or an address such as telnet://host.</small>
-                  {protocol === "rdp" ? <small>RDP accepts a hostname or IP through native certificate validation; untrusted certificates fail closed. Real-server interoperability remains experimental.</small> : protocol === "vnc" ? <small>{allowInsecureVnc ? "Unencrypted TCP is explicitly enabled for this target; prefer an SSH tunnel or TLS-capable VNC server." : "Safe default: use 127.0.0.1 or ::1, including a local SSH-tunnel endpoint. Remote targets stay blocked until you opt in."}</small> : null}
                 </label>
                 <label>
                   Port
@@ -386,74 +346,7 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
                 ) : protocol === "ftp" ? (
                   <FtpFields form={ftp} onChange={setFtp} onPort={(next) => setPort(String(next))} />
                 ) : protocol === "rdp" || protocol === "vnc" ? (
-                  <>
-                    <label className="quick-connect-wide">
-                      Username <span className="optional">{protocol === "vnc" ? "optional for no-auth servers" : "required"}</span>
-                      <input required={protocol === "rdp"} value={username} onChange={(event) => setUsername(event.target.value)} placeholder={protocol === "rdp" ? "Administrator" : "viewer"} />
-                    </label>
-                    {protocol === "rdp" && <label>
-                      Domain <span className="optional">optional</span>
-                      <input value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="WORKGROUP" />
-                    </label>}
-                    {protocol === "rdp" && <>
-                      <label>
-                        Gateway endpoint <span className="optional">optional · host:port</span>
-                        <input value={gatewayEndpoint} onChange={(event) => setGatewayEndpoint(event.target.value)} placeholder="rdg.example.com:443" />
-                        <small>Explicit RDS gateway only; system gateway settings are never discovered.</small>
-                      </label>
-                      <label>
-                        Gateway username <span className="optional">required with gateway</span>
-                        <input value={gatewayUsername} onChange={(event) => setGatewayUsername(event.target.value)} placeholder="gateway-user" />
-                      </label>
-                      <label className="quick-connect-wide">
-                        Gateway credential reference <span className="optional">required with gateway</span>
-                        <input value={gatewayCredentialId} onChange={(event) => setGatewayCredentialId(event.target.value)} placeholder="rdg-password" autoComplete="off" />
-                        <small>Separate opaque vault reference; the secret is sent only through the native helper pipe.</small>
-                      </label>
-                    </>}
-                    <label className="quick-connect-wide">
-                      Credential reference <span className="optional">{protocol === "vnc" ? "optional for no-auth" : "required"}</span>
-                      <input required={protocol === "rdp"} value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder={protocol === "rdp" ? "windows-admin-password" : "vnc-password"} />
-                      <small>Only an opaque vault reference crosses IPC. The secret is handed to the isolated native helper.</small>
-                    </label>
-                    <div className="quick-connect-wide"><PasswordPicker onPick={pickPassword} /></div>
-                    <label>
-                      Width
-                      <input required inputMode="numeric" pattern="[0-9]+" value={desktopWidth} onChange={(event) => setDesktopWidth(event.target.value)} />
-                    </label>
-                    <label>
-                      Height
-                      <input required inputMode="numeric" pattern="[0-9]+" value={desktopHeight} onChange={(event) => setDesktopHeight(event.target.value)} />
-                    </label>
-                    {protocol === "rdp" ? <label>
-                      Color depth
-                      <select value={desktopColorDepth} onChange={(event) => setDesktopColorDepth(event.target.value)}><option value="16">16-bit</option><option value="32">32-bit</option></select>
-                      <small>The current native RDP candidate supports 16-bit and 32-bit color depth.</small>
-                    </label> : <label>
-                      Quality
-                      <select value={vncQuality} onChange={(event) => setVncQuality(event.target.value as RemoteDesktopConnectRequest["vncQuality"])}><option value="balanced">Balanced</option><option value="low-latency">Low latency</option><option value="low-bandwidth">Low bandwidth</option></select>
-                      <small>Controls the VNC encoding preference and bounded refresh cadence.</small>
-                    </label>}
-                    {protocol === "vnc" && <label className="quick-connect-wide quick-connect-check-row">
-                      <input type="checkbox" checked={allowInsecureVnc} onChange={(event) => setAllowInsecureVnc(event.target.checked)} />
-                      <span>Allow unencrypted VNC over TCP <small>explicit opt-in · use an SSH tunnel or TLS-capable VNC server when possible</small></span>
-                    </label>}
-                    {(protocol === "rdp" || protocol === "vnc") && <label className="quick-connect-wide quick-connect-check-row">
-                      <input type="checkbox" checked={desktopClipboardEnabled} disabled={protocol === "rdp" && !nativeRdpClipboardAvailable} onChange={(event) => setDesktopClipboardEnabled(event.target.checked)} />
-                      <span>Enable clipboard redirection <small>{protocol === "vnc" ? "opt-in · local Latin-1 helper path" : nativeRdpClipboardAvailable ? "opt-in · native Windows backend" : "Windows only · unavailable in this build"}</small></span>
-                    </label>}
-                    <label className="quick-connect-wide quick-connect-check-row">
-                      <input type="checkbox" checked={desktopReconnectEnabled} onChange={(event) => setDesktopReconnectEnabled(event.target.checked)} />
-                      <span>Reconnect after connection loss <small>bounded and cancellable</small></span>
-                    </label>
-                    <label>
-                      Reconnect attempts
-                      <input type="number" min="0" max="10" step="1" value={desktopReconnectAttempts} onChange={(event) => setDesktopReconnectAttempts(event.target.value)} />
-                      <small>0–10 retries after an active connection is lost.</small>
-                    </label>
-                    {protocol === "rdp" && <div className="quick-connect-wide quick-connect-hint"><ShieldCheck size={14} /><span>Audio redirection is not enabled in the current helper yet; the connection will use video and input only.</span></div>}
-                    <div className="quick-connect-wide quick-connect-hint"><ShieldCheck size={14} /><span>{protocol === "rdp" ? "RDP accepts a hostname or IP and uses native platform certificate validation; untrusted certificates fail closed. Real-server and Windows interoperability remain experimental." : allowInsecureVnc ? "VNC plaintext TCP is enabled only by this explicit opt-in. Prefer an SSH tunnel or TLS-capable VNC server; MobaRust does not add encryption." : "VNC defaults to IP-literal loopback targets and legacy transport; use a protected tunnel for a remote server, or explicitly opt in to unencrypted TCP."}</span></div>
-                  </>
+                  <DesktopFields protocol={protocol} form={{ ...desktop, username, credentialId }} sessions={sessions} onChange={(form) => { setDesktop(form); setUsername(form.username); setCredentialId(form.credentialId); }} />
                 ) : (
                   <>
                     <TerminalTypeField className="quick-connect-wide" value={terminal} onChange={setTerminal} />
@@ -490,9 +383,9 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
               : protocol === "telnet"
                 ? "Telnet traffic is plaintext and unauthenticated."
                 : protocol === "rdp"
-                  ? "RDP uses the isolated helper; credentials stay in the native vault boundary."
+                  ? "Encrypted. An unknown certificate asks for your approval before the password goes out."
                   : protocol === "vnc"
-                    ? "VNC capability is isolated; legacy VNC password transport is not SSH-level encryption."
+                    ? "A server without encryption asks for your approval first."
                 : "Serial device traffic is not encrypted by MobaRust."}
           </span>
           <div>

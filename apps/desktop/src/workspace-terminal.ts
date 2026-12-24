@@ -1,3 +1,4 @@
+import type { DesktopOptions } from "./desktop-session";
 import type { WebOptions } from "./web-session";
 import type { HighlightSet } from "./terminal-highlight";
 import type { ConnectionTarget, DesktopProtocol, FtpConnectRequest, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
@@ -26,7 +27,7 @@ export function localShellLabel(target: LocalTerminalTarget | undefined): string
   return names[shell] ?? shell;
 }
 
-export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "ftp"; request: FtpConnectRequest; label: string; savedId?: string } | { kind: "web"; request: WebOptions; label: string; savedId?: string } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
+export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "ftp"; request: FtpConnectRequest; label: string; savedId?: string } | { kind: "web"; request: WebOptions; label: string; savedId?: string } | { kind: "desktop"; request: RemoteDesktopConnectRequest; options: DesktopOptions; label: string; savedId?: string } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
 
 export type TerminalOrigin = { hue?: string; savedId?: string; /** The tab this connection takes over. */ replaces?: string };
 
@@ -43,7 +44,6 @@ export type WorkspaceTerminal = {
   remoteSessionId: string | null;
   remoteProtocol: "ssh" | "mosh" | "telnet" | "serial" | "ftp" | "web" | DesktopProtocol | null;
   localTarget: LocalTerminalTarget;
-  remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   remoteHost: string | null;
   status: TerminalStatus;
   reopen?: ReopenSpec;

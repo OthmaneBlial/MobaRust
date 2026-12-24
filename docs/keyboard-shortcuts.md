@@ -165,3 +165,16 @@ removes one, and `Shift` click takes everything in between.
 | --- | --- |
 | `F6` | From the page to its address, and back |
 | `Enter` in the address | Open it |
+
+## Remote desktops
+
+A click into the screen sends the keyboard there. `Tab`, `Escape` and the shortcuts of
+MobaRust go to the remote computer too.
+
+| Key | What it does |
+| --- | --- |
+| `Ctrl+F6` | Leave the screen for its toolbar |
+| Copy key (`Cmd+C`, or `Ctrl+C`) | Copy there, and bring the text here when the clipboard is shared |
+
+On a Mac, `Cmd` with a letter becomes `Ctrl` on a Windows or Linux computer. **Send keys** in
+the toolbar has `Ctrl+Alt+Delete`, the Windows key and others that the system keeps for itself.

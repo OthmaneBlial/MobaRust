@@ -2,8 +2,11 @@
 
 ## Status
 
-Validated as an isolated helper experiment and deferred from the main
-workspace. RDP is not a shipped feature.
+Replaced by [ADR 0062](0062-remote-desktops-in-tabs.md) on 24 December 2026. The helper
+stays a process of its own, and ships since then.
+
+First status: validated as an isolated helper experiment and deferred from the main
+workspace.
 
 ## Context
 

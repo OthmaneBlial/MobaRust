@@ -6,7 +6,8 @@ use des::Des;
 use des::cipher::{Block, BlockCipherEncrypt, KeyInit};
 use mobarust_remote_desktop::{
     DesktopProtocol, DisplaySize, HelperCommand, HelperCredential, HelperEvent, HelperState,
-    WIRE_VERSION, decode_event_frame, encode_command_frame, read_frame, write_credential_frame,
+    Refusal, WIRE_VERSION, decode_event_frame, encode_command_frame, read_frame,
+    write_credential_frame,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -31,9 +32,9 @@ const FIXTURE_KEYSYM: u32 = 0x0100_20ac;
 const FIXTURE_CHALLENGE: [u8; 16] = [
     0x6d, 0x6f, 0x62, 0x61, 0x72, 0x75, 0x73, 0x74, 0x2d, 0x76, 0x6e, 0x63, 0x2d, 0x31, 0x36, 0x21,
 ];
-const BALANCED_ENCODINGS: &[i32] = &[16, 1, 0, -239, -223];
-const LOW_LATENCY_ENCODINGS: &[i32] = &[0, 1, 16, -239, -223];
-const LOW_BANDWIDTH_ENCODINGS: &[i32] = &[7, 16, 1, 0, -239, -223];
+const BALANCED_ENCODINGS: &[i32] = &[16, 1, 0, -239, -223, -308];
+const LOW_LATENCY_ENCODINGS: &[i32] = &[0, 1, 16, -239, -223, -308];
+const LOW_BANDWIDTH_ENCODINGS: &[i32] = &[7, 16, 1, 0, -239, -223, -308];
 
 #[derive(Clone, Copy)]
 enum FixtureAuth {
@@ -129,9 +130,13 @@ async fn helper_reports_vnc_authentication_rejection_without_echoing_secret() {
             "VNC authentication secret appeared in a helper event"
         );
         match event {
-            HelperEvent::Diagnostic { ref message, .. }
-                if message == "VNC authentication was rejected" =>
-            {
+            HelperEvent::Refused {
+                refusal:
+                    Refusal::SignIn {
+                        again: true,
+                        needs_name: false,
+                    },
+            } => {
                 saw_diagnostic = true;
             }
             HelperEvent::State {
@@ -189,6 +194,7 @@ async fn helper_decodes_tight_jpeg_framebuffer_fixture() {
             width: 320,
             height: 200,
             ref pixels,
+            ..
         } = timeout(Duration::from_secs(3), next_event(&mut stdout))
             .await
             .unwrap()
@@ -483,6 +489,7 @@ async fn helper_reconnects_after_a_connected_server_disconnects() {
                 ref pixels,
                 width: 320,
                 height: 200,
+                ..
             } if saw_reconnecting && pixels[..4] == [0x44, 0x55, 0x66, 0xff] => {
                 saw_reconnected_frame = true;
                 break;
@@ -741,6 +748,7 @@ async fn helper_cancels_an_idle_connected_session_without_waiting_for_remote_dat
                 width: 320,
                 height: 200,
                 ref pixels,
+                ..
             } if pixels[..4] == [0x11, 0x22, 0x33, 0xff] => {
                 saw_framebuffer = true;
                 break;
@@ -981,7 +989,7 @@ async fn exercise_fixture_session_with_quality(
         ) {
             saw_active = true;
         }
-        if matches!(event, HelperEvent::Framebuffer { width: 320, height: 200, ref pixels } if pixels[..4] == [0x11, 0x22, 0x33, 0xff])
+        if matches!(event, HelperEvent::Framebuffer { width: 320, height: 200, ref pixels, .. } if pixels[..4] == [0x11, 0x22, 0x33, 0xff])
         {
             saw_framebuffer = true;
         }
@@ -999,7 +1007,7 @@ async fn exercise_fixture_session_with_quality(
                 width,
                 height,
                 ref pixels,
-            } if width == RESIZED_FIXTURE_SIZE.width
+             .. } if width == RESIZED_FIXTURE_SIZE.width
                 && height == RESIZED_FIXTURE_SIZE.height
                 && pixels[..4] == [0x44, 0x55, 0x66, 0xff]
         ) {
@@ -1035,20 +1043,11 @@ async fn exercise_fixture_session_with_quality(
         &mut stdin,
         HelperCommand::Resize {
             display: RESIZED_FIXTURE_SIZE,
+            scale: 100,
         },
     )
     .await;
-    timeout(Duration::from_secs(2), async {
-        loop {
-            match next_event(&mut stdout).await {
-                // Display events may already be queued when Resize is sent.
-                HelperEvent::Framebuffer { .. } => {}
-                HelperEvent::Diagnostic { message, .. }
-                    if message == "VNC server-side resize is not supported; viewport scaling remains local" => break,
-                event => panic!("unexpected event while waiting for the VNC resize diagnostic: {event:?}"),
-            }
-        }
-    }).await.expect("VNC resize diagnostic deadline");
+    // This server never said that it takes a new size: it would refuse the message.
 
     send_command(
         &mut stdin,
@@ -1313,7 +1312,7 @@ async fn run_fixture_with_version(
     let mut server_init = Vec::with_capacity(64);
     server_init.extend_from_slice(&FIXTURE_SIZE.width.to_be_bytes());
     server_init.extend_from_slice(&FIXTURE_SIZE.height.to_be_bytes());
-    server_init.extend_from_slice(&[32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 0, 0, 8, 0, 16]);
+    server_init.extend_from_slice(&[32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0]);
     server_init.extend_from_slice(&7_u32.to_be_bytes());
     server_init.extend_from_slice(b"fixture");
     stream
@@ -1574,7 +1573,7 @@ async fn prepare_vnc_connection(stream: &mut TcpStream) -> Result<(), String> {
     let mut server_init = Vec::with_capacity(64);
     server_init.extend_from_slice(&FIXTURE_SIZE.width.to_be_bytes());
     server_init.extend_from_slice(&FIXTURE_SIZE.height.to_be_bytes());
-    server_init.extend_from_slice(&[32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 0, 0, 8, 0, 16]);
+    server_init.extend_from_slice(&[32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0]);
     server_init.extend_from_slice(&7_u32.to_be_bytes());
     server_init.extend_from_slice(b"fixture");
     stream

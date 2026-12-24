@@ -3,28 +3,27 @@ import { setImmediate } from "node:timers";
 import { log } from "node:console";
 import { decodeRemoteFramebuffer, RemoteFramebufferQueue } from "../src/remote-desktop-framebuffer.ts";
 
-function frame(width = 320, height = 200, red = 17) {
-  const bytes = new ArrayBuffer(14 + width * height * 4);
+function frame(width = 320, height = 200, red = 17, [x, y, areaWidth, areaHeight] = [0, 0, width, height]) {
+  const bytes = new ArrayBuffer(18 + areaWidth * areaHeight * 4);
   const view = new DataView(bytes);
-  view.setUint32(0, bytes.byteLength - 4);
-  view.setUint32(4, 0x4d524642);
-  view.setUint16(8, 2);
-  view.setUint16(10, width);
-  view.setUint16(12, height);
-  new Uint8Array(bytes, 14).set([red, 34, 51, 255]);
+  view.setUint32(0, 0x4d524642);
+  [3, width, height, x, y, areaWidth, areaHeight].forEach((value, index) => view.setUint16(4 + index * 2, value));
+  new Uint8Array(bytes, 18).set([red, 34, 51, 255]);
   return bytes;
 }
 const fullHd = frame(1920, 1080);
 assert.equal(decodeRemoteFramebuffer(fullHd).pixels.buffer, fullHd);
 assert.deepEqual([...decodeRemoteFramebuffer(fullHd).pixels.subarray(0, 4)], [17, 34, 51, 255]);
-for (const offset of [0, 4, 8, 10, 12]) {
+for (const offset of [0, 4, 6, 8, 14, 16]) {
   const invalid = fullHd.slice(0);
   new DataView(invalid).setUint16(offset, 0);
   assert.throws(() => decodeRemoteFramebuffer(invalid));
 }
+const part = decodeRemoteFramebuffer(frame(1920, 1080, 9, [1910, 1070, 10, 10]));
+assert.deepEqual([part.width, part.height, part.x, part.y, part.areaWidth, part.areaHeight, part.pixels.length], [1920, 1080, 1910, 1070, 10, 10, 400]);
+assert.throws(() => decodeRemoteFramebuffer(frame(1920, 1080, 9, [1911, 1070, 10, 10])), "a part must lie on the screen");
 assert.throws(() => decodeRemoteFramebuffer(fullHd.slice(0, -1)));
 assert.throws(() => decodeRemoteFramebuffer(new ArrayBuffer(3)));
-assert.throws(() => decodeRemoteFramebuffer(new ArrayBuffer(8 * 1024 * 1024 + 5)));
 
 const animations = new Map();
 let nextAnimation = 0;

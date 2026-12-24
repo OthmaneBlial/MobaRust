@@ -29,7 +29,6 @@ fn main() {
         "verify-platform-layout" => verify_platform_layout_command(arguments.collect()),
         "portable-check" => portable_check(),
         "stage-helpers" => stage_helpers(),
-        "stage-rdp-helper" => stage_experimental_rdp_helper(),
         "pre-push-check" => pre_push_check(),
         "license-check" => license_check(),
         "verify-checksum" => verify_checksum_command(arguments.collect()),
@@ -66,9 +65,6 @@ fn main() {
                 "cargo xtask stage-helpers    Build and stage ignored desktop helper resources"
             );
             println!(
-                "cargo xtask stage-rdp-helper    Explicitly stage the isolated RDP candidate for local development"
-            );
-            println!(
                 "cargo xtask pre-push-check    Audit the local Git payload without network access"
             );
             println!(
@@ -100,12 +96,10 @@ fn stage_helpers() -> Result<(), String> {
     fs::create_dir_all(&staging_directory)
         .map_err(|error| format!("could not create helper staging directory: {error}"))?;
     let executable_suffix = if cfg!(windows) { ".exe" } else { "" };
-    // The isolated IronRDP candidate currently pulls rsa 0.10.0-rc.18 through
-    // picky and fails the local RUSTSEC-2023-0071 audit. Keep it available for
-    // isolated development checks, but never put that candidate in a normal
-    // application bundle until its dependency chain is fixed and re-audited.
-    let helpers = [("tools/vnc-helper/Cargo.toml", "mobarust-vnc-helper")];
-    remove_unshippable_rdp_helper(&staging_directory, executable_suffix)?;
+    let helpers = [
+        ("tools/vnc-helper/Cargo.toml", "mobarust-vnc-helper"),
+        ("tools/rdp-helper/Cargo.toml", "mobarust-rdp-helper"),
+    ];
 
     for (manifest, binary) in helpers {
         build_and_stage_helper(
@@ -116,30 +110,6 @@ fn stage_helpers() -> Result<(), String> {
             executable_suffix,
         )?;
     }
-    Ok(())
-}
-
-/// Explicitly stage the isolated RDP candidate for a local development run.
-///
-/// Normal application preparation never calls this path: the candidate has a
-/// separate dependency audit and is intentionally excluded from distributable
-/// bundles until that gate and real interoperability evidence are complete.
-fn stage_experimental_rdp_helper() -> Result<(), String> {
-    let repository_root = repository_root()?;
-    let staging_directory = repository_root.join("apps/desktop/src-tauri/helpers");
-    fs::create_dir_all(&staging_directory)
-        .map_err(|error| format!("could not create helper staging directory: {error}"))?;
-    let executable_suffix = if cfg!(windows) { ".exe" } else { "" };
-    build_and_stage_helper(
-        &repository_root,
-        &staging_directory,
-        "tools/rdp-helper/Cargo.toml",
-        "mobarust-rdp-helper",
-        executable_suffix,
-    )?;
-    println!(
-        "staged experimental RDP helper for local development only; normal bundles still exclude it"
-    );
     Ok(())
 }
 
@@ -206,27 +176,6 @@ fn build_and_stage_helper(
         )
     })?;
     println!("staged {}", destination.display());
-    Ok(())
-}
-
-fn remove_unshippable_rdp_helper(
-    staging_directory: &std::path::Path,
-    executable_suffix: &str,
-) -> Result<(), String> {
-    let path = staging_directory.join(format!("mobarust-rdp-helper{executable_suffix}"));
-    match fs::remove_file(&path) {
-        Ok(()) => println!(
-            "removed unshippable experimental RDP helper {}",
-            path.display()
-        ),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(format!(
-                "could not remove unshippable experimental RDP helper {}: {error}",
-                path.display()
-            ));
-        }
-    }
     Ok(())
 }
 
@@ -316,19 +265,7 @@ fn verify_platform_package_layout(
     require_executable_file(&vnc_helper, &format!("{} VNC helper", platform.label()))?;
 
     let rdp_helper = package_root.join(platform.rdp_helper());
-    match fs::symlink_metadata(&rdp_helper) {
-        Ok(_) => Err(format!(
-            "{} package contains the unshippable RDP helper: {}",
-            platform.label(),
-            rdp_helper.display()
-        )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!(
-            "could not verify {} RDP helper absence {}: {error}",
-            platform.label(),
-            rdp_helper.display()
-        )),
-    }
+    require_executable_file(&rdp_helper, &format!("{} RDP helper", platform.label()))
 }
 
 fn require_regular_file(path: &Path, description: &str) -> Result<(), String> {
@@ -421,11 +358,16 @@ fn package_layout_check() -> Result<(), String> {
                         platform.label()
                     )
                 })?;
-                fs::write(package.join(platform.vnc_helper()), b"vnc-helper").map_err(|error| {
-                    format!("could not write {} VNC fixture: {error}", platform.label())
-                })?;
                 mark_fixture_executable(&package.join(platform.executable()))?;
-                mark_fixture_executable(&package.join(platform.vnc_helper()))?;
+                for helper in [platform.vnc_helper(), platform.rdp_helper()] {
+                    fs::write(package.join(helper), b"helper").map_err(|error| {
+                        format!(
+                            "could not write {} helper fixture: {error}",
+                            platform.label()
+                        )
+                    })?;
+                    mark_fixture_executable(&package.join(helper))?;
+                }
                 verify_platform_package_layout(&package, platform)?;
             }
             Ok(())
@@ -744,6 +686,7 @@ fn validate_portable_archive_listing(listing: &str, package_name: &str) -> Resul
         format!("{package_name}/MobaRust.app/Contents/MacOS/mobarust"),
         format!("{package_name}/MobaRust.app/Contents/MacOS/portable.flag"),
         format!("{package_name}/MobaRust.app/Contents/Resources/helpers/mobarust-vnc-helper"),
+        format!("{package_name}/MobaRust.app/Contents/Resources/helpers/mobarust-rdp-helper"),
     ] {
         if !entries.iter().any(|entry| *entry == required) {
             return Err(format!(
@@ -2136,10 +2079,14 @@ mod tests {
             fs::write(package.join(platform.executable()), b"runtime").expect("write runtime");
             fs::write(package.join(platform.vnc_helper()), b"vnc helper")
                 .expect("write VNC helper");
+            fs::write(package.join(platform.rdp_helper()), b"rdp helper")
+                .expect("write RDP helper");
             mark_fixture_executable(&package.join(platform.executable()))
                 .expect("make runtime executable");
             mark_fixture_executable(&package.join(platform.vnc_helper()))
                 .expect("make VNC helper executable");
+            mark_fixture_executable(&package.join(platform.rdp_helper()))
+                .expect("make RDP helper executable");
 
             verify_platform_package_layout(&package, platform)
                 .expect("complete platform layout should pass");
@@ -2163,11 +2110,9 @@ mod tests {
                 mark_fixture_executable(&vnc_helper).expect("restore VNC helper executable bit");
             }
 
-            fs::write(package.join(platform.rdp_helper()), b"RDP candidate")
-                .expect("write forbidden RDP helper");
-            let error = verify_platform_package_layout(&package, platform)
-                .expect_err("the RDP candidate must remain excluded");
-            assert!(error.contains("unshippable RDP helper"));
+            fs::remove_file(package.join(platform.rdp_helper())).expect("remove RDP helper");
+            verify_platform_package_layout(&package, platform)
+                .expect_err("a package without the RDP helper must be rejected");
         }
 
         fs::remove_dir_all(root).expect("remove platform layout fixture");
@@ -2260,7 +2205,7 @@ mod tests {
     fn portable_archive_listing_rejects_escape_and_requires_runtime_entries() {
         let package_name = "MobaRust-macos-arm64";
         let valid = format!(
-            "{package_name}/\n{package_name}/LICENSE\n{package_name}/NOTICE\n{package_name}/PORTABLE-UNSIGNED.txt\n{package_name}/MobaRust.sha256\n{package_name}/MobaRust.app/Contents/MacOS/mobarust\n{package_name}/MobaRust.app/Contents/MacOS/portable.flag\n{package_name}/MobaRust.app/Contents/Resources/helpers/mobarust-vnc-helper\n"
+            "{package_name}/\n{package_name}/LICENSE\n{package_name}/NOTICE\n{package_name}/PORTABLE-UNSIGNED.txt\n{package_name}/MobaRust.sha256\n{package_name}/MobaRust.app/Contents/MacOS/mobarust\n{package_name}/MobaRust.app/Contents/MacOS/portable.flag\n{package_name}/MobaRust.app/Contents/Resources/helpers/mobarust-vnc-helper\n{package_name}/MobaRust.app/Contents/Resources/helpers/mobarust-rdp-helper\n"
         );
         validate_portable_archive_listing(&valid, package_name)
             .expect("complete portable listing should pass");

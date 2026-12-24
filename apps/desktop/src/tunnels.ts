@@ -119,9 +119,9 @@ export function useTunnels({ sessions, tabs, connectTimeoutMs, trustKeys, askRef
     }
   }, [mark, onWaiting, openOn]);
   const stopSaved = useCallback((id: string) => { stopped.current.add(id); return stop(id); }, [stop]);
-  /** A SOCKS proxy for one web page. */
-  const openForPage = useCallback(async (id: string, sessionId: string): Promise<number> => {
-    const port = await openOn(id, sessionId, { kind: "dynamic", bind_host: "127.0.0.1", bind_port: 0, target_host: "", target_port: 0 }, { byUser: true, reconnects: 3, onAuth: createSshAuthHandler(onError, "Sign in for the web page") });
+  /** The way of one tab through a saved session: to one address, or a SOCKS proxy for a web page. */
+  const openForTab = useCallback(async (id: string, sessionId: string, target?: { host: string; port: number }): Promise<number> => {
+    const port = await openOn(id, sessionId, { kind: target ? "local" : "dynamic", bind_host: "127.0.0.1", bind_port: 0, target_host: target?.host ?? "", target_port: target?.port ?? 0 }, { byUser: true, reconnects: 3, onAuth: createSshAuthHandler(onError, target ? "Sign in for the remote desktop" : "Sign in for the web page") });
     if (port === null) throw new Error("The SSH session was not opened.");
     return port;
   }, [onError, openOn]);
@@ -184,7 +184,7 @@ export function useTunnels({ sessions, tabs, connectTimeoutMs, trustKeys, askRef
     }
   }, [onError, startInTab, tabs]);
 
-  return { events, starting, failures, questions, ofTab, stop, startSaved, stopSaved, openForPage, answer, startInTab, stopInTab };
+  return { events, starting, failures, questions, ofTab, stop, startSaved, stopSaved, openForTab, answer, startInTab, stopInTab };
 }
 
 export const targetOfSession = (tunnel: SavedTunnel, sessions: SavedSession[]) => sessions.find(({ id }) => id === tunnel.session)?.name ?? "deleted session";

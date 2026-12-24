@@ -29,7 +29,7 @@ export function MenuPopup({ label, items, x, y, trigger, onClose }: { label: str
       enabled[(index + (event.key === "ArrowDown" ? 1 : enabled.length - 1)) % enabled.length]?.focus();
     }}>
     {items.map((item, index) => <button key={item.id ?? item.label} type="button" className={item.separated && index > 0 ? "menu-separated" : undefined} role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} autoFocus={index === items.findIndex((entry) => !entry.disabled)} disabled={item.disabled} onClick={() => { close(); item.onSelect(); }}><span>{item.checked && <Check size={13} />}{item.label}</span>{item.hint && <kbd>{item.hint}</kbd>}</button>)}
-  </div>, document.querySelector(".app-shell") ?? document.body);
+  </div>, document.fullscreenElement ?? document.querySelector(".app-shell") ?? document.body);
 }
 
 export function MenuButton({ label, items, className, buttonRef, children }: { label: string; items: MenuItem[]; className?: string; buttonRef?: RefObject<HTMLButtonElement | null>; children: ReactNode }) {

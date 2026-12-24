@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
-import type { RemoteDesktopConnectRequest } from "./connection-requests";
 import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
 import { matchHighlights, type TerminalBehavior } from "./terminal-behavior";
@@ -59,7 +58,6 @@ type TerminalViewportProps = {
   remoteSessionId: string | null;
   remoteProtocol: WorkspaceTerminal["remoteProtocol"];
   localTarget: LocalTerminalTarget;
-  remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   fontSize: number;
   fontFamily: string;
   scrollbackLines: number;

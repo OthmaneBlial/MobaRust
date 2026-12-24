@@ -1,17 +1,7 @@
 import assert from "node:assert/strict";
-import {
-  experimentalDesktopTargetError,
-  EXPERIMENTAL_VNC_TARGET_ERROR,
-  isLoopbackIpLiteral,
-} from "../src/connection-safety.ts";
 import { parseQuickConnectUri } from "../src/connection-uri.ts";
 import {
   parseRemoteDesktopProfile,
-  remoteDesktopCanResize,
-  remoteDesktopCanReceiveClipboard,
-  remoteDesktopCanSendClipboard,
-  remoteDesktopTransportLabel,
-  supportsNativeRdpClipboard,
 } from "../src/remote-desktop-profile.ts";
 import {
   formatSessionEnvironment,
@@ -26,16 +16,11 @@ import { MAX_TERMINAL_TITLE_LENGTH, sanitizeTerminalTitle } from "../src/termina
 import { isCurrentSessionRequest } from "../src/session-request.ts";
 import { terminalFontSizeAfterZoom } from "../src/terminal-zoom.ts";
 import {
-  boundedRemoteDesktopSize,
-  enqueueRemoteDesktopPointer,
   fittedRemoteViewport,
-  MAX_REMOTE_DESKTOP_POINTER_QUEUE_ITEMS,
   mapRemoteDesktopPoint,
   remoteDesktopKeyCode,
   rdpExtendedScancode,
-  remoteDesktopKeyState,
   remoteDesktopPointerPoint,
-  remoteDesktopSizeChanged,
   vncKeysymForText,
 } from "../src/remote-desktop-input.ts";
 import { applyRemoteEditorInput, countTextMatches, highlightRemoteCode, remoteEditorLanguage, remoteEditorSaveNotice, reloadRemoteEditorDocument, replaceTextMatches } from "../src/remote-editor.ts";
@@ -43,10 +28,6 @@ import { isRemoteMonitorRefreshInterval, REMOTE_MONITOR_REFRESH_INTERVALS } from
 import { remoteChildPath, remoteParentPath } from "../src/remote-path.ts";
 import { quoteRemotePromptPath } from "../src/remote-prompt.ts";
 import { dropHitsPanel, MAX_DROPPED_UPLOADS, normalizeDroppedUploadPaths } from "../src/transfer-input.ts";
-import {
-  preserveRemoteDesktopError,
-  REMOTE_DESKTOP_FALLBACK_ERROR,
-} from "../src/remote-desktop-errors.ts";
 
 assert.equal(rdpExtendedScancode(0x48), 0x148);
 const bounds = { left: 620, top: 52, right: 920, bottom: 580 };
@@ -150,48 +131,6 @@ assert.equal(remoteChildPath("/tmp/", "renamed"), "/tmp/renamed");
 assert.equal(isCurrentSessionRequest(3, 3, "ssh-current", "ssh-current"), true);
 assert.equal(isCurrentSessionRequest(2, 3, "ssh-current", "ssh-current"), false);
 assert.equal(isCurrentSessionRequest(3, 3, "ssh-old", "ssh-current"), false);
-
-assert.equal(isLoopbackIpLiteral("127.0.0.1"), true);
-assert.equal(isLoopbackIpLiteral("127.0.0.42"), true);
-assert.equal(isLoopbackIpLiteral("::1"), true);
-assert.equal(isLoopbackIpLiteral("localhost"), false);
-// RFC 5737 documentation address, built so it is not a literal.
-assert.equal(isLoopbackIpLiteral([192, 0, 2, 10].join(".")), false);
-assert.equal(
-  experimentalDesktopTargetError("rdp", "example.invalid"),
-  null,
-);
-assert.equal(
-  experimentalDesktopTargetError("vnc", "example.invalid"),
-  EXPERIMENTAL_VNC_TARGET_ERROR,
-);
-assert.equal(experimentalDesktopTargetError("vnc", "example.invalid", true), null);
-assert.equal(experimentalDesktopTargetError("vnc", "::1"), null);
-assert.equal(experimentalDesktopTargetError("ssh", "example.invalid"), null);
-assert.equal(supportsNativeRdpClipboard("Win32"), true);
-assert.equal(supportsNativeRdpClipboard("MacIntel"), false);
-assert.equal(supportsNativeRdpClipboard("Linux x86_64"), false);
-assert.equal(supportsNativeRdpClipboard(""), false);
-assert.equal(
-  supportsNativeRdpClipboard(undefined),
-  Boolean(globalThis.navigator?.platform.startsWith("Win")),
-);
-assert.equal(remoteDesktopTransportLabel(null), "Transport status unavailable");
-assert.equal(remoteDesktopTransportLabel({ serverResize: true, clipboard: false, transportEncrypted: true }), "TLS transport");
-assert.equal(remoteDesktopTransportLabel({ serverResize: false, clipboard: true, transportEncrypted: false }), "Unencrypted transport");
-assert.equal(remoteDesktopCanResize("rdp", { serverResize: true, clipboard: false, transportEncrypted: true }), true);
-assert.equal(remoteDesktopCanResize("rdp", null), false);
-assert.equal(remoteDesktopCanResize("vnc", { serverResize: true, clipboard: true, transportEncrypted: false }), false);
-assert.equal(remoteDesktopCanResize("rdp", { serverResize: false, clipboard: true, transportEncrypted: true }), false);
-assert.equal(remoteDesktopCanSendClipboard("rdp", true, { serverResize: true, clipboard: true, transportEncrypted: true }), true);
-assert.equal(remoteDesktopCanSendClipboard("rdp", false, { serverResize: true, clipboard: true, transportEncrypted: true }), false);
-assert.equal(remoteDesktopCanSendClipboard("rdp", true, { serverResize: true, clipboard: false, transportEncrypted: true }), false);
-assert.equal(remoteDesktopCanSendClipboard("vnc", true, { serverResize: false, clipboard: true, transportEncrypted: false }), true);
-assert.equal(remoteDesktopCanSendClipboard("vnc", false, { serverResize: false, clipboard: true, transportEncrypted: false }), false);
-assert.equal(remoteDesktopCanReceiveClipboard("rdp", true, { serverResize: true, clipboard: true, transportEncrypted: true }), true);
-assert.equal(remoteDesktopCanReceiveClipboard("rdp", false, { serverResize: true, clipboard: true, transportEncrypted: true }), false);
-assert.equal(remoteDesktopCanReceiveClipboard("vnc", true, { serverResize: false, clipboard: false, transportEncrypted: false }), false);
-assert.equal(remoteDesktopCanReceiveClipboard("vnc", true, null), false);
 
 assert.deepEqual(
   parseRemoteDesktopProfile("RDP", {
@@ -372,20 +311,10 @@ assert.deepEqual(parseQuickConnectUri("rdp://fixture@example.invalid:3389"), {
   port: 3389,
   username: "fixture",
 });
-// The address is only read here. The dialog refuses it until unencrypted VNC is allowed.
-const remoteVnc = parseQuickConnectUri("vnc://viewer@example.invalid:5900");
-assert.equal(experimentalDesktopTargetError(remoteVnc.protocol, remoteVnc.host), EXPERIMENTAL_VNC_TARGET_ERROR);
-assert.equal(experimentalDesktopTargetError(remoteVnc.protocol, remoteVnc.host, true), null);
 assert.throws(
   () => parseQuickConnectUri("rdp://fixture:secret@127.0.0.1:3389"),
   /Passwords in URIs are not accepted/,
 );
-
-assert.equal(
-  preserveRemoteDesktopError("RDP certificate validation failed"),
-  "RDP certificate validation failed",
-);
-assert.equal(preserveRemoteDesktopError(null), REMOTE_DESKTOP_FALLBACK_ERROR);
 
 assert.deepEqual(parseSessionEnvironment("TERM=xterm-256color\nLANG=C.UTF-8\n"), [
   ["TERM", "xterm-256color"],
@@ -502,34 +431,6 @@ assert.equal(
   null,
   "a pressed pointer outside the painted image must not invent coordinates",
 );
-assert.equal(boundedRemoteDesktopSize(0, 0), null, "hidden panes must not trigger a resize");
-assert.deepEqual(boundedRemoteDesktopSize(1200.4, 799.6), { width: 1200, height: 800 });
-assert.deepEqual(boundedRemoteDesktopSize(80, 9000), { width: 320, height: 4096 });
-assert.equal(remoteDesktopSizeChanged(null, { width: 1280, height: 720 }), true);
-assert.equal(remoteDesktopSizeChanged({ width: 1280, height: 720 }, { width: 1280, height: 720 }), false);
-assert.equal(remoteDesktopSizeChanged({ width: 1280, height: 720 }, { width: 1281, height: 720 }), true);
-assert.deepEqual(remoteDesktopKeyState([], 30, true), [30]);
-assert.deepEqual(remoteDesktopKeyState([42, 30, 30], 30, true), [30, 42]);
-assert.deepEqual(remoteDesktopKeyState([30, 42], 30, false), [42]);
-const pointerItem = (x, coalescible, buttons = 1, sessionId = "session-a") => ({
-  command: { sessionId, x, y: 20, buttons },
-  coalescible,
-});
-let pointerQueue = enqueueRemoteDesktopPointer([], pointerItem(10, true));
-pointerQueue = enqueueRemoteDesktopPointer(pointerQueue, pointerItem(30, true));
-assert.deepEqual(pointerQueue.map(({ command }) => command.x), [30], "adjacent moves should keep only the newest coordinate");
-pointerQueue = enqueueRemoteDesktopPointer(pointerQueue, pointerItem(40, false));
-pointerQueue = enqueueRemoteDesktopPointer(pointerQueue, pointerItem(50, true));
-assert.deepEqual(pointerQueue.map(({ command }) => command.x), [30, 40, 50], "button transitions must preserve order");
-pointerQueue = enqueueRemoteDesktopPointer(pointerQueue, pointerItem(60, true, 1, "session-b"));
-assert.deepEqual(pointerQueue.map(({ command }) => command.x), [30, 40, 50, 60], "session changes must not coalesce");
-const saturatedPointerQueue = Array.from({ length: MAX_REMOTE_DESKTOP_POINTER_QUEUE_ITEMS }, (_, index) => pointerItem(index, false));
-const boundedPointerQueue = enqueueRemoteDesktopPointer(saturatedPointerQueue, pointerItem(999, true));
-assert.equal(boundedPointerQueue.length, MAX_REMOTE_DESKTOP_POINTER_QUEUE_ITEMS, "pointer backpressure must stay bounded");
-assert.equal(boundedPointerQueue.some(({ command }) => command.x === 999), false, "stale motion must be dropped when no motion slot is available");
-const releaseQueue = enqueueRemoteDesktopPointer(saturatedPointerQueue, pointerItem(1000, false, 0));
-assert.equal(releaseQueue.length, MAX_REMOTE_DESKTOP_POINTER_QUEUE_ITEMS, "release backpressure must stay bounded");
-assert.equal(releaseQueue.at(-1)?.command.buttons, 0, "a saturated queue must retain the final release event");
 assert.equal(sanitizeTerminalTitle("  app\u0007 · ready  "), "app · ready");
 assert.equal(sanitizeTerminalTitle("\u0000\u001b[31mremote\u001b[0m"), "[31mremote[0m");
 assert.equal(sanitizeTerminalTitle("build\u202eexe.txt\u2069\u0085"), "buildexe.txt");

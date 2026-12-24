@@ -5,6 +5,7 @@ mod agents;
 mod appearance;
 mod bitwarden;
 mod clipboard;
+mod desktop_client;
 mod external;
 mod file_copy;
 mod highlight;
@@ -186,11 +187,13 @@ struct SaveTelnetSessionRequest {
     request: TelnetConnectRequest,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SaveRemoteDesktopSessionRequest {
     name: String,
     request: RemoteDesktopConnectRequest,
+    #[serde(default)]
+    desktop: mobarust_core::DesktopOptions,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -401,15 +404,55 @@ async fn remote_desktop_resize(
     session_id: String,
     width: u16,
     height: u16,
+    scale: u16,
 ) -> Result<(), String> {
     manager
         .send(
             &session_id,
             HelperCommand::Resize {
                 display: mobarust_remote_desktop::DisplaySize { width, height },
+                scale,
             },
         )
         .await
+}
+
+#[tauri::command]
+async fn remote_desktop_text(
+    manager: State<'_, RemoteDesktopManager>,
+    payload: RemoteDesktopClipboardRequest,
+) -> Result<(), String> {
+    manager
+        .send(
+            &payload.session_id,
+            HelperCommand::Text { text: payload.text },
+        )
+        .await
+}
+
+#[tauri::command]
+async fn remote_desktop_offer_files(
+    manager: State<'_, RemoteDesktopManager>,
+    session_id: String,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    manager
+        .send(&session_id, HelperCommand::OfferFiles { paths })
+        .await
+}
+
+/// Without a folder, a copy that is running stops.
+#[tauri::command]
+async fn remote_desktop_save_files(
+    manager: State<'_, RemoteDesktopManager>,
+    session_id: String,
+    folder: Option<String>,
+) -> Result<(), String> {
+    let command = match folder {
+        Some(folder) => HelperCommand::SaveFiles { folder },
+        None => HelperCommand::CancelFiles,
+    };
+    manager.send(&session_id, command).await
 }
 
 #[tauri::command]
@@ -1940,7 +1983,11 @@ fn session_save_remote_desktop(
     payload: SaveRemoteDesktopSessionRequest,
 ) -> Result<SessionRecord, String> {
     remote_desktop::validate_request(&payload.request)?;
-    let SaveRemoteDesktopSessionRequest { name, request } = payload;
+    let SaveRemoteDesktopSessionRequest {
+        name,
+        request,
+        desktop,
+    } = payload;
     let protocol = match request.protocol {
         mobarust_remote_desktop::DesktopProtocol::Rdp => Protocol::Rdp,
         mobarust_remote_desktop::DesktopProtocol::Vnc => Protocol::Vnc,
@@ -1951,9 +1998,6 @@ fn session_save_remote_desktop(
     };
     let credential_ref = request.credential_id.unwrap_or_default().trim().to_owned();
     let auth = if credential_ref.is_empty() {
-        if protocol == Protocol::Rdp {
-            return Err("RDP requires a saved credential reference".into());
-        }
         AuthMethod::None
     } else {
         CredentialId::new(&credential_ref).map_err(|error| error.to_string())?;
@@ -2009,7 +2053,10 @@ fn session_save_remote_desktop(
             reconnect_enabled: request.reconnect_enabled,
             reconnect_attempts: request.reconnect_attempts,
         }),
-        options: Default::default(),
+        options: SessionOptions {
+            desktop: (desktop != Default::default()).then_some(desktop),
+            ..Default::default()
+        },
     };
     store
         .lock()
@@ -3459,6 +3506,10 @@ fn main() {
             remote_desktop_wheel,
             remote_desktop_resize,
             remote_desktop_clipboard,
+            remote_desktop_text,
+            remote_desktop_offer_files,
+            remote_desktop_save_files,
+            desktop_client::remote_desktop_system_client,
             remote_desktop_stop,
             ssh_connect,
             ssh_open_shared,

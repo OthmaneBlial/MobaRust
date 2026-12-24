@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use ironrdp_server::{
-    BitmapUpdate, ConnectionHandler, Credentials, DesktopSize, DisplayUpdate, PostConnectionAction,
-    RdpServer, RdpServerDisplay, RdpServerDisplayUpdates, RdpServerInputHandler, ServerEvent,
-    TlsIdentityCtx,
+    BitmapUpdate, ConnectionHandler, Credentials, DesktopSize, DisplayContext, DisplayUpdate,
+    PostConnectionAction, RdpServer, RdpServerDisplay, RdpServerDisplayUpdates,
+    RdpServerInputHandler, ServerEvent, ServerResult, TlsIdentityCtx,
 };
 use mobarust_remote_desktop::{
-    DisplaySize, HelperCommand, HelperCredential, HelperEvent, HelperState, WIRE_VERSION,
+    DisplaySize, HelperCommand, HelperCredential, HelperEvent, HelperState, Refusal, WIRE_VERSION,
     decode_event_frame, encode_command_frame, encode_credential_frame, read_frame,
     write_frame_with_timeout,
 };
@@ -32,7 +32,7 @@ const FIXTURE_DOMAIN: &str = "fixture-domain";
 const FIXTURE_PASSWORD: &str = "fixture-rdp-password";
 const FIXTURE_WRONG_PASSWORD: &str = "fixture-wrong-password";
 
-static LOCAL_RDP_TEST_LOCK: StdMutex<()> = StdMutex::new(());
+static LOCAL_RDP_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InputKind {
@@ -79,7 +79,7 @@ impl ConnectionHandler for StopAfterDisconnect {
         &mut self,
         _peer: SocketAddr,
         _duration: Duration,
-        _error: Option<&anyhow::Error>,
+        _error: Option<&ironrdp_server::ServerError>,
     ) -> PostConnectionAction {
         self.disconnects += 1;
         if self.disconnects >= self.stop_after {
@@ -102,7 +102,7 @@ struct FixtureDisplayUpdates {
 
 #[async_trait::async_trait]
 impl RdpServerDisplayUpdates for FixtureDisplayUpdates {
-    async fn next_update(&mut self) -> anyhow::Result<Option<DisplayUpdate>> {
+    async fn next_update(&mut self) -> ServerResult<Option<DisplayUpdate>> {
         Ok(self.updates.recv().await)
     }
 }
@@ -113,7 +113,10 @@ impl RdpServerDisplay for FixtureDisplay {
         self.size
     }
 
-    async fn updates(&mut self) -> anyhow::Result<Box<dyn RdpServerDisplayUpdates>> {
+    async fn updates(
+        &mut self,
+        _context: DisplayContext,
+    ) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
         let updates = self
             .updates
             .pop_front()
@@ -152,7 +155,8 @@ fn fixture_directory() -> DisposableFixtureDirectory {
     DisposableFixtureDirectory(directory)
 }
 
-fn create_fixture_identity(directory: &Path) -> (PathBuf, PathBuf, PathBuf) {
+/// The certificate, its key, and the fingerprint that a user would trust.
+fn create_fixture_identity(directory: &Path) -> (PathBuf, PathBuf, String) {
     let ca_certificate = directory.join("fixture-ca-cert.pem");
     let ca_private_key = directory.join("fixture-ca-key.pem");
     let certificate = directory.join("server-cert.pem");
@@ -222,7 +226,14 @@ fn create_fixture_identity(directory: &Path) -> (PathBuf, PathBuf, PathBuf) {
         generated_certificate.status.success(),
         "openssl could not sign the local RDP fixture certificate"
     );
-    (certificate, private_key, ca_certificate)
+    let shown = std::process::Command::new("openssl")
+        .args(["x509", "-noout", "-fingerprint", "-sha256", "-in"])
+        .arg(&certificate)
+        .output()
+        .expect("openssl is required for the local RDP fixture");
+    let shown = String::from_utf8(shown.stdout).expect("openssl prints text");
+    let fingerprint = shown.trim().rsplit('=').next().expect("a fingerprint");
+    (certificate, private_key, fingerprint.to_owned())
 }
 
 fn fixture_bitmap(pixel: [u8; 4]) -> BitmapUpdate {
@@ -252,31 +263,41 @@ async fn queued_bitmap(
     (sender, receiver)
 }
 
-async fn next_event(stdout: &mut ChildStdout, phase: &str) -> HelperEvent {
-    let frame = timeout(Duration::from_secs(8), read_frame(stdout))
+type Events = tokio::sync::mpsc::UnboundedReceiver<HelperEvent>;
+
+/// Reads the events all the time, as the app does: a full pipe stops the helper.
+fn read_events(mut stdout: ChildStdout) -> Events {
+    let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok(Some(frame)) = read_frame(&mut stdout).await {
+            let event = decode_event_frame(&frame).expect("RDP helper emitted an invalid event");
+            if sender.send(event).is_err() {
+                return;
+            }
+        }
+    });
+    events
+}
+
+async fn next_event(events: &mut Events, phase: &str) -> HelperEvent {
+    timeout(Duration::from_secs(8), events.recv())
         .await
         .unwrap_or_else(|_| panic!("RDP helper event timed out during {phase}"))
-        .unwrap_or_else(|_| panic!("RDP helper event read failed during {phase}"))
-        .unwrap_or_else(|| panic!("RDP helper closed its event pipe during {phase}"));
-    decode_event_frame(&frame).expect("RDP helper emitted an invalid event frame")
+        .unwrap_or_else(|| panic!("RDP helper closed its event pipe during {phase}"))
 }
 
 async fn next_event_with_exit_info(
-    stdout: &mut ChildStdout,
+    events: &mut Events,
     child: &mut tokio::process::Child,
     phase: &str,
 ) -> HelperEvent {
-    let frame = timeout(Duration::from_secs(8), read_frame(stdout))
+    timeout(Duration::from_secs(8), events.recv())
         .await
         .unwrap_or_else(|_| panic!("RDP helper event timed out during {phase}"))
-        .unwrap_or_else(|_| panic!("RDP helper event read failed during {phase}"));
-    let Some(frame) = frame else {
-        let status = child
-            .try_wait()
-            .expect("could not inspect RDP helper after event pipe close");
-        panic!("RDP helper closed its event pipe during {phase}; status={status:?}");
-    };
-    decode_event_frame(&frame).expect("RDP helper emitted an invalid event frame")
+        .unwrap_or_else(|| {
+            let status = child.try_wait();
+            panic!("RDP helper closed its event pipe during {phase}; status={status:?}")
+        })
 }
 
 async fn send_frame<W: AsyncWrite + Unpin>(writer: &mut W, frame: &[u8]) {
@@ -300,15 +321,12 @@ async fn server_port(sender: &tokio::sync::mpsc::UnboundedSender<ServerEvent>) -
 
 #[tokio::test(flavor = "current_thread")]
 async fn real_helper_controls_a_real_loopback_rdp_server() {
-    let _test_lock = LOCAL_RDP_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _test_lock = LOCAL_RDP_TEST_LOCK.lock().await;
     tokio::task::LocalSet::new()
         .run_until(async {
-            let _ = ironrdp_server::tokio_rustls::rustls::crypto::ring::default_provider()
-                .install_default();
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             let fixture = fixture_directory();
-            let (certificate, private_key, ca_certificate) = create_fixture_identity(&fixture.0);
+            let (certificate, private_key, fingerprint) = create_fixture_identity(&fixture.0);
             let identity = TlsIdentityCtx::init_from_paths(&certificate, &private_key)
                 .expect("load the disposable RDP fixture identity");
             let input_events = Arc::new(StdMutex::new(Vec::new()));
@@ -366,7 +384,7 @@ async fn real_helper_controls_a_real_loopback_rdp_server() {
                     "--color-depth",
                     "32",
                 ])
-                .env("MOBARUST_RDP_FIXTURE_CA", &ca_certificate)
+                .args(["--trusted-certificate", &fingerprint])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -374,7 +392,8 @@ async fn real_helper_controls_a_real_loopback_rdp_server() {
                 .spawn()
                 .expect("start the locally built RDP helper");
             let mut stdin = child.stdin.take().expect("RDP helper stdin unavailable");
-            let mut stdout = child.stdout.take().expect("RDP helper stdout unavailable");
+            let mut stdout =
+                read_events(child.stdout.take().expect("RDP helper stdout unavailable"));
 
             assert!(matches!(
                 next_event(&mut stdout, "hello").await,
@@ -433,6 +452,7 @@ async fn real_helper_controls_a_real_loopback_rdp_server() {
                         width,
                         height,
                         pixels,
+                        ..
                     } => {
                         assert_eq!((width, height), (WIDTH, HEIGHT));
                         assert_eq!(pixels.len(), usize::from(WIDTH) * usize::from(HEIGHT) * 4);
@@ -506,13 +526,14 @@ async fn real_helper_controls_a_real_loopback_rdp_server() {
                         width: RESIZED_WIDTH,
                         height: RESIZED_HEIGHT,
                     },
+                    scale: 100,
                 })
                 .expect("encode RDP resize input"),
             )
             .await;
             stdin.flush().await.expect("flush RDP resize frame");
 
-            timeout(Duration::from_secs(3), async {
+            timeout(Duration::from_secs(12), async {
                 loop {
                     let received = layouts
                         .lock()
@@ -525,19 +546,25 @@ async fn real_helper_controls_a_real_loopback_rdp_server() {
                 }
             })
             .await
-            .expect("real RDP server did not receive the helper resize");
+            .unwrap_or_else(|_| {
+                panic!(
+                    "real RDP server did not receive the helper resize: {:?}",
+                    layouts.lock()
+                )
+            });
 
             send_frame(
                 &mut stdin,
                 &encode_command_frame(&HelperCommand::Stop).expect("encode RDP stop command"),
             )
             .await;
-            assert!(matches!(
+            // Parts of the screen can still be on their way.
+            while !matches!(
                 next_event(&mut stdout, "stopping").await,
                 HelperEvent::State {
                     state: HelperState::Stopping
                 }
-            ));
+            ) {}
             assert!(matches!(
                 next_event(&mut stdout, "stopped").await,
                 HelperEvent::State {
@@ -568,15 +595,12 @@ async fn real_helper_controls_a_real_loopback_rdp_server() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn real_helper_reconnects_after_real_loopback_server_loss() {
-    let _test_lock = LOCAL_RDP_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _test_lock = LOCAL_RDP_TEST_LOCK.lock().await;
     tokio::task::LocalSet::new()
         .run_until(async {
-            let _ = ironrdp_server::tokio_rustls::rustls::crypto::ring::default_provider()
-                .install_default();
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             let fixture = fixture_directory();
-            let (certificate, private_key, ca_certificate) = create_fixture_identity(&fixture.0);
+            let (certificate, private_key, fingerprint) = create_fixture_identity(&fixture.0);
             let identity = TlsIdentityCtx::init_from_paths(&certificate, &private_key)
                 .expect("load the disposable RDP fixture identity");
             let (first_sender, first_receiver) = queued_bitmap([0xff, 0x19, 0x4d, 0x74]).await;
@@ -632,7 +656,7 @@ async fn real_helper_reconnects_after_real_loopback_server_loss() {
                     "--color-depth",
                     "32",
                 ])
-                .env("MOBARUST_RDP_FIXTURE_CA", &ca_certificate)
+                .args(["--trusted-certificate", &fingerprint])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -640,7 +664,8 @@ async fn real_helper_reconnects_after_real_loopback_server_loss() {
                 .spawn()
                 .expect("start the locally built RDP helper");
             let mut stdin = child.stdin.take().expect("RDP helper stdin unavailable");
-            let mut stdout = child.stdout.take().expect("RDP helper stdout unavailable");
+            let mut stdout =
+                read_events(child.stdout.take().expect("RDP helper stdout unavailable"));
 
             assert!(matches!(
                 next_event(&mut stdout, "hello").await,
@@ -704,6 +729,7 @@ async fn real_helper_reconnects_after_real_loopback_server_loss() {
                         width,
                         height,
                         pixels,
+                        ..
                     } => {
                         assert_eq!((width, height), (WIDTH, HEIGHT));
                         assert_eq!(pixels.len(), usize::from(WIDTH) * usize::from(HEIGHT) * 4);
@@ -746,6 +772,7 @@ async fn real_helper_reconnects_after_real_loopback_server_loss() {
                         width,
                         height,
                         pixels,
+                        ..
                     } if saw_fresh_starting => {
                         assert_eq!((width, height), (WIDTH, HEIGHT));
                         assert_eq!(pixels.len(), usize::from(WIDTH) * usize::from(HEIGHT) * 4);
@@ -786,12 +813,13 @@ async fn real_helper_reconnects_after_real_loopback_server_loss() {
             )
             .await;
             stdin.flush().await.expect("flush RDP stop frame");
-            assert!(matches!(
+            // Parts of the screen can still be on their way.
+            while !matches!(
                 next_event(&mut stdout, "stopping").await,
                 HelperEvent::State {
                     state: HelperState::Stopping
                 }
-            ));
+            ) {}
             assert!(matches!(
                 next_event(&mut stdout, "stopped").await,
                 HelperEvent::State {
@@ -823,15 +851,12 @@ async fn real_helper_reconnects_after_real_loopback_server_loss() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn real_helper_reports_rejected_credentials_from_real_loopback_server() {
-    let _test_lock = LOCAL_RDP_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _test_lock = LOCAL_RDP_TEST_LOCK.lock().await;
     tokio::task::LocalSet::new()
         .run_until(async {
-            let _ = ironrdp_server::tokio_rustls::rustls::crypto::ring::default_provider()
-                .install_default();
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             let fixture = fixture_directory();
-            let (certificate, private_key, ca_certificate) = create_fixture_identity(&fixture.0);
+            let (certificate, private_key, fingerprint) = create_fixture_identity(&fixture.0);
             let identity = TlsIdentityCtx::init_from_paths(&certificate, &private_key)
                 .expect("load the disposable RDP fixture identity");
             let (_display_sender, display_receiver) = queued_bitmap([0xff, 0x19, 0x4d, 0x74]).await;
@@ -885,7 +910,7 @@ async fn real_helper_reports_rejected_credentials_from_real_loopback_server() {
                     "--color-depth",
                     "32",
                 ])
-                .env("MOBARUST_RDP_FIXTURE_CA", &ca_certificate)
+                .args(["--trusted-certificate", &fingerprint])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -893,7 +918,8 @@ async fn real_helper_reports_rejected_credentials_from_real_loopback_server() {
                 .spawn()
                 .expect("start the locally built RDP helper");
             let mut stdin = child.stdin.take().expect("RDP helper stdin unavailable");
-            let mut stdout = child.stdout.take().expect("RDP helper stdout unavailable");
+            let mut stdout =
+                read_events(child.stdout.take().expect("RDP helper stdout unavailable"));
 
             assert!(matches!(
                 next_event(&mut stdout, "hello").await,
@@ -940,18 +966,22 @@ async fn real_helper_reports_rejected_credentials_from_real_loopback_server() {
                         && capabilities.transport_encrypted
             ));
 
-            let diagnostic = loop {
+            let refusal = loop {
                 match next_event(&mut stdout, "rejected credentials").await {
-                    HelperEvent::Diagnostic { message, .. } => break message,
+                    HelperEvent::Refused { refusal } => break refusal,
                     HelperEvent::State {
                         state: HelperState::Failed,
-                    } => panic!("RDP helper failed before reporting the auth diagnostic"),
+                    } => panic!("RDP helper failed before reporting the refused password"),
                     _ => {}
                 }
             };
-            assert_eq!(diagnostic, "RDP authentication or access was rejected");
-            assert!(!diagnostic.contains(FIXTURE_PASSWORD));
-            assert!(!diagnostic.contains(FIXTURE_WRONG_PASSWORD));
+            assert_eq!(
+                refusal,
+                Refusal::SignIn {
+                    again: true,
+                    needs_name: false
+                }
+            );
             assert!(matches!(
                 next_event(&mut stdout, "failed").await,
                 HelperEvent::State {

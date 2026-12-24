@@ -121,6 +121,20 @@ A page and everything on it is untrusted. Details are in [ADR 0061](../adr/0061-
 | A download replaces a file or runs | It gets a safe, free name in Downloads and is not opened |
 | Another program uses the proxy of a page behind SSH | Possible for programs of this computer while the tab is open, as with each dynamic forward |
 
+## Remote desktops
+
+- A picture from a server is read in a process of its own. That process gets one address, one
+  password over its pipe, and no other secret.
+- The certificate decides before the password is sent. Unknown and changed certificates stop
+  the connection ([ADR 0062](../adr/0062-remote-desktops-in-tabs.md)).
+- VNC without encryption shows everything to the network. MobaRust asks for each session, sends
+  no password before the answer, and marks the tab as not encrypted.
+- A remote computer sees the clipboard only when it is shared, and only what the user pastes.
+  It cannot put text into the clipboard of this computer without a copy key.
+- Names of remote files cannot leave the folder the user picked, and replace nothing.
+- While the tab is open, other programs of this computer can use the port of its SSH tunnel.
+  They still need the sign-in of the desktop.
+
 ## AI tools
 
 An AI tool runs as the user and can read what it is given: web pages, files, logs. Text in

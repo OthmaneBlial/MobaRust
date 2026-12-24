@@ -1,52 +1,65 @@
 //! Isolated IronRDP adapter for the native helper boundary.
 //!
-//! This binary is intentionally a separate Cargo workspace. IronRDP currently
-//! resolves a prerelease crypto dependency that conflicts with the main
-//! application's vault dependency, so keeping the adapter isolated prevents a
-//! protocol experiment from changing the vault's dependency graph.
+//! This binary is a separate Cargo workspace: the graphics and sign-in
+//! libraries of the protocol stay out of the main application, and a crash
+//! here cannot take the other sessions with it.
 //!
 //! The helper accepts only non-secret connection metadata in argv. The
 //! password arrives as one zeroizing native-pipe frame after startup. No
 //! frontend, shell command, SSH agent, personal key, or host configuration is
 //! consulted here.
 
+mod clipboard;
+
 use std::env;
 use std::error::Error;
 use std::fmt;
-use std::num::NonZeroU16;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ironrdp_client::config::{ClipboardType, ConfigBuilder, Destination, TransportKind};
-use ironrdp_client::rdp::{RdpClient, RdpInputEvent, RdpOutputEvent};
+use ironrdp_client::output_channel::output_channel;
+use ironrdp_client::rdp::{RdpClient, RdpInputEvent, RdpInputSender, RdpOutputEvent};
+use ironrdp_connector::{ConnectorError, ConnectorErrorKind};
 use ironrdp_pdu::gcc::KeyboardType;
 use ironrdp_pdu::input::MousePdu;
 use ironrdp_pdu::input::fast_path::{FastPathInputEvent, KeyboardFlags};
 use ironrdp_pdu::input::mouse::PointerFlags;
-use ironrdp_pdu::rdp::capability_sets::MajorPlatformType;
+use ironrdp_pdu::rdp::capability_sets::{InputFlags, MajorPlatformType};
+use ironrdp_session::GracefulDisconnectReason;
 use mobarust_remote_desktop::{
-    DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED,
-    DesktopProtocol, DisplaySize, HelperCapabilities, HelperCommand, HelperCredential,
-    HelperCredentialKind, HelperEvent, HelperProtocolError, HelperState, MAX_DOMAIN_BYTES,
-    MAX_FRAME_BYTES, MAX_FRAMEBUFFER_BYTES, MAX_GATEWAY_ENDPOINT_BYTES, MAX_HOST_BYTES,
-    MAX_USERNAME_BYTES, ReconnectPolicy, WIRE_VERSION, decode_command_frame,
-    decode_credential_frame, rdp_scancode_parts, validate_gateway_endpoint,
-    validate_rdp_color_depth, write_event_frame,
+    Area, CursorShape, DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS,
+    DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED, DesktopProtocol, DisplaySize, HelperCapabilities,
+    HelperCommand, HelperCredential, HelperCredentialKind, HelperEvent, HelperProtocolError,
+    HelperState, MAX_DOMAIN_BYTES, MAX_FRAME_BYTES, MAX_GATEWAY_ENDPOINT_BYTES, MAX_HOST_BYTES,
+    MAX_USERNAME_BYTES, ReconnectPolicy, Refusal, WIRE_VERSION, decode_command_frame,
+    decode_credential_frame, fingerprint_is_valid, framebuffer_events, rdp_scancode_parts,
+    validate_gateway_endpoint, validate_rdp_color_depth, write_event_frame,
 };
+use mobarust_tls::fingerprint;
 use smallvec::SmallVec;
 use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::task::LocalSet;
 use tokio::time::timeout;
+
+use clipboard::Clipboard;
 
 const STOP_GRACE_PERIOD: Duration = Duration::from_secs(5);
 // IronRDP's connector does not expose an operation-specific startup deadline
 // at this boundary, so the helper owns one and aborts the task if graceful
 // shutdown cannot complete within the separate grace period.
-const RDP_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+const RDP_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Sent while nobody types, so routers and servers keep the connection.
+const KEEP_ALIVE: Duration = Duration::from_secs(60);
+/// How long to wait when the connection takes no more input for now.
+const FULL_QUEUE: Duration = Duration::from_millis(5);
+/// Without a chosen layout, for servers that take no typed characters.
+const US_KEYBOARD: u32 = 0x409;
 const RECONNECT_INITIAL_BACKOFF: Duration = Duration::from_millis(250);
 const AUDIO_UNSUPPORTED: &str = "RDP audio redirection is not enabled in this helper";
-const CLIPBOARD_UNSUPPORTED: &str =
-    "RDP clipboard redirection requires the native Windows backend in this helper";
 const TLS_ENVIRONMENT_UNSUPPORTED: &str =
     "RDP helper refuses ambient TLS certificate override variables";
 
@@ -64,6 +77,9 @@ struct Arguments {
     clipboard_enabled: bool,
     reconnect_enabled: bool,
     reconnect_attempts: u8,
+    trusted_certificate: Option<String>,
+    tunnel_port: Option<u16>,
+    keyboard_layout: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -98,8 +114,6 @@ impl Error for RdpInputError {}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    #[cfg(feature = "local-rdp-fixture")]
-    ironrdp_tls::install_fixture_crypto_provider();
     LocalSet::new().run_until(run_main()).await
 }
 
@@ -372,7 +386,14 @@ async fn run_rdp_attempt<W: AsyncWrite + Unpin>(
     incoming_rx: &mut mpsc::Receiver<Incoming>,
     policy: RdpAttemptPolicy,
 ) -> Result<RdpAttemptOutcome, Box<dyn Error>> {
-    let config = match build_config(arguments, *current_display, credential, gateway_credential) {
+    let refused = RefusedCertificate::default();
+    let config = match build_config(
+        arguments,
+        *current_display,
+        credential,
+        gateway_credential,
+        &refused,
+    ) {
         Ok(config) => config,
         Err(_) => {
             send_error(stdout, "invalid RDP configuration").await?;
@@ -384,9 +405,17 @@ async fn run_rdp_attempt<W: AsyncWrite + Unpin>(
     // The third-party RDP config owns its password for the connection
     // lifetime. Rebuild it only inside this native helper for a retry; the
     // zeroizing source credential never crosses into the parent or React.
-    let (output_tx, mut output_rx) = mpsc::channel(2);
-    let client = RdpClient::new(config, output_tx);
-    let input_tx = client.input_sender();
+    let (output_tx, mut output_rx) = output_channel(8);
+    let client = RdpClient::new(config, output_tx).with_desktop_updates();
+    let input_tx = RdpInput::new(client.input_sender());
+    let (notice_tx, mut notices) = mpsc::unbounded_channel();
+    let clipboard = arguments
+        .clipboard_enabled
+        .then(|| Clipboard::new(client.input_sender(), notice_tx.clone()));
+    let client = match &clipboard {
+        Some(clipboard) => client.with_cliprdr_backend_factory(Box::new(clipboard.clone())),
+        None => client,
+    };
     let mut client_task = tokio::task::spawn_local(client.run());
     let mut last_buttons = 0u8;
     let mut active_sent = false;
@@ -395,18 +424,13 @@ async fn run_rdp_attempt<W: AsyncWrite + Unpin>(
     let mut startup_pending = true;
 
     write_state(stdout, HelperState::Ready).await?;
-    write_event_frame(
-        stdout,
-        &HelperEvent::Capabilities {
-            capabilities: HelperCapabilities::rdp(),
-        },
-    )
-    .await?;
+    let mut reported = capabilities(arguments);
+    let mut was_active = false;
+    write_capabilities(stdout, &reported).await?;
 
     loop {
         tokio::select! {
             _ = &mut startup_deadline, if startup_pending => {
-                let _ = input_tx.send(RdpInputEvent::Close);
                 stop_client_with_grace(&input_tx, &mut client_task, policy.startup_stop_grace).await;
                 if policy.reconnecting {
                     return Ok(RdpAttemptOutcome::Lost {
@@ -418,12 +442,14 @@ async fn run_rdp_attempt<W: AsyncWrite + Unpin>(
                 write_state(stdout, HelperState::Failed).await?;
                 return Ok(RdpAttemptOutcome::Fatal);
             }
+            Some(notice) = notices.recv() => write_event_frame(stdout, &notice).await?,
             incoming = incoming_rx.recv() => {
                 match incoming {
                     Some(Incoming::Command(command)) => {
                         let command_result = handle_command(
                             command,
                             &input_tx,
+                            clipboard.as_ref(),
                             current_display,
                             &mut last_buttons,
                             stdout,
@@ -455,7 +481,6 @@ async fn run_rdp_attempt<W: AsyncWrite + Unpin>(
                     }
                     Some(Incoming::Invalid) | Some(Incoming::Credential(_)) => {
                         send_error(stdout, "invalid helper input").await?;
-                        let _ = input_tx.send(RdpInputEvent::Close);
                         stop_client(&input_tx, &mut client_task).await;
                         write_state(stdout, HelperState::Failed).await?;
                         return Ok(RdpAttemptOutcome::Fatal);
@@ -464,17 +489,43 @@ async fn run_rdp_attempt<W: AsyncWrite + Unpin>(
             }
             output = output_rx.recv() => {
                 match output {
-                    Some(RdpOutputEvent::Image { buffer, width, height }) => {
+                    Some(event @ (RdpOutputEvent::Connected
+                        | RdpOutputEvent::Image { .. }
+                        | RdpOutputEvent::DesktopUpdate(_))) => {
                         startup_pending = false;
                         if !active_sent {
                             active_sent = true;
                             write_state(stdout, HelperState::Active).await?;
                         }
-                        match framebuffer_event(buffer, width, height) {
-                            Ok(event) => write_event_frame(stdout, &event).await?,
+                        let (buffer, width, height, area) = match event {
+                            RdpOutputEvent::Image { buffer, width, height } => {
+                                let (width, height) = (width.get(), height.get());
+                                (buffer, width, height, Area::whole(width, height))
+                            }
+                            RdpOutputEvent::DesktopUpdate(update) => {
+                                let (buffer, width, height, region) = update.into_parts();
+                                let area = Area {
+                                    x: region.left,
+                                    y: region.top,
+                                    width: region.right - region.left + 1,
+                                    height: region.bottom - region.top + 1,
+                                };
+                                (buffer, width.get(), height.get(), area)
+                            }
+                            _ => continue,
+                        };
+                        let size = DisplaySize { width, height };
+                        if size.validate().is_ok() {
+                            *current_display = size;
+                        }
+                        match framebuffer_events(width, height, area, rgba(&buffer)) {
+                            Ok(events) => {
+                                for event in events {
+                                    write_event_frame(stdout, &event).await?;
+                                }
+                            }
                             Err(_) => {
                                 send_error(stdout, "RDP framebuffer exceeds the helper safety limit").await?;
-                                let _ = input_tx.send(RdpInputEvent::Close);
                                 stop_client(&input_tx, &mut client_task).await;
                                 write_state(stdout, HelperState::Failed).await?;
                                 return Ok(RdpAttemptOutcome::Fatal);
@@ -482,108 +533,159 @@ async fn run_rdp_attempt<W: AsyncWrite + Unpin>(
                         }
                     }
                     Some(RdpOutputEvent::ConnectionFailure(error)) => {
-                        if active_sent {
-                            stop_client(&input_tx, &mut client_task).await;
-                            return Ok(lost_outcome(
-                                "RDP connection was lost",
-                                active_sent,
-                                policy.reconnecting,
-                            ));
-                        }
-                        if policy.reconnecting {
-                            stop_client(&input_tx, &mut client_task).await;
-                            return Ok(lost_outcome(
-                                rdp_failure_message(&error),
-                                active_sent,
-                                policy.reconnecting,
-                            ));
-                        }
-                        send_error(stdout, rdp_failure_message(&error)).await?;
                         stop_client(&input_tx, &mut client_task).await;
-                        write_state(stdout, HelperState::Failed).await?;
-                        return Ok(RdpAttemptOutcome::Fatal);
+                        match rdp_failure(&error, refused.take()) {
+                            // Another try would only lock the account or meet the same certificate.
+                            Failure::Refused(refusal) => {
+                                write_event_frame(stdout, &HelperEvent::Refused { refusal }).await?;
+                                write_state(stdout, HelperState::Failed).await?;
+                                return Ok(RdpAttemptOutcome::Fatal);
+                            }
+                            Failure::Final(message) => {
+                                send_error(stdout, message).await?;
+                                write_state(stdout, HelperState::Failed).await?;
+                                return Ok(RdpAttemptOutcome::Fatal);
+                            }
+                            Failure::Broken(message) if active_sent || was_active || policy.reconnecting => {
+                                return Ok(lost_outcome(
+                                    message,
+                                    active_sent || was_active,
+                                    policy.reconnecting,
+                                ));
+                            }
+                            Failure::Broken(message) => {
+                                send_error(stdout, message).await?;
+                                write_state(stdout, HelperState::Failed).await?;
+                                return Ok(RdpAttemptOutcome::Fatal);
+                            }
+                        }
                     }
-                    Some(RdpOutputEvent::Terminated(Ok(_))) => {
+                    Some(RdpOutputEvent::Terminated(Ok(reason))) => {
                         if !active_sent {
-                            send_error(stdout, "RDP authentication or access was rejected").await?;
+                            send_error(stdout, &format!("The server ended the connection: {reason}")).await?;
                             write_state(stdout, HelperState::Failed).await?;
                             return Ok(RdpAttemptOutcome::Fatal);
+                        }
+                        if let GracefulDisconnectReason::Other(reason) = reason {
+                            send_error(stdout, &format!("The server ended the session: {reason}")).await?;
                         }
                         write_state(stdout, HelperState::Stopped).await?;
                         return Ok(RdpAttemptOutcome::Stopped);
                     }
                     Some(RdpOutputEvent::Terminated(Err(_))) => {
                         stop_client(&input_tx, &mut client_task).await;
-                        if active_sent {
+                        if active_sent || was_active || policy.reconnecting {
                             return Ok(lost_outcome(
                                 "RDP session ended unexpectedly",
-                                active_sent,
+                                active_sent || was_active,
                                 policy.reconnecting,
                             ));
                         }
-                        if policy.reconnecting {
-                            return Ok(lost_outcome(
-                                "RDP session terminated unexpectedly",
-                                active_sent,
-                                policy.reconnecting,
-                            ));
-                        }
-                        send_error(stdout, "RDP session terminated unexpectedly").await?;
+                        send_error(stdout, "RDP session ended unexpectedly").await?;
                         write_state(stdout, HelperState::Failed).await?;
                         return Ok(RdpAttemptOutcome::Fatal);
                     }
-                    Some(RdpOutputEvent::PointerDefault)
-                    | Some(RdpOutputEvent::PointerHidden)
-                    | Some(RdpOutputEvent::PointerPosition { .. })
-                    | Some(RdpOutputEvent::PointerBitmap(_)) => {
-                        startup_pending = false;
+                    Some(RdpOutputEvent::PointerDefault) => {
+                        write_cursor(stdout, CursorShape::Default).await?;
                     }
+                    Some(RdpOutputEvent::PointerHidden) => {
+                        write_cursor(stdout, CursorShape::Hidden).await?;
+                    }
+                    Some(RdpOutputEvent::PointerBitmap(pointer)) => {
+                        let shape = CursorShape::picture(
+                            pointer.width,
+                            pointer.height,
+                            pointer.hotspot_x,
+                            pointer.hotspot_y,
+                            &pointer.bitmap_data,
+                        );
+                        write_cursor(stdout, shape.unwrap_or(CursorShape::Default)).await?;
+                    }
+                    Some(RdpOutputEvent::ServerInputFlags(flags)) => {
+                        reported.typed_text = flags.contains(InputFlags::UNICODE);
+                        if !reported.typed_text {
+                            write_capabilities(stdout, &reported).await?;
+                        }
+                    }
+                    // This server takes a new size only with a new connection, which the
+                    // library makes now. Once is enough: from here on the picture is scaled.
+                    Some(RdpOutputEvent::DisplayResizeFallback(_)) => {
+                        for state in [
+                            HelperState::Reconnecting,
+                            HelperState::Starting,
+                            HelperState::Ready,
+                        ] {
+                            write_state(stdout, state).await?;
+                        }
+                        reported.server_resize = false;
+                        write_capabilities(stdout, &reported).await?;
+                        active_sent = false;
+                        was_active = true;
+                    }
+                    Some(_) => {}
                     None => {
                         stop_client(&input_tx, &mut client_task).await;
-                        if active_sent {
+                        if active_sent || was_active || policy.reconnecting {
                             return Ok(lost_outcome(
                                 "RDP connection was lost",
-                                active_sent,
+                                active_sent || was_active,
                                 policy.reconnecting,
                             ));
                         }
-                        if policy.reconnecting {
-                            return Ok(lost_outcome(
-                                "RDP connection was lost",
-                                active_sent,
-                                policy.reconnecting,
-                            ));
-                        }
+                        send_error(stdout, "RDP helper engine stopped unexpectedly").await?;
                         write_state(stdout, HelperState::Crashed).await?;
                         return Ok(RdpAttemptOutcome::Fatal);
                     }
                 }
             }
-            result = &mut client_task => {
-                if active_sent {
-                    return Ok(lost_outcome(
-                        "RDP connection was lost",
-                        active_sent,
-                        policy.reconnecting,
-                    ));
-                }
-                if policy.reconnecting {
-                    return Ok(lost_outcome(
-                        "RDP connection was lost",
-                        active_sent,
-                        policy.reconnecting,
-                    ));
-                }
-                if result.is_err() {
-                    send_error(stdout, "RDP helper engine stopped unexpectedly").await?;
-                    write_state(stdout, HelperState::Crashed).await?;
-                } else {
-                    send_error(stdout, "RDP authentication or access was rejected").await?;
-                    write_state(stdout, HelperState::Failed).await?;
-                }
-                return Ok(RdpAttemptOutcome::Fatal);
-            }
         }
+    }
+}
+
+fn capabilities(arguments: &Arguments) -> HelperCapabilities {
+    HelperCapabilities {
+        clipboard: arguments.clipboard_enabled,
+        files: arguments.clipboard_enabled,
+        typed_text: true,
+        ..HelperCapabilities::rdp()
+    }
+}
+
+async fn write_capabilities<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    capabilities: &HelperCapabilities,
+) -> Result<(), HelperProtocolError> {
+    let capabilities = capabilities.clone();
+    write_event_frame(writer, &HelperEvent::Capabilities { capabilities }).await
+}
+
+async fn write_cursor<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    shape: CursorShape,
+) -> Result<(), HelperProtocolError> {
+    write_event_frame(writer, &HelperEvent::Cursor { shape }).await
+}
+
+/// Keeps the order of the input while the connection is busy.
+struct RdpInput {
+    queue: mpsc::UnboundedSender<RdpInputEvent>,
+    rdp: RdpInputSender,
+}
+
+impl RdpInput {
+    fn new(rdp: RdpInputSender) -> Self {
+        let (queue, mut waiting) = mpsc::unbounded_channel();
+        let sender = rdp.clone();
+        tokio::task::spawn_local(async move {
+            while let Some(event) = waiting.recv().await {
+                let mut waiting = event;
+                while let Err(TrySendError::Full(event)) = sender.try_send(waiting) {
+                    tokio::time::sleep(FULL_QUEUE).await;
+                    waiting = event;
+                }
+            }
+        });
+        Self { queue, rdp }
     }
 }
 
@@ -638,7 +740,8 @@ async fn wait_rdp_reconnect_backoff<W: AsyncWrite + Unpin>(
 
 async fn handle_command<W: AsyncWrite + Unpin>(
     command: HelperCommand,
-    input_tx: &mpsc::UnboundedSender<RdpInputEvent>,
+    input_tx: &RdpInput,
+    clipboard: Option<&Clipboard>,
     current_display: &mut DisplaySize,
     last_buttons: &mut u8,
     stdout: &mut W,
@@ -651,14 +754,15 @@ async fn handle_command<W: AsyncWrite + Unpin>(
             write_state(stdout, HelperState::Stopped).await?;
             Ok(true)
         }
-        HelperCommand::Resize { display } => {
+        HelperCommand::Resize { display, scale } => {
             display.validate()?;
             send_rdp_input(
                 input_tx,
                 RdpInputEvent::Resize {
-                    width: display.width,
+                    // The protocol allows only even widths.
+                    width: display.width & !1,
                     height: display.height,
-                    scale_factor: 100,
+                    scale_factor: u32::from(scale),
                     physical_size: None,
                 },
             )?;
@@ -698,23 +802,32 @@ async fn handle_command<W: AsyncWrite + Unpin>(
             )?;
             Ok(false)
         }
-        #[cfg(windows)]
-        HelperCommand::Clipboard { .. } => {
-            // The Windows IronRDP backend observes the process' native OS
-            // clipboard and performs the CLIPRDR exchange. The helper command
-            // is intentionally a no-op so the WebView never becomes a second
-            // clipboard authority or causes an automatic local write.
+        HelperCommand::Text { text } => {
+            for unit in text.encode_utf16() {
+                send_rdp_input(
+                    input_tx,
+                    RdpInputEvent::FastPath(smallvec::smallvec![
+                        FastPathInputEvent::UnicodeKeyboardEvent(KeyboardFlags::empty(), unit),
+                        FastPathInputEvent::UnicodeKeyboardEvent(KeyboardFlags::RELEASE, unit),
+                    ]),
+                )?;
+            }
             Ok(false)
         }
-        #[cfg(not(windows))]
-        HelperCommand::Clipboard { .. } => {
-            // Non-Windows platforms currently have no reviewed native backend
-            // in the pinned IronRDP client; keep the limitation explicit.
-            send_error(
-                stdout,
-                "RDP clipboard redirection is not enabled in this helper build",
-            )
-            .await?;
+        command @ (HelperCommand::Clipboard { .. }
+        | HelperCommand::OfferFiles { .. }
+        | HelperCommand::SaveFiles { .. }
+        | HelperCommand::CancelFiles) => {
+            let Some(clipboard) = clipboard else {
+                send_error(stdout, "The clipboard is off for this session").await?;
+                return Ok(false);
+            };
+            match command {
+                HelperCommand::Clipboard { text } => clipboard.offer_text(&text),
+                HelperCommand::OfferFiles { paths } => clipboard.offer_files(paths),
+                HelperCommand::SaveFiles { folder } => clipboard.save_files(PathBuf::from(folder)),
+                _ => clipboard.cancel(),
+            }
             Ok(false)
         }
         HelperCommand::Start { .. } => Ok(false),
@@ -737,28 +850,23 @@ fn bounded_rdp_point(x: u16, y: u16, display: DisplaySize) -> (u16, u16) {
     )
 }
 
-fn send_rdp_input(
-    input_tx: &mpsc::UnboundedSender<RdpInputEvent>,
-    event: RdpInputEvent,
-) -> Result<(), RdpInputError> {
+fn send_rdp_input(input_tx: &RdpInput, event: RdpInputEvent) -> Result<(), RdpInputError> {
     input_tx
+        .queue
         .send(event)
         .map_err(|_| RdpInputError("RDP input channel is unavailable"))
 }
 
-async fn stop_client(
-    input_tx: &mpsc::UnboundedSender<RdpInputEvent>,
-    client_task: &mut tokio::task::JoinHandle<()>,
-) {
+async fn stop_client(input_tx: &RdpInput, client_task: &mut tokio::task::JoinHandle<()>) {
     stop_client_with_grace(input_tx, client_task, STOP_GRACE_PERIOD).await;
 }
 
 async fn stop_client_with_grace(
-    input_tx: &mpsc::UnboundedSender<RdpInputEvent>,
+    input_tx: &RdpInput,
     client_task: &mut tokio::task::JoinHandle<()>,
     grace_period: Duration,
 ) {
-    let _ = input_tx.send(RdpInputEvent::Close);
+    input_tx.rdp.request_close();
     if timeout(grace_period, &mut *client_task).await.is_err() {
         client_task.abort();
         let _ = client_task.await;
@@ -770,6 +878,7 @@ fn build_config(
     display: DisplaySize,
     credential: &HelperCredential,
     gateway_credential: Option<&HelperCredential>,
+    refused: &RefusedCertificate,
 ) -> Result<ironrdp_client::config::Config, Box<dyn Error>> {
     let mut builder = ConfigBuilder::new()
         .with_destination(Destination::from_parts(
@@ -782,19 +891,30 @@ fn build_config(
         .with_client_dir("MobaRust")
         .with_client_name("MobaRust")
         .with_platform(MajorPlatformType::UNSPECIFIED)
-        .with_keyboard_type(KeyboardType::IbmEnhanced)
+        .with_keyboard_type(KeyboardType::IBM_ENHANCED)
         .with_color_depth(u32::from(arguments.color_depth))
-        .with_desktop_width(display.width)
+        .with_desktop_width(display.width & !1)
         .with_desktop_height(display.height)
         .with_tls(true)
         .with_credssp(true)
+        // Servers without Network Level Authentication sign in with it. It travels inside of TLS.
+        .with_autologon(true)
+        .with_certificate_validation(ironrdp_tls::CertificateValidation::Strict)
+        .with_certificate_validation_callback(refused.check(arguments))
         .with_server_pointer(true)
-        .with_pointer_software_rendering(true)
+        .with_pointer_software_rendering(false)
+        .with_graphics_pipeline(true)
+        .with_local_time_zone(true)
+        .with_input_keepalive_interval(KEEP_ALIVE)
+        .with_keyboard_layout(arguments.keyboard_layout.unwrap_or(US_KEYBOARD))
         .with_clipboard(if arguments.clipboard_enabled {
             ClipboardType::Enable
         } else {
             ClipboardType::Disable
         });
+    if let Some(port) = arguments.tunnel_port {
+        builder = builder.with_initial_tcp_destination(Destination::from_parts("127.0.0.1", port));
+    }
     if let Some(domain) = arguments.domain.as_deref() {
         builder = builder.with_domain(domain);
     }
@@ -809,6 +929,7 @@ fn build_config(
             .with_gateway_password(gateway_credential.password())
             .with_transport(TransportKind::Gateway {
                 endpoint: endpoint.to_owned(),
+                prefer_direct: false,
             });
     }
     Ok(builder.build()?)
@@ -818,14 +939,10 @@ fn unsupported_option(arguments: &Arguments) -> Option<&'static str> {
     if arguments.audio_requested {
         return Some(AUDIO_UNSUPPORTED);
     }
-    if arguments.clipboard_enabled && !cfg!(windows) {
-        return Some(CLIPBOARD_UNSUPPORTED);
-    }
 
-    // Hostnames and IP literals are accepted here because the patched native
-    // TLS adapter owns DNS/SNI and platform certificate verification. The
-    // helper still refuses ambient certificate overrides and TLS key logging
-    // before any connection attempt.
+    if arguments.tunnel_port.is_some() && arguments.gateway_endpoint.is_some() {
+        return Some("A gateway cannot be used inside of an SSH tunnel");
+    }
     None
 }
 
@@ -840,54 +957,135 @@ fn is_tls_certificate_override(name: &std::ffi::OsStr) -> bool {
     )
 }
 
-fn rdp_failure_message(error: &ironrdp_connector::ConnectorError) -> &'static str {
-    use ironrdp_connector::ConnectorErrorKind;
+/// Remembers the certificate that stopped the connection, so the user can judge it.
+#[derive(Clone, Default)]
+struct RefusedCertificate(Arc<Mutex<Option<CertificateProblem>>>);
 
-    match error.kind() {
-        ConnectorErrorKind::AccessDenied | ConnectorErrorKind::Credssp(_) => {
-            "RDP authentication or access was rejected"
-        }
-        ConnectorErrorKind::Negotiation(_) => "RDP protocol negotiation failed",
-        ConnectorErrorKind::Decode(_) | ConnectorErrorKind::Encode(_) => {
-            "RDP protocol data was invalid"
-        }
-        ConnectorErrorKind::Custom => "RDP TLS/certificate or transport validation failed",
-        ConnectorErrorKind::Reason(_) | ConnectorErrorKind::General => "RDP connection failed",
-        _ => "RDP connection failed",
+#[derive(Debug, PartialEq, Eq)]
+enum CertificateProblem {
+    Server(Refusal),
+    /// A gateway, or a server that the first one sends to. Only the system can trust these.
+    Other,
+}
+
+impl RefusedCertificate {
+    fn take(&self) -> Option<CertificateProblem> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// Runs only for a certificate that the system does not trust.
+    fn check(&self, arguments: &Arguments) -> ironrdp_tls::CertificateValidationCallback {
+        let own = [
+            arguments.host.clone(),
+            format!("{}:{}", arguments.host, arguments.port),
+            format!("[{}]:{}", arguments.host, arguments.port),
+        ];
+        let trusted = arguments.trusted_certificate.clone();
+        let problem = Arc::clone(&self.0);
+        Arc::new(move |certificate, endpoint, reason| {
+            let fingerprint = fingerprint(certificate);
+            let is_own = own.iter().any(|name| name == endpoint);
+            if is_own
+                && trusted
+                    .as_ref()
+                    .is_some_and(|known| known.eq_ignore_ascii_case(&fingerprint))
+            {
+                return true;
+            }
+            *problem.lock().unwrap_or_else(PoisonError::into_inner) = Some(if is_own {
+                CertificateProblem::Server(Refusal::Certificate {
+                    fingerprint,
+                    reason: certificate_reason(reason).into(),
+                    changed: trusted.is_some(),
+                })
+            } else {
+                CertificateProblem::Other
+            });
+            false
+        })
     }
 }
 
-fn framebuffer_event(
-    buffer: Vec<u32>,
-    width: NonZeroU16,
-    height: NonZeroU16,
-) -> Result<HelperEvent, HelperProtocolError> {
-    let width = width.get();
-    let height = height.get();
-    let expected_pixels = usize::from(width).saturating_mul(usize::from(height));
-    if buffer.len() != expected_pixels {
-        return Err(HelperProtocolError::InvalidFramebuffer {
-            expected: expected_pixels.saturating_mul(4),
-            actual: buffer.len().saturating_mul(4),
-        });
+fn certificate_reason(error: &str) -> &'static str {
+    if error.contains("NotValidYet") || error.contains("not valid yet") {
+        "it is not valid yet"
+    } else if error.contains("Expired") || error.contains("expired") {
+        "it has expired"
+    } else if error.contains("NotValidForName") || error.contains("not valid for name") {
+        "it belongs to another server name"
+    } else if error.contains("Revoked") {
+        "it was withdrawn"
+    } else {
+        "nobody this computer trusts has signed it"
     }
-    let expected_bytes = expected_pixels.saturating_mul(4);
-    if expected_bytes > MAX_FRAMEBUFFER_BYTES {
-        return Err(HelperProtocolError::FrameTooLarge {
-            bytes: expected_bytes,
-        });
-    }
+}
 
-    let mut pixels = Vec::with_capacity(expected_bytes);
+#[derive(Debug, PartialEq, Eq)]
+enum Failure {
+    Refused(Refusal),
+    /// Another try gives the same answer.
+    Final(&'static str),
+    Broken(&'static str),
+}
+
+fn rdp_failure(error: &ConnectorError, certificate: Option<CertificateProblem>) -> Failure {
+    match certificate {
+        Some(CertificateProblem::Server(refusal)) => return Failure::Refused(refusal),
+        Some(CertificateProblem::Other) => {
+            return Failure::Final(
+                "This computer does not trust the certificate of the gateway, or of the server that the connection was sent to",
+            );
+        }
+        None => {}
+    }
+    let again = Failure::Refused(Refusal::SignIn {
+        again: true,
+        needs_name: false,
+    });
+    match error.kind() {
+        ConnectorErrorKind::AccessDenied => again,
+        ConnectorErrorKind::Credssp(error) => match error.nstatus.map(|status| status.0) {
+            Some(0xC000_006E) => Failure::Final(
+                "The server does not allow this account to sign in, for example because it has no password",
+            ),
+            Some(0xC000_006F) => Failure::Final("This account may not sign in at this time"),
+            Some(0xC000_0071 | 0xC000_0224) => Failure::Final(
+                "The password has expired. Change it on the server or with another program first",
+            ),
+            Some(0xC000_0072) => Failure::Final("This account is turned off"),
+            Some(0xC000_0193) => Failure::Final("This account has expired"),
+            Some(0xC000_0234) => Failure::Final(
+                "This account is locked after too many wrong passwords. Wait, then try again",
+            ),
+            Some(0xC000_015B) => {
+                Failure::Final("This account has no right to sign in through Remote Desktop")
+            }
+            Some(_) => again,
+            None => match error.error_type {
+                sspi::ErrorKind::TimeSkew => Failure::Final(
+                    "The clocks of this computer and of the server are too far apart to sign in",
+                ),
+                _ => again,
+            },
+        },
+        ConnectorErrorKind::Negotiation(_) => Failure::Final(
+            "The server offers no kind of encryption that MobaRust accepts. It must allow TLS or Network Level Authentication",
+        ),
+        ConnectorErrorKind::Decode(_) | ConnectorErrorKind::Encode(_) => {
+            Failure::Broken("RDP protocol data was invalid")
+        }
+        _ => Failure::Broken("RDP connection failed"),
+    }
+}
+
+/// From `0x00RRGGBB` to the bytes of the wire.
+fn rgba(buffer: &[u32]) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(buffer.len() * 4);
     for pixel in buffer {
         let [_, red, green, blue] = pixel.to_be_bytes();
         pixels.extend_from_slice(&[red, green, blue, 0xff]);
     }
-    Ok(HelperEvent::Framebuffer {
-        width,
-        height,
-        pixels,
-    })
+    pixels
 }
 
 fn pointer_events(
@@ -972,6 +1170,9 @@ where
     let mut clipboard_enabled = false;
     let mut reconnect_enabled = DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED;
     let mut reconnect_attempts = DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS;
+    let mut trusted_certificate = None;
+    let mut tunnel_port = None;
+    let mut keyboard_layout = None;
     let mut iterator = arguments.into_iter();
 
     while let Some(argument) = iterator.next() {
@@ -1029,6 +1230,26 @@ where
                     &next_argument(&mut iterator, "--color-depth")?,
                 )?
             }
+            "--trusted-certificate" => {
+                let text = next_argument(&mut iterator, "--trusted-certificate")?;
+                if !fingerprint_is_valid(&text) {
+                    return Err(ArgumentError("invalid trusted certificate".into()));
+                }
+                trusted_certificate = Some(text);
+            }
+            "--tunnel-port" => {
+                tunnel_port = Some(parse_u16(
+                    "tunnel port",
+                    &next_argument(&mut iterator, "--tunnel-port")?,
+                )?)
+            }
+            "--keyboard-layout" => {
+                keyboard_layout = Some(
+                    next_argument(&mut iterator, "--keyboard-layout")?
+                        .parse::<u32>()
+                        .map_err(|_| ArgumentError("invalid keyboard layout".into()))?,
+                )
+            }
             "--audio" => audio_requested = true,
             "--clipboard-enabled" => clipboard_enabled = true,
             "--reconnect-enabled" => reconnect_enabled = true,
@@ -1046,7 +1267,8 @@ where
     }
 
     let host = host.ok_or_else(|| ArgumentError("missing host".into()))?;
-    ironrdp_tls::validate_server_name(&host).map_err(|_| ArgumentError("invalid host".into()))?;
+    rustls_pki_types::ServerName::try_from(host.as_str())
+        .map_err(|_| ArgumentError("invalid host".into()))?;
     if gateway_endpoint.is_some() != gateway_username.is_some() {
         return Err(ArgumentError(
             "RDP gateway endpoint and username are both required".into(),
@@ -1066,6 +1288,9 @@ where
         clipboard_enabled,
         reconnect_enabled,
         reconnect_attempts,
+        trusted_certificate,
+        tunnel_port,
+        keyboard_layout,
     };
     arguments
         .display
@@ -1124,17 +1349,6 @@ fn validated_text(name: &str, value: &str, max_bytes: usize) -> Result<String, A
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mobarust_remote_desktop::read_frame;
-
-    #[cfg(target_os = "macos")]
-    struct TemporaryFixtureDirectory(std::path::PathBuf);
-
-    #[cfg(target_os = "macos")]
-    impl Drop for TemporaryFixtureDirectory {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn parser_accepts_only_non_secret_metadata() {
@@ -1427,42 +1641,15 @@ mod tests {
             clipboard_enabled: false,
             reconnect_enabled: true,
             reconnect_attempts: 3,
+            trusted_certificate: None,
+            tunnel_port: None,
+            keyboard_layout: None,
         };
         assert_eq!(unsupported_option(&arguments), None);
 
         arguments.host = std::net::Ipv4Addr::new(192, 0, 2, 10).to_string();
         assert_eq!(unsupported_option(&arguments), None);
         arguments.host = "localhost".into();
-        assert_eq!(unsupported_option(&arguments), None);
-    }
-
-    #[test]
-    fn clipboard_opt_in_requires_the_platform_backend() {
-        let mut arguments = Arguments {
-            host: "example.invalid".into(),
-            port: 3389,
-            username: "fixture-user".into(),
-            domain: None,
-            gateway_endpoint: None,
-            gateway_username: None,
-            display: DisplaySize {
-                width: 320,
-                height: 200,
-            },
-            color_depth: 32,
-            audio_requested: false,
-            clipboard_enabled: true,
-            reconnect_enabled: true,
-            reconnect_attempts: 3,
-        };
-
-        if cfg!(windows) {
-            assert_eq!(unsupported_option(&arguments), None);
-        } else {
-            assert_eq!(unsupported_option(&arguments), Some(CLIPBOARD_UNSUPPORTED));
-        }
-
-        arguments.clipboard_enabled = false;
         assert_eq!(unsupported_option(&arguments), None);
     }
 
@@ -1484,6 +1671,9 @@ mod tests {
             clipboard_enabled: false,
             reconnect_enabled: true,
             reconnect_attempts: 3,
+            trusted_certificate: None,
+            tunnel_port: None,
+            keyboard_layout: None,
         };
 
         assert!(
@@ -1492,6 +1682,7 @@ mod tests {
                 arguments.display,
                 &HelperCredential::new("fixture-secret"),
                 None,
+                &RefusedCertificate::default(),
             )
             .is_ok()
         );
@@ -1515,6 +1706,9 @@ mod tests {
             clipboard_enabled: false,
             reconnect_enabled: true,
             reconnect_attempts: 3,
+            trusted_certificate: None,
+            tunnel_port: None,
+            keyboard_layout: None,
         };
 
         let gateway = HelperCredential::gateway("fixture-gateway-secret");
@@ -1523,6 +1717,7 @@ mod tests {
             arguments.display,
             &HelperCredential::new("fixture-session-secret"),
             Some(&gateway),
+            &RefusedCertificate::default(),
         )
         .unwrap();
         let _ = config;
@@ -1538,15 +1733,10 @@ mod tests {
     }
 
     #[test]
-    fn framebuffer_conversion_is_bounded_and_explicit_rgba() {
-        let event = framebuffer_event(
-            vec![0x0011_2233],
-            NonZeroU16::new(1).unwrap(),
-            NonZeroU16::new(1).unwrap(),
-        )
-        .unwrap();
-        assert!(
-            matches!(event, HelperEvent::Framebuffer { pixels, .. } if pixels == vec![0x11, 0x22, 0x33, 0xff])
+    fn framebuffer_conversion_is_explicit_rgba() {
+        assert_eq!(
+            rgba(&[0x0011_2233, 0xff00_00ff]),
+            [0x11, 0x22, 0x33, 0xff, 0, 0, 0xff, 0xff]
         );
     }
 
@@ -1611,33 +1801,78 @@ mod tests {
     }
 
     #[test]
-    fn connector_failures_are_categorized_without_internal_details() {
-        let denied = ironrdp_connector::ConnectorError::new(
-            "fixture authentication",
-            ironrdp_connector::ConnectorErrorKind::AccessDenied,
-        );
+    fn failures_ask_for_a_password_only_when_another_one_can_help() {
+        let failure = |kind| rdp_failure(&ConnectorError::new("fixture", kind), None);
+        let again = Failure::Refused(Refusal::SignIn {
+            again: true,
+            needs_name: false,
+        });
+        assert_eq!(failure(ConnectorErrorKind::AccessDenied), again);
+        let status = |code| {
+            failure(ConnectorErrorKind::Credssp(sspi::Error::new_with_nstatus(
+                sspi::ErrorKind::InvalidToken,
+                "secret detail",
+                sspi::credssp::NStatusCode(code),
+            )))
+        };
+        assert_eq!(status(0xC000_006D), again);
+        for code in [0xC000_006E, 0xC000_0071, 0xC000_0072, 0xC000_0234] {
+            assert!(matches!(status(code), Failure::Final(_)), "{code:x}");
+        }
         assert_eq!(
-            rdp_failure_message(&denied),
-            "RDP authentication or access was rejected"
+            failure(ConnectorErrorKind::Reason("secret detail".into())),
+            Failure::Broken("RDP connection failed")
         );
+    }
 
-        let custom = ironrdp_connector::ConnectorError::new(
-            "fixture TLS",
-            ironrdp_connector::ConnectorErrorKind::Custom,
-        );
+    #[test]
+    fn only_the_trusted_certificate_of_the_server_itself_is_accepted() {
+        let mut arguments = parse_arguments(
+            "--mobarust-protocol rdp --host rdp.example --port 3389 --username user"
+                .split(' ')
+                .map(String::from),
+        )
+        .unwrap();
+        let refused = RefusedCertificate::default();
+        let print = fingerprint(b"certificate");
+        assert!(!refused.check(&arguments)(
+            b"certificate",
+            "rdp.example:3389",
+            "invalid peer certificate: UnknownIssuer"
+        ));
         assert_eq!(
-            rdp_failure_message(&custom),
-            "RDP TLS/certificate or transport validation failed"
+            refused.take(),
+            Some(CertificateProblem::Server(Refusal::Certificate {
+                fingerprint: print.clone(),
+                reason: "nobody this computer trusts has signed it".into(),
+                changed: false,
+            }))
         );
-
-        let reason = ironrdp_connector::ConnectorError::new(
-            "fixture internal detail",
-            ironrdp_connector::ConnectorErrorKind::Reason(
-                "secret server name and certificate detail".into(),
-            ),
-        );
-        assert_eq!(rdp_failure_message(&reason), "RDP connection failed");
-        assert!(!rdp_failure_message(&reason).contains("secret server name"));
+        arguments.trusted_certificate = Some(print);
+        assert!(refused.check(&arguments)(
+            b"certificate",
+            "rdp.example:3389",
+            ""
+        ));
+        assert_eq!(refused.take(), None);
+        assert!(!refused.check(&arguments)(
+            b"certificate",
+            "gateway.example:443",
+            ""
+        ));
+        assert_eq!(refused.take(), Some(CertificateProblem::Other));
+        assert!(!refused.check(&arguments)(
+            b"another",
+            "rdp.example:3389",
+            "Expired"
+        ));
+        assert!(matches!(
+            refused.take(),
+            Some(CertificateProblem::Server(Refusal::Certificate {
+                changed: true,
+                ..
+            }))
+        ));
     }
 
     #[test]
@@ -1698,199 +1933,96 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
-    #[cfg(not(windows))]
-    #[tokio::test]
-    async fn clipboard_command_is_rejected_without_forwarding_remote_text() {
-        let (input_tx, mut input_rx) = mpsc::unbounded_channel();
-        let (mut writer, mut reader) = tokio::io::duplex(4096);
-        let mut current_display = DisplaySize {
-            width: 640,
-            height: 480,
-        };
-        let mut last_buttons = 0;
-        let mut client_task = tokio::spawn(async {});
-
-        assert!(
-            !handle_command(
-                HelperCommand::Clipboard {
-                    text: "remote-secret-text".to_owned().into(),
-                },
-                &input_tx,
-                &mut current_display,
-                &mut last_buttons,
-                &mut writer,
-                &mut client_task,
-            )
-            .await
-            .unwrap()
-        );
-
-        let frame = read_frame(&mut reader).await.unwrap().unwrap();
-        let event = mobarust_remote_desktop::decode_event_frame(&frame).unwrap();
-        assert!(matches!(
-            event,
-            HelperEvent::Diagnostic { message, .. }
-                if message == "RDP clipboard redirection is not enabled in this helper build"
-        ));
-        assert!(input_rx.try_recv().is_err());
-    }
-
-    #[tokio::test]
-    async fn closed_rdp_input_channel_is_categorized_without_event_details() {
-        let (input_tx, input_rx) = mpsc::unbounded_channel();
-        drop(input_rx);
-        let mut current_display = DisplaySize {
-            width: 640,
-            height: 480,
-        };
-        let mut last_buttons = 0;
-        let mut client_task = tokio::spawn(async {});
-        let mut stdout = tokio::io::sink();
-
-        let error = handle_command(
-            HelperCommand::Key {
-                scancode: 30,
-                pressed: true,
-            },
-            &input_tx,
-            &mut current_display,
-            &mut last_buttons,
-            &mut stdout,
-            &mut client_task,
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(error.to_string(), "RDP input channel is unavailable");
-        assert!(!error.to_string().contains("FastPath"));
-    }
-
-    #[tokio::test]
-    async fn invalid_rdp_resize_is_rejected_before_queueing_or_mutating_state() {
-        let (input_tx, mut input_rx) = mpsc::unbounded_channel();
-        let mut current_display = DisplaySize {
-            width: 640,
-            height: 480,
-        };
-        let mut last_buttons = 0;
-        let mut client_task = tokio::spawn(async {});
-        let mut stdout = tokio::io::sink();
-
-        let error = handle_command(
-            HelperCommand::Resize {
-                display: DisplaySize {
-                    width: 319,
-                    height: 200,
-                },
-            },
-            &input_tx,
-            &mut current_display,
-            &mut last_buttons,
-            &mut stdout,
-            &mut client_task,
-        )
-        .await
-        .unwrap_err();
-
-        assert!(matches!(
-            error.downcast_ref::<HelperProtocolError>(),
-            Some(HelperProtocolError::InvalidDisplaySize {
-                width: 319,
-                height: 200
-            })
-        ));
-        assert_eq!(current_display.width, 640);
-        assert_eq!(current_display.height, 480);
-        assert!(input_rx.try_recv().is_err());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn platform_tls_rejects_a_self_signed_loopback_certificate() {
-        let fixture_directory = std::env::temp_dir().join(format!(
-            "mobarust-rdp-tls-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("system clock is before the Unix epoch")
-                .as_nanos()
-        ));
-        std::fs::create_dir(&fixture_directory).expect("create disposable TLS fixture directory");
-        let _cleanup = TemporaryFixtureDirectory(fixture_directory.clone());
-        let certificate = fixture_directory.join("server-cert.pem");
-        let private_key = fixture_directory.join("server-key.pem");
-
-        let generated = std::process::Command::new("openssl")
-            .args([
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-nodes",
-                "-subj",
-                "/CN=example.invalid",
-                "-days",
-                "1",
-                "-keyout",
-            ])
-            .arg(&private_key)
-            .arg("-out")
-            .arg(&certificate)
-            .output()
-            .expect("openssl is required for the macOS TLS fixture");
-        assert!(
-            generated.status.success(),
-            "openssl could not create the fixture certificate"
-        );
-
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .expect("reserve a disposable loopback TLS port");
-        let port = listener
-            .local_addr()
-            .expect("read disposable loopback TLS port")
-            .port();
-        drop(listener);
-
-        let mut server = std::process::Command::new("openssl")
-            .args(["s_server", "-quiet", "-accept"])
-            .arg(port.to_string())
-            .args(["-cert"])
-            .arg(&certificate)
-            .args(["-key"])
-            .arg(&private_key)
-            .args(["-naccept", "1"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("start the disposable OpenSSL TLS fixture");
-
-        let stream = match tokio::time::timeout(Duration::from_secs(3), async {
-            loop {
-                if let Ok(stream) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
-                    break stream;
+    /// Runs one command against a queue that the test reads.
+    async fn input_of(
+        command: HelperCommand,
+    ) -> (Result<bool, String>, Vec<RdpInputEvent>, Vec<u8>) {
+        LocalSet::new()
+            .run_until(async {
+                let (rdp, mut events) = RdpInputSender::channel(8);
+                let input = RdpInput::new(rdp);
+                let mut display = DisplaySize {
+                    width: 640,
+                    height: 480,
+                };
+                let mut task = tokio::spawn(async {});
+                let mut output = Vec::new();
+                let result = handle_command(
+                    command,
+                    &input,
+                    None,
+                    &mut display,
+                    &mut 0,
+                    &mut output,
+                    &mut task,
+                )
+                .await
+                .map_err(|error| error.to_string());
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                let mut received = Vec::new();
+                while let Ok(event) = events.try_recv() {
+                    received.push(event);
                 }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        {
-            Ok(stream) => stream,
-            Err(_) => {
-                let _ = server.kill();
-                let _ = server.wait();
-                panic!("the disposable TLS fixture did not accept a loopback connection");
-            }
-        };
+                (result, received, output)
+            })
+            .await
+    }
 
-        let result = ironrdp_tls::upgrade(stream, "example.invalid").await;
-        let _ = server.kill();
-        let _ = server.wait();
+    #[tokio::test]
+    async fn typed_characters_keep_their_order_and_need_no_layout() {
+        let (result, events, _) = input_of(HelperCommand::Text {
+            text: "é😀".to_owned().into(),
+        })
+        .await;
+        assert_eq!(result, Ok(false));
+        let units: Vec<u16> = events
+            .iter()
+            .map(|event| match event {
+                RdpInputEvent::FastPath(events) => match events[..] {
+                    [
+                        FastPathInputEvent::UnicodeKeyboardEvent(down, unit),
+                        FastPathInputEvent::UnicodeKeyboardEvent(up, _),
+                    ] if down.is_empty() && up == KeyboardFlags::RELEASE => unit,
+                    _ => panic!("a pressed and released character"),
+                },
+                _ => panic!("keyboard input"),
+            })
+            .collect();
+        assert_eq!(units, "é😀".encode_utf16().collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn the_clipboard_stays_shut_without_the_option() {
+        let (result, events, output) = input_of(HelperCommand::Clipboard {
+            text: "secret-text".to_owned().into(),
+        })
+        .await;
+        assert_eq!(result, Ok(false));
+        assert!(events.is_empty());
+        let event = mobarust_remote_desktop::decode_event_frame(&output).unwrap();
         assert!(
-            result.is_err(),
-            "the platform verifier accepted a self-signed certificate"
+            matches!(event, HelperEvent::Diagnostic { message, .. } if !message.contains("secret"))
         );
+    }
+
+    #[tokio::test]
+    async fn an_invalid_size_never_reaches_the_server() {
+        let resize = |width| HelperCommand::Resize {
+            display: DisplaySize { width, height: 600 },
+            scale: 150,
+        };
+        let (result, events, _) = input_of(resize(100)).await;
+        assert!(result.is_err());
+        assert!(events.is_empty());
+        let (_, events, _) = input_of(resize(801)).await;
+        assert!(matches!(
+            events[..],
+            [RdpInputEvent::Resize {
+                width: 800,
+                scale_factor: 150,
+                ..
+            }]
+        ));
     }
 
     #[tokio::test]
@@ -1915,6 +2047,9 @@ mod tests {
             clipboard_enabled: false,
             reconnect_enabled: true,
             reconnect_attempts: 3,
+            trusted_certificate: None,
+            tunnel_port: None,
+            keyboard_layout: None,
         };
         let (_incoming_tx, mut incoming_rx) = mpsc::channel(1);
         let mut stdout = tokio::io::sink();

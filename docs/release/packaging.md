@@ -12,11 +12,9 @@ These unsigned previews are separate from the signed production distribution
 gates below. They do not establish publisher authenticity, notarization, full
 GUI clean-install behavior, or real-server interoperability.
 
-MobaRust packages the native VNC helper as an isolated resource. The desktop
-process resolves it from its Tauri resource directory and never launches a
-helper from an arbitrary user-provided path. The IronRDP candidate remains an
-isolated development helper and is deliberately excluded from normal bundles
-until its dependency audit is clean.
+MobaRust packages the RDP and VNC helpers as isolated resources. The desktop
+process resolves them from its Tauri resource directory and never launches a
+helper from an arbitrary user-provided path.
 
 ## Local staging
 
@@ -26,8 +24,8 @@ From `apps/desktop`, the Tauri build hook runs:
 node ../../tools/prepare-desktop.mjs
 ```
 
-That command builds the VNC helper workspace in release mode and copies only
-its current-platform executable into the ignored
+That command builds both helper workspaces in release mode and copies only
+their current-platform executables into the ignored
 `apps/desktop/src-tauri/helpers/` directory. Staging is repository-scoped and
 does not start an application protocol session, read credentials, or inspect
 personal configuration. Cargo may use its configured package registry when a
@@ -91,8 +89,7 @@ configuration uses the versioned MobaRust mark from
 `apps/desktop/src-tauri/icons/icon.png`. On macOS the bundler uses the
 checked-in `icon.icns` generated from that PNG with `pnpm tauri icon`, so
 local bundles also build from a clean checkout. The macOS check verifies the
-app executable and the VNC helper are regular files in the bundle and the RDP
-candidate is absent. It writes a `MobaRust.sha256` manifest beside the generated
+app executable and both helpers are regular files in the bundle. It writes a `MobaRust.sha256` manifest beside the generated
 bundle and verifies it immediately; the manifest uses the portable two-space
 SHA-256 format accepted by both `sha256sum` and macOS `shasum`, and covers every
 regular file in the artifact scope. It is a packaging smoke test, not code-signing,
@@ -136,16 +133,14 @@ certificate or private signing key belongs in this repository.
 
 `cargo xtask package-layout-check` validates the runtime shape expected by the
 three desktop targets using repository-local fixtures. It checks that each
-package has its native executable, the current-platform executable VNC helper,
-and executable permissions on Unix,
-and no RDP candidate that has not passed its dependency and interoperability
-gates:
+package has its native executable, both helpers of the current platform, and
+executable permissions on Unix:
 
-| Target | App root | Runtime | VNC helper |
+| Target | App root | Runtime | Helpers |
 | --- | --- | --- | --- |
-| macOS | `MobaRust.app/` | `Contents/MacOS/mobarust` | `Contents/Resources/helpers/mobarust-vnc-helper` |
-| Windows | unpacked app directory | `mobarust.exe` | `helpers/mobarust-vnc-helper.exe` |
-| Linux | unpacked app directory | `mobarust` | `helpers/mobarust-vnc-helper` |
+| macOS | `MobaRust.app/` | `Contents/MacOS/mobarust` | `Contents/Resources/helpers/mobarust-{rdp,vnc}-helper` |
+| Windows | unpacked app directory | `mobarust.exe` | `helpers/mobarust-{rdp,vnc}-helper.exe` |
+| Linux | unpacked app directory | `mobarust` | `helpers/mobarust-{rdp,vnc}-helper` |
 
 This is an implementation contract and a safe local test of path policy. It
 does not build Windows/Linux artifacts, validate their runtime behavior, sign
@@ -193,8 +188,7 @@ interoperability.
 On 2026-08-31 this smoke test passed on the local macOS ARM64 host. The bundle
 was created at `target/debug/bundle/macos/MobaRust.app`; its main executable
 and the staged VNC helper resource (`mobarust-vnc-helper`) were verified as
-executable Mach-O arm64 files. The RDP candidate was intentionally not staged
-because its separate lockfile currently fails the RSA timing-advisory audit.
+executable Mach-O arm64 files. The RDP helper was not packaged at that time.
 This is repository-local assembly evidence only; it does not prove a clean
 install, notarization, or remote-desktop interoperability.
 

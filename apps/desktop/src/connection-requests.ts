@@ -1,5 +1,6 @@
 import type { QuickConnectUri } from "./connection-uri";
 import { resolveSavedJumpAlias } from "./saved-jump-alias";
+import type { DesktopOptions } from "./desktop-session";
 import type { WebOptions } from "./web-session";
 import type { FtpOptions, SavedAuth, SavedSession } from "./saved-session";
 import type { SignInStep } from "./sign-in";
@@ -99,7 +100,7 @@ export type ConnectionTarget =
   | { kind: "ssh"; request: SshConnectRequest }
   | { kind: "telnet"; request: TelnetConnectRequest }
   | { kind: "serial"; request: SerialConnectRequest }
-  | { kind: "desktop"; request: RemoteDesktopConnectRequest };
+  | { kind: "desktop"; request: RemoteDesktopConnectRequest; options: DesktopOptions };
 
 export type FtpConnectRequest = { host: string; port: number; username: string; credentialId?: string; security: FtpOptions["security"]; trustedCertificate?: string };
 

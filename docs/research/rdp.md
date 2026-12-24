@@ -271,19 +271,9 @@ The first experiment should package a pinned FreeRDP client helper and expose a
 small versioned IPC protocol. The Rust-side contract is now captured in
 `mobarust-remote-desktop` and `docs/adr/0013-remote-desktop-helper-wire-contract.md`:
 
-Packaging is currently gated: the isolated IronRDP candidate fails the
-separate dependency audit because its pinned `picky` chain contains
-`rsa 0.10.0-rc.18` (`RUSTSEC-2023-0071`). The candidate remains available for
-repository-local checks but is not staged into normal application bundles.
-Reconsider packaging only after selecting a maintained, audited engine or
-dependency path.
-
-For development-only parent-process experiments, `cargo xtask stage-rdp-helper`
-explicitly builds and stages the candidate under the repository's ignored
-helper directory. The normal `stage-helpers`, `package-check`, and release
-paths continue to remove or exclude it. This makes the existing Tauri/helper
-wire path runnable alongside the explicit local-server fixture without
-silently turning the audited candidate into a shipped dependency.
+The helper ships since 24 December 2026. [ADR 0062](../adr/0062-remote-desktops-in-tabs.md)
+says what changed. `cargo xtask stage-helpers` builds both helpers and puts them where the app
+looks for them.
 
 ```text
 MobaRust Rust core

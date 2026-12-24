@@ -35,15 +35,14 @@ uses synthetic state; a working preview alone does not prove native behavior.
 | `apps/desktop/src-tauri/src/web_page/` | Web pages of devices in system views without the command bridge, with their own certificate, host and download rules ([ADR 0061](adr/0061-isolated-web-pages.md)) |
 | `apps/desktop/src-tauri/src/agents/` | AI tools: `mobarust mcp` on standard input and output, the private socket or pipe, permissions, questions and their history ([ADR 0059](adr/0059-ai-tools-through-a-local-mcp-server.md)) |
 | `apps/desktop/src/App.tsx` and focused `.ts` modules | Operator UI and interaction policies, including macro targets, paste confirmation, remote paths, and saved-session requests |
-| `tools/vnc-helper` | Isolated experimental VNC engine and controlled local RFB fixtures; normally packaged |
-| `tools/rdp-helper` | Isolated experimental IronRDP engine and opt-in local server fixtures; excluded from normal bundles under its advisory gate |
+| `apps/desktop/src-tauri/src/desktop_client.rs` | Hands a remote desktop to the app of the system, without a password |
+| `tools/{rdp-helper,vnc-helper}` | The RDP and VNC engines, one process each, with loopback fixtures. Both are packaged ([ADR 0062](adr/0062-remote-desktops-in-tabs.md)) |
 | `xtask` | Sanitized developer validation, helper staging, packaging/checksum/layout audits, benchmarks |
 | `benchmarks`, `fuzz` | Synthetic in-memory probes and isolated fuzz targets |
 | `site`, `tools/release-assets.mjs` | Static project presentation and installer/version/checksum validation |
 
-The two helper tools have separate Cargo workspaces/lockfiles. Keeping the RDP
-candidate outside the desktop workspace prevents its experimental crypto and
-native dependencies from weakening the SSH or portable-vault boundaries.
+The two helper tools have separate Cargo workspaces/lockfiles. This keeps their
+crypto and picture decoders away from the SSH and portable-vault boundaries.
 
 ## Follow an SSH workflow
 

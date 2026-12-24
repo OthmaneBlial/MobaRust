@@ -1,5 +1,27 @@
 # Dependency audit record
 
+## Remote desktops and fresh advisories — 2026-12-24
+
+The RustSec database at `b935532369496f94343cd356147c9516516e0f42` (1,691 advisories) reported
+new findings for all four lock files. These packages were moved to their fixed releases:
+`serde_json` 1.0.157, `cookie` 0.18.4, `crypto-bigint` 0.7.12, `ctutils` 0.4.9,
+`curve25519-dalek` 5.1.0, `p521` 0.14.1, `url` 2.5.9, `rustix` 1.1.7, `tokio` 1.54.2,
+`tao` 0.37.3, and in the RDP helper `rustls-webpki` 0.103.17, `webpki-root-certs` 1.0.12 and
+`libz-sys` 1.1.33. No vulnerability is left and nothing is ignored.
+
+`rsa` 0.10.0 closes `RUSTSEC-2023-0071`, so the RDP helper ships
+([ADR 0062](../adr/0062-remote-desktops-in-tabs.md)). Its vendored `ironrdp-pdu` differs from
+the published one by one constant ([patch record](../../vendor/ironrdp-pdu/MOBARUST_PATCH.md)).
+
+What the audit still names:
+
+- Workspace: `chrono` (dates) and `ttf-parser` (names of font files) are used directly and are
+  now marked unmaintained, without a known fault. `proc-macro-error`, `zvariant`,
+  `zvariant_derive`, `zbus_names` and `glib` 0.18 with an unsound function come with Tauri,
+  GTK 3 and the keyring of Linux.
+- RDP helper: `atomic-polyfill`, `pin-utils` and `rustls-pemfile` are unmaintained. `heapless`
+  0.7 has unsound functions. It reads smart cards in `sspi`, which MobaRust does not use.
+
 ## v0.1.30 release preparation audit — 2026-10-03
 
 The refreshed RustSec database remains at

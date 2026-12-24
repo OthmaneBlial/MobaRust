@@ -70,6 +70,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **X11 forwarding** | Finds XQuartz, Xorg, XWayland, WSLg or VcXsrv. Programs on the server get limited access unless you allow more. Off by default. |
 | **Stay connected on the move** | Run the terminal of a session over Mosh, which survives a change of network. Uses the Mosh you installed. |
 | **Web pages of devices** | Save the page of a switch, firewall or server controller and open it in a tab of its own, also through an SSH session. The page cannot use MobaRust, stays on its host and shows you a certificate nobody signed. |
+| **Remote desktops** | Windows, Linux and VNC screens in a tab, also through an SSH session. The screen follows the size of the tab, with text and files over the clipboard when you allow it, and full screen. MobaRust checks the certificate before it sends your password. |
 | **After the sign-in** | Run a command instead of the shell, open a root shell, or answer the questions of a router step by step with saved secrets (SSH, Telnet, serial). |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |
@@ -80,7 +81,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 
 If you mostly use SSH and file transfers, try MobaRust for a week. Keep MobaXterm for now if you need:
 
-- Remote Desktop, which is not in the installers yet, or more than experimental VNC
+- sound from a remote desktop
 - a built-in X server (MobaRust forwards X11 to one you install, such as XQuartz)
 - the Unix commands MobaXterm adds to Windows
 - servers that only offer an RSA host key

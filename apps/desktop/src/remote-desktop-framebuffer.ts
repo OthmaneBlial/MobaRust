@@ -1,15 +1,16 @@
-export type RemoteFramebuffer = { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> };
+/** A part of the remote screen, and the size of the whole one. */
+export type RemoteFramebuffer = { width: number; height: number; x: number; y: number; areaWidth: number; areaHeight: number; pixels: Uint8ClampedArray<ArrayBuffer> };
+
+const HEADER = 18;
 
 export function decodeRemoteFramebuffer(data: ArrayBuffer): RemoteFramebuffer {
   const view = new DataView(data);
-  if (data.byteLength < 14 || data.byteLength - 4 > 8 * 1024 * 1024
-      || view.getUint32(0) !== data.byteLength - 4 || view.getUint32(4) !== 0x4d524642
-      || view.getUint16(8) !== 2) throw new Error("The remote desktop sent an invalid framebuffer.");
-  const width = view.getUint16(10);
-  const height = view.getUint16(12);
-  if (width < 320 || height < 200 || width > 16384 || height > 16384
-      || width * height * 4 !== data.byteLength - 14) throw new Error("The remote desktop sent an invalid framebuffer.");
-  return { width, height, pixels: new Uint8ClampedArray(data, 14) };
+  const invalid = () => new Error("The remote desktop sent an invalid framebuffer.");
+  if (data.byteLength < HEADER || view.getUint32(0) !== 0x4d524642 || view.getUint16(4) !== 3) throw invalid();
+  const [width, height, x, y, areaWidth, areaHeight] = [6, 8, 10, 12, 14, 16].map((offset) => view.getUint16(offset)) as [number, number, number, number, number, number];
+  if (!areaWidth || !areaHeight || x + areaWidth > width || y + areaHeight > height || areaWidth * areaHeight * 4 !== data.byteLength - HEADER) throw invalid();
+  // The pixels stay where they are; the header is no multiple of four, which these arrays do not need.
+  return { width, height, x, y, areaWidth, areaHeight, pixels: new Uint8ClampedArray(data, HEADER) };
 }
 
 /** One fetch and one scheduled paint at a time; stale reconnect replies cannot paint. */

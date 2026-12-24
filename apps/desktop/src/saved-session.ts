@@ -1,3 +1,4 @@
+import type { DesktopOptions } from "./desktop-session";
 import type { Environment } from "./marks";
 import type { LogFormat } from "./settings-model";
 import type { SignInStep } from "./sign-in";
@@ -73,6 +74,7 @@ export type SessionOptions = {
   ssh?: SshOptions;
   sign_in?: SignInStep[];
   ftp?: FtpOptions;
+  desktop?: DesktopOptions;
   web?: WebOptions;
   /** Follows the folder when it is left out. */
   environment?: Environment;

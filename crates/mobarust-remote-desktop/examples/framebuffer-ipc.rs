@@ -1,5 +1,5 @@
 //! In-memory native helper codec probe; no GUI, network, or remote credentials.
-use mobarust_remote_desktop::{HelperEvent, decode_event_frame, encode_event_frame};
+use mobarust_remote_desktop::{Area, HelperEvent, decode_event_frame, encode_event_frame};
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ fn main() {
         let event = HelperEvent::Framebuffer {
             width,
             height,
+            area: Area::whole(width, height),
             pixels,
         };
         let mut encode_times = Vec::with_capacity(SAMPLES);

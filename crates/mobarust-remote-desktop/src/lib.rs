@@ -5,6 +5,12 @@
 //! satisfy: bounded frames, typed input, explicit lifecycle, and no secret
 //! material in process arguments or diagnostic formatting.
 
+mod events;
+
+pub use events::{
+    Area, CursorShape, FileOffer, MAX_CURSOR_SIDE, MAX_OFFERED_FILES, Refusal, framebuffer_events,
+};
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -17,12 +23,17 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
-pub const WIRE_VERSION: u16 = 2;
+pub const WIRE_VERSION: u16 = 3;
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const FRAMEBUFFER_MAGIC: &[u8; 4] = b"MRFB";
-const FRAMEBUFFER_HEADER_BYTES: usize = 10;
+const FRAMEBUFFER_HEADER_BYTES: usize = 18;
 pub const MAX_FRAMEBUFFER_BYTES: usize = MAX_FRAME_BYTES - FRAMEBUFFER_HEADER_BYTES;
+/// A whole screen, up to 4096 × 4096. It travels in pieces of [`MAX_FRAMEBUFFER_BYTES`].
+pub const MAX_SURFACE_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
+/// Text typed at once, for example by an input method.
+pub const MAX_TYPED_BYTES: usize = 4096;
+const MAX_PATH_BYTES: usize = 32 * 1024;
 pub const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
 pub const MAX_CREDENTIAL_BYTES: usize = 1024 * 1024;
 pub const MAX_HOST_BYTES: usize = 255;
@@ -121,6 +132,12 @@ pub struct HelperCapabilities {
     /// explicitly report encrypted transport.
     #[serde(default)]
     pub transport_encrypted: bool,
+    /// Characters can be sent as they are, without a keyboard layout.
+    #[serde(default)]
+    pub typed_text: bool,
+    /// Files can be copied through the clipboard.
+    #[serde(default)]
+    pub files: bool,
     pub color_depths: Vec<u16>,
 }
 
@@ -128,12 +145,14 @@ impl HelperCapabilities {
     pub fn rdp() -> Self {
         Self {
             protocol: DesktopProtocol::Rdp,
-            clipboard: cfg!(windows),
+            clipboard: true,
             audio: false,
             server_resize: true,
             local_scaling: true,
             gateway: true,
             transport_encrypted: true,
+            typed_text: true,
+            files: true,
             color_depths: vec![16, 32],
         }
     }
@@ -147,6 +166,8 @@ impl HelperCapabilities {
             local_scaling: true,
             gateway: false,
             transport_encrypted: false,
+            typed_text: true,
+            files: false,
             color_depths: Vec::new(),
         }
     }
@@ -216,7 +237,7 @@ impl DisplaySize {
             .checked_mul(usize::from(self.height))
             .and_then(|pixels| pixels.checked_mul(4))
             .ok_or(HelperProtocolError::FrameTooLarge { bytes: usize::MAX })?;
-        if bytes > MAX_FRAMEBUFFER_BYTES {
+        if bytes > MAX_SURFACE_BYTES {
             return Err(HelperProtocolError::FrameTooLarge { bytes });
         }
         Ok(())
@@ -259,6 +280,15 @@ pub struct HelperLaunchConfig {
     pub reconnect_enabled: bool,
     #[serde(default = "default_remote_desktop_reconnect_attempts")]
     pub reconnect_attempts: u8,
+    /// SHA-256 of the one certificate the user trusts for this server.
+    #[serde(default)]
+    pub trusted_certificate: Option<String>,
+    /// The local end of a tunnel. `host` stays the name that the certificate must carry.
+    #[serde(default)]
+    pub tunnel_port: Option<u16>,
+    /// A Windows keyboard layout. Without one, the characters are sent as typed.
+    #[serde(default)]
+    pub keyboard_layout: Option<u32>,
 }
 
 impl fmt::Debug for HelperLaunchConfig {
@@ -283,6 +313,9 @@ impl fmt::Debug for HelperLaunchConfig {
             .field("credential_ref", &"<opaque-reference>")
             .field("reconnect_enabled", &self.reconnect_enabled)
             .field("reconnect_attempts", &self.reconnect_attempts)
+            .field("trusted_certificate", &self.trusted_certificate)
+            .field("tunnel_port", &self.tunnel_port)
+            .field("keyboard_layout", &self.keyboard_layout)
             .finish()
     }
 }
@@ -430,6 +463,14 @@ pub fn validate_gateway_endpoint(value: &str) -> Result<(), HelperProtocolError>
     Ok(())
 }
 
+/// `AB:CD:…`, the usual way to show SHA-256 of a certificate.
+pub fn fingerprint_is_valid(text: &str) -> bool {
+    text.len() == 95
+        && text
+            .split(':')
+            .all(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 impl HelperLaunchConfig {
     pub fn validate(&self) -> Result<(), HelperProtocolError> {
         if self.program.as_os_str().is_empty() {
@@ -446,9 +487,6 @@ impl HelperLaunchConfig {
             return Err(HelperProtocolError::EmptyUsername);
         }
         validate_metadata("username", &self.username, MAX_USERNAME_BYTES)?;
-        if self.credential_ref.trim().is_empty() && self.protocol == DesktopProtocol::Rdp {
-            return Err(HelperProtocolError::EmptyCredentialReference);
-        }
         if !self.credential_ref.trim().is_empty() {
             validate_metadata(
                 "credential reference",
@@ -506,6 +544,16 @@ impl HelperLaunchConfig {
         if self.protocol != DesktopProtocol::Vnc && self.allow_insecure_vnc {
             return Err(HelperProtocolError::InsecureVncTransportOnly);
         }
+        if self
+            .trusted_certificate
+            .as_deref()
+            .is_some_and(|text| !fingerprint_is_valid(text))
+        {
+            return Err(HelperProtocolError::InvalidFingerprint);
+        }
+        if self.tunnel_port == Some(0) {
+            return Err(HelperProtocolError::InvalidPort);
+        }
         ReconnectPolicy {
             enabled: self.reconnect_enabled,
             attempts: self.reconnect_attempts,
@@ -539,8 +587,17 @@ impl HelperLaunchConfig {
         if !self.username.trim().is_empty() {
             arguments.extend(["--username".into(), self.username.clone()]);
         }
+        if let Some(fingerprint) = &self.trusted_certificate {
+            arguments.extend(["--trusted-certificate".into(), fingerprint.clone()]);
+        }
+        if let Some(port) = self.tunnel_port {
+            arguments.extend(["--tunnel-port".into(), port.to_string()]);
+        }
         if self.protocol == DesktopProtocol::Rdp {
             arguments.extend(["--color-depth".into(), self.color_depth.to_string()]);
+            if let Some(layout) = self.keyboard_layout {
+                arguments.extend(["--keyboard-layout".into(), layout.to_string()]);
+            }
             if let Some(domain) = self.domain.as_deref().filter(|value| !value.is_empty()) {
                 arguments.extend(["--domain".into(), domain.into()]);
             }
@@ -584,6 +641,8 @@ pub enum HelperCommand {
     Stop,
     Resize {
         display: DisplaySize,
+        /// Size of text and windows in percent, for screens with small pixels.
+        scale: u16,
     },
     Key {
         scancode: u32,
@@ -602,6 +661,19 @@ pub enum HelperCommand {
     Clipboard {
         text: Zeroizing<String>,
     },
+    /// Characters as the keyboard of this computer made them.
+    Text {
+        text: Zeroizing<String>,
+    },
+    /// Offers local files on the remote clipboard.
+    OfferFiles {
+        paths: Vec<String>,
+    },
+    /// Saves the files on the remote clipboard in a local folder.
+    SaveFiles {
+        folder: String,
+    },
+    CancelFiles,
 }
 
 impl fmt::Debug for HelperCommand {
@@ -613,9 +685,10 @@ impl fmt::Debug for HelperCommand {
                 .field("display", display)
                 .finish(),
             Self::Stop => formatter.write_str("Stop"),
-            Self::Resize { display } => formatter
+            Self::Resize { display, scale } => formatter
                 .debug_struct("Resize")
                 .field("display", display)
+                .field("scale", scale)
                 .finish(),
             Self::Key { scancode, pressed } => formatter
                 .debug_struct("Key")
@@ -638,14 +711,48 @@ impl fmt::Debug for HelperCommand {
                 .debug_struct("Clipboard")
                 .field("bytes", &text.len())
                 .finish(),
+            Self::Text { .. } => formatter.write_str("Text"),
+            Self::OfferFiles { paths } => formatter
+                .debug_struct("OfferFiles")
+                .field("count", &paths.len())
+                .finish(),
+            Self::SaveFiles { .. } => formatter.write_str("SaveFiles"),
+            Self::CancelFiles => formatter.write_str("CancelFiles"),
         }
     }
+}
+
+fn path_is_valid(path: &str) -> bool {
+    path.len() <= MAX_PATH_BYTES && !path.contains('\0') && std::path::Path::new(path).is_absolute()
 }
 
 impl HelperCommand {
     pub fn validate(&self) -> Result<(), HelperProtocolError> {
         match self {
-            Self::Start { display, .. } | Self::Resize { display } => display.validate(),
+            Self::Start { display, .. } => display.validate(),
+            Self::Resize { display, scale } => {
+                display.validate()?;
+                if !(100..=500).contains(scale) {
+                    return Err(HelperProtocolError::InvalidDisplaySize {
+                        width: display.width,
+                        height: display.height,
+                    });
+                }
+                Ok(())
+            }
+            Self::Text { text } if text.is_empty() || text.len() > MAX_TYPED_BYTES => {
+                Err(HelperProtocolError::InvalidTypedText)
+            }
+            Self::OfferFiles { paths }
+                if paths.is_empty()
+                    || paths.len() > MAX_OFFERED_FILES
+                    || paths.iter().any(|path| !path_is_valid(path)) =>
+            {
+                Err(HelperProtocolError::InvalidFilePath)
+            }
+            Self::SaveFiles { folder } if !path_is_valid(folder) => {
+                Err(HelperProtocolError::InvalidFilePath)
+            }
             Self::Clipboard { text } if text.len() > MAX_CLIPBOARD_BYTES => {
                 Err(HelperProtocolError::ClipboardTooLarge { bytes: text.len() })
             }
@@ -677,7 +784,31 @@ pub enum HelperEvent {
     Framebuffer {
         width: u16,
         height: u16,
+        /// The part of the screen that `pixels` holds.
+        area: Area,
         pixels: Vec<u8>,
+    },
+    Cursor {
+        shape: CursorShape,
+    },
+    /// The connection stopped, and the user can do something about it.
+    Refused {
+        refusal: Refusal,
+    },
+    /// Files on the remote clipboard.
+    Files {
+        files: Vec<FileOffer>,
+        total: usize,
+    },
+    FileProgress {
+        name: String,
+        done: u64,
+        total: u64,
+    },
+    /// `problem` is empty when every file was saved.
+    FilesSaved {
+        count: usize,
+        problem: Option<String>,
     },
     Clipboard {
         text: Zeroizing<String>,
@@ -710,14 +841,38 @@ impl fmt::Debug for HelperEvent {
                 .debug_struct("State")
                 .field("state", state)
                 .finish(),
+            Self::Cursor { shape } => formatter
+                .debug_struct("Cursor")
+                .field("shape", shape)
+                .finish(),
+            Self::Refused { refusal } => formatter
+                .debug_struct("Refused")
+                .field("refusal", refusal)
+                .finish(),
+            Self::Files { total, .. } => formatter
+                .debug_struct("Files")
+                .field("total", total)
+                .finish(),
+            Self::FileProgress { done, total, .. } => formatter
+                .debug_struct("FileProgress")
+                .field("done", done)
+                .field("total", total)
+                .finish(),
+            Self::FilesSaved { count, problem } => formatter
+                .debug_struct("FilesSaved")
+                .field("count", count)
+                .field("complete", &problem.is_none())
+                .finish(),
             Self::Framebuffer {
                 width,
                 height,
+                area,
                 pixels,
             } => formatter
                 .debug_struct("Framebuffer")
                 .field("width", width)
                 .field("height", height)
+                .field("area", area)
                 .field("bytes", &pixels.len())
                 .finish(),
             Self::Clipboard { text } => formatter
@@ -733,6 +888,26 @@ impl fmt::Debug for HelperEvent {
     }
 }
 
+fn check_framebuffer(
+    width: u16,
+    height: u16,
+    area: Area,
+    bytes: usize,
+) -> Result<(), HelperProtocolError> {
+    DisplaySize { width, height }.validate()?;
+    let expected = area.pixels().saturating_mul(4);
+    if bytes != expected || !area.fits(width, height) {
+        return Err(HelperProtocolError::InvalidFramebuffer {
+            expected,
+            actual: bytes,
+        });
+    }
+    if bytes > MAX_FRAMEBUFFER_BYTES {
+        return Err(HelperProtocolError::FrameTooLarge { bytes });
+    }
+    Ok(())
+}
+
 impl HelperEvent {
     pub fn validate(&self) -> Result<(), HelperProtocolError> {
         match self {
@@ -743,28 +918,12 @@ impl HelperEvent {
             Self::Framebuffer {
                 width,
                 height,
+                area,
                 pixels,
-            } => {
-                DisplaySize {
-                    width: *width,
-                    height: *height,
-                }
-                .validate()?;
-                let expected = usize::from(*width)
-                    .saturating_mul(usize::from(*height))
-                    .saturating_mul(4);
-                if pixels.len() != expected {
-                    return Err(HelperProtocolError::InvalidFramebuffer {
-                        expected,
-                        actual: pixels.len(),
-                    });
-                }
-                if pixels.len() > MAX_FRAMEBUFFER_BYTES {
-                    return Err(HelperProtocolError::FrameTooLarge {
-                        bytes: pixels.len(),
-                    });
-                }
-                Ok(())
+            } => check_framebuffer(*width, *height, *area, pixels.len()),
+            Self::Cursor { shape } if !shape.is_valid() => Err(HelperProtocolError::InvalidCursor),
+            Self::Files { files, .. } if files.len() > MAX_OFFERED_FILES => {
+                Err(HelperProtocolError::InvalidFilePath)
             }
             Self::Clipboard { text } if text.len() > MAX_CLIPBOARD_BYTES => {
                 Err(HelperProtocolError::ClipboardTooLarge { bytes: text.len() })
@@ -901,8 +1060,6 @@ pub enum HelperProtocolError {
     InvalidPort,
     #[error("helper username is empty")]
     EmptyUsername,
-    #[error("helper credential reference is empty")]
-    EmptyCredentialReference,
     #[error("helper {field} is too large")]
     MetadataTooLarge { field: &'static str, bytes: usize },
     #[error("helper {field} contains control characters")]
@@ -921,6 +1078,12 @@ pub enum HelperProtocolError {
     UnsupportedRdpColorDepth { depth: u16 },
     #[error("helper VNC quality is invalid")]
     InvalidVncQuality,
+    #[error("the trusted certificate is not a SHA-256 fingerprint")]
+    InvalidFingerprint,
+    #[error("the typed text is empty or too long")]
+    InvalidTypedText,
+    #[error("a file path is invalid")]
+    InvalidFilePath,
     #[error("insecure VNC transport is supported only for VNC helpers")]
     InsecureVncTransportOnly,
     #[error("helper capability list is too large: {count} entries")]
@@ -939,6 +1102,8 @@ pub enum HelperProtocolError {
     DiagnosticTooLarge { bytes: usize },
     #[error("credential payload is too large: {bytes} bytes")]
     CredentialTooLarge { bytes: usize },
+    #[error("the pointer picture is invalid")]
+    InvalidCursor,
     #[error("invalid framebuffer payload: expected {expected} bytes, received {actual}")]
     InvalidFramebuffer { expected: usize, actual: usize },
     #[error("frame is too large: {bytes} bytes")]
@@ -1135,6 +1300,7 @@ pub fn encode_event_frame(event: &HelperEvent) -> Result<Zeroizing<Vec<u8>>, Hel
     if let HelperEvent::Framebuffer {
         width,
         height,
+        area,
         pixels,
     } = event
     {
@@ -1143,8 +1309,9 @@ pub fn encode_event_frame(event: &HelperEvent) -> Result<Zeroizing<Vec<u8>>, Hel
         frame.extend_from_slice(&(body_length as u32).to_be_bytes());
         frame.extend_from_slice(FRAMEBUFFER_MAGIC);
         frame.extend_from_slice(&WIRE_VERSION.to_be_bytes());
-        frame.extend_from_slice(&width.to_be_bytes());
-        frame.extend_from_slice(&height.to_be_bytes());
+        for value in [*width, *height, area.x, area.y, area.width, area.height] {
+            frame.extend_from_slice(&value.to_be_bytes());
+        }
         frame.extend_from_slice(pixels);
         return Ok(frame);
     }
@@ -1167,22 +1334,20 @@ pub fn decode_event_frame(frame: &[u8]) -> Result<HelperEvent, HelperProtocolErr
         if version != WIRE_VERSION {
             return Err(HelperProtocolError::UnsupportedVersion(version));
         }
-        let display = DisplaySize {
-            width: u16::from_be_bytes([body[6], body[7]]),
-            height: u16::from_be_bytes([body[8], body[9]]),
+        let value = |index: usize| u16::from_be_bytes([body[index], body[index + 1]]);
+        let (width, height) = (value(6), value(8));
+        let area = Area {
+            x: value(10),
+            y: value(12),
+            width: value(14),
+            height: value(16),
         };
-        display.validate()?;
         let pixels = &body[FRAMEBUFFER_HEADER_BYTES..];
-        let expected = usize::from(display.width) * usize::from(display.height) * 4;
-        if pixels.len() != expected {
-            return Err(HelperProtocolError::InvalidFramebuffer {
-                expected,
-                actual: pixels.len(),
-            });
-        }
+        check_framebuffer(width, height, area, pixels.len())?;
         return Ok(HelperEvent::Framebuffer {
-            width: display.width,
-            height: display.height,
+            width,
+            height,
+            area,
             pixels: pixels.to_vec(),
         });
     }
@@ -1327,6 +1492,17 @@ fn helper_command(config: &HelperLaunchConfig) -> tokio::process::Command {
         // helper and avoids retaining uncontrolled process output.
         .stderr(Stdio::null())
         .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        // Windows finds its network and crypto libraries through these.
+        for name in ["SystemRoot", "windir"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     command
 }
 
@@ -1357,6 +1533,9 @@ mod tests {
             credential_ref: "credential:test-only".into(),
             reconnect_enabled: true,
             reconnect_attempts: 3,
+            trusted_certificate: None,
+            tunnel_port: None,
+            keyboard_layout: None,
         }
     }
 
@@ -1535,6 +1714,57 @@ mod tests {
             !arguments
                 .iter()
                 .any(|argument| argument.contains("credential"))
+        );
+    }
+
+    #[test]
+    fn a_trusted_certificate_a_tunnel_and_a_keyboard_are_checked_arguments() {
+        let mut config = launch_config();
+        config.trusted_certificate = Some(vec!["AB"; 32].join(":"));
+        config.tunnel_port = Some(40_123);
+        config.keyboard_layout = Some(0x40c);
+        config.validate().unwrap();
+        let line = config.process_arguments().join(" ");
+        assert!(line.contains(&format!(
+            "--trusted-certificate {}",
+            vec!["AB"; 32].join(":")
+        )));
+        assert!(line.contains("--tunnel-port 40123"));
+        assert!(line.contains("--keyboard-layout 1036"));
+
+        config.trusted_certificate = Some("AB:CD".into());
+        assert_eq!(
+            config.validate(),
+            Err(HelperProtocolError::InvalidFingerprint)
+        );
+        config.trusted_certificate = None;
+        config.tunnel_port = Some(0);
+        assert_eq!(config.validate(), Err(HelperProtocolError::InvalidPort));
+    }
+
+    #[test]
+    fn file_commands_need_whole_paths() {
+        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        assert!(
+            HelperCommand::SaveFiles {
+                folder: folder.clone()
+            }
+            .validate()
+            .is_ok()
+        );
+        for paths in [
+            vec![],
+            vec!["notes.txt".to_owned()],
+            vec![folder; MAX_OFFERED_FILES + 1],
+        ] {
+            assert!(HelperCommand::OfferFiles { paths }.validate().is_err());
+        }
+        assert!(
+            HelperCommand::Text {
+                text: String::new().into()
+            }
+            .validate()
+            .is_err()
         );
     }
 
@@ -1725,6 +1955,7 @@ mod tests {
                 width: 1440,
                 height: 900,
             },
+            scale: 150,
         };
         let frame = encode_command_frame(&command).unwrap();
         let decoded = decode_command_frame(&frame).unwrap();
@@ -1746,7 +1977,7 @@ mod tests {
     fn helper_capabilities_round_trip_and_describe_platform_limits() {
         let rdp = HelperCapabilities::rdp();
         assert_eq!(rdp.protocol, DesktopProtocol::Rdp);
-        assert_eq!(rdp.clipboard, cfg!(windows));
+        assert!(rdp.clipboard);
         assert!(!rdp.audio);
         assert!(rdp.server_resize);
         assert!(rdp.gateway);
@@ -1813,6 +2044,7 @@ mod tests {
         let event = HelperEvent::Framebuffer {
             width: 1920,
             height: 1080,
+            area: Area::whole(1920, 1080),
             pixels: [0x23, 0x67, 0xab, 0xff]
                 .into_iter()
                 .cycle()
@@ -1829,6 +2061,7 @@ mod tests {
         let event = HelperEvent::Framebuffer {
             width: 320,
             height: 200,
+            area: Area::whole(320, 200),
             pixels: vec![0xff; 320 * 200 * 4],
         };
         let frame = encode_event_frame(&event).unwrap();
@@ -1850,7 +2083,7 @@ mod tests {
         invalid[8..10].copy_from_slice(&(WIRE_VERSION - 1).to_be_bytes());
         assert!(matches!(
             decode_event_frame(&invalid),
-            Err(HelperProtocolError::UnsupportedVersion(1))
+            Err(HelperProtocolError::UnsupportedVersion(version)) if version == WIRE_VERSION - 1
         ));
         invalid[8..10].copy_from_slice(&WIRE_VERSION.to_be_bytes());
         invalid[10..12].copy_from_slice(&0_u16.to_be_bytes());
@@ -1880,11 +2113,11 @@ mod tests {
         ));
         assert!(
             DisplaySize {
-                width: 2048,
-                height: 1024
+                width: 3840,
+                height: 2160
             }
             .validate()
-            .is_err()
+            .is_ok()
         );
     }
 
@@ -1963,8 +2196,8 @@ mod tests {
             Err(HelperProtocolError::InvalidDisplaySize { .. })
         ));
         let oversized_display = DisplaySize {
-            width: 4096,
-            height: 2048,
+            width: 8192,
+            height: 4096,
         };
         assert!(matches!(
             oversized_display.validate(),
@@ -1982,6 +2215,7 @@ mod tests {
         let invalid_frame = HelperEvent::Framebuffer {
             width: 320,
             height: 200,
+            area: Area::whole(320, 200),
             pixels: vec![0; 4],
         };
         assert!(matches!(

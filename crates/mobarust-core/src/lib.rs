@@ -4,6 +4,7 @@
 mod agents;
 pub mod audit;
 pub mod color_scheme;
+mod desktop;
 pub mod files;
 mod forwards;
 mod ftp;
@@ -27,6 +28,7 @@ mod workspace;
 pub use agents::{AgentSettings, AgentTool, MAX_AGENT_TOOLS};
 pub use audit::{AuditEvent, AuditEventKind};
 pub use color_scheme::ColorScheme;
+pub use desktop::DesktopOptions;
 pub use files::{FileConflict, FileSettings};
 pub use forwards::{ForwardKind, MAX_FORWARDS, PortForward, SavedTunnel};
 pub use ftp::{FtpOptions, FtpSecurity};

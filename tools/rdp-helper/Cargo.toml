@@ -10,20 +10,23 @@ rust-version = "1.88"
 
 [features]
 default = []
-# Development-only protocol fixture. This feature is excluded from normal
-# builds and packaging; it permits a CA supplied by a disposable local test
-# fixture so the real RDP handshake can be exercised without modifying the
-# macOS trust store.
-local-rdp-fixture = ["dep:ironrdp-server", "ironrdp-tls/fixture-ca"]
+# Development-only protocol fixture. It adds a disposable local RDP server for the tests.
+local-rdp-fixture = ["dep:ironrdp-server"]
 
 [dependencies]
-ironrdp-client = { version = "0.1.0", default-features = false, features = ["clipboard", "gateway", "rustls"] }
-ironrdp-tls = { path = "ironrdp-tls-validated", features = ["rustls"] }
-ironrdp-connector = "0.10.0"
-ironrdp-pdu = "0.9.0"
-ironrdp-server = { version = "0.13.0", default-features = false, features = ["helper"], optional = true }
+ironrdp-client = { version = "0.3.0", default-features = false, features = ["clipboard", "gateway", "rustls"] }
+ironrdp-cliprdr = "0.10.0"
+ironrdp-connector = "0.14.0"
+ironrdp-core = "0.3"
+ironrdp-pdu = "0.12.0"
+ironrdp-session = "0.15.0"
+ironrdp-server = { version = "0.15.0", default-features = false, features = ["helper"], optional = true }
+ironrdp-tls = { version = "0.3.2", features = ["rustls"] }
 mobarust-remote-desktop = { path = "../../crates/mobarust-remote-desktop" }
+mobarust-tls = { path = "../../crates/mobarust-tls" }
+rustls-pki-types = "1"
 smallvec = "1.15"
+sspi = { version = "0.24", default-features = false }
 tokio = { version = "1.47", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
 zeroize = "1.9"
 
@@ -31,7 +34,9 @@ zeroize = "1.9"
 anyhow = "1.0"
 bytes = "1"
 async-trait = "0.1"
-ironrdp-displaycontrol = "0.8.0"
+ironrdp-displaycontrol = "0.12.0"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 
 [patch.crates-io]
-ironrdp-tls = { path = "ironrdp-tls-validated" }
+# xrdp servers need it: vendor/ironrdp-pdu/MOBARUST_PATCH.md.
+ironrdp-pdu = { path = "../../vendor/ironrdp-pdu" }

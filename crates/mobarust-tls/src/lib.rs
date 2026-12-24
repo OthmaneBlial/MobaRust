@@ -60,7 +60,16 @@ fn reason(error: &Error) -> String {
         CertificateError::Other(OtherError(error)) if error.to_string() == "CaUsedAsEndEntity" => {
             "it signed itself".into()
         }
-        CertificateError::Other(OtherError(error)) => error.to_string(),
+        // macOS adds its own error number.
+        CertificateError::Other(OtherError(error)) => {
+            let text = error.to_string();
+            match text.rsplit_once(": -") {
+                Some((said, number)) if number.bytes().all(|byte| byte.is_ascii_digit()) => {
+                    said.to_owned()
+                }
+                _ => text,
+            }
+        }
         error => error.to_string(),
     }
 }

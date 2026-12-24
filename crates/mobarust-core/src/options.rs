@@ -1,7 +1,8 @@
 //! Choices one saved session makes for itself.
 
 use crate::{
-    FtpOptions, HighlightSet, LogFormat, SessionEnvironment, SignInStep, SshOptions, WebOptions,
+    DesktopOptions, FtpOptions, HighlightSet, LogFormat, SessionEnvironment, SignInStep,
+    SshOptions, WebOptions,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +29,8 @@ pub struct SessionOptions {
     pub ftp: Option<FtpOptions>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web: Option<WebOptions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<DesktopOptions>,
     /// `None` follows the folder of the session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment: Option<SessionEnvironment>,
@@ -47,6 +50,7 @@ impl SessionOptions {
             && crate::sign_in_steps_are_valid(&self.sign_in)
             && self.ftp.as_ref().is_none_or(FtpOptions::is_valid)
             && self.web.as_ref().is_none_or(WebOptions::is_valid)
+            && self.desktop.as_ref().is_none_or(DesktopOptions::is_valid)
             && self
                 .environment
                 .as_ref()

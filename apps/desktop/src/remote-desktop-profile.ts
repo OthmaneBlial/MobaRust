@@ -1,11 +1,5 @@
 export type RemoteDesktopProtocol = "RDP" | "VNC";
 
-export type RemoteDesktopRuntimeCapabilities = {
-  clipboard: boolean;
-  serverResize: boolean;
-  transportEncrypted: boolean;
-};
-
 export type VncQuality = "balanced" | "low-latency" | "low-bandwidth";
 
 export type RemoteDesktopProfileValue = {
@@ -44,50 +38,6 @@ export type RemoteDesktopProfileDraft = {
 export type RemoteDesktopProfileParseResult =
   | { ok: true; profile: RemoteDesktopProfileValue }
   | { ok: false; error: string };
-
-/**
- * The pinned RDP candidate has a native OS clipboard backend only on Windows.
- * VNC's helper exposes a negotiated text channel separately. Keep the RDP
- * platform decision in a small, testable helper so forms do not offer an action
- * that the native helper will reject on macOS or Linux.
- */
-export function supportsNativeRdpClipboard(platform: string | undefined = typeof navigator === "undefined" ? undefined : navigator.platform): boolean {
-  return typeof platform === "string" && /^win/i.test(platform);
-}
-
-/** Allow resize only after the native helper explicitly advertises it. */
-export function remoteDesktopCanResize(
-  protocol: "rdp" | "vnc",
-  capabilities: RemoteDesktopRuntimeCapabilities | null,
-): boolean {
-  return protocol === "rdp" && capabilities?.serverResize === true;
-}
-
-/** Keep the transport posture visible without inferring it from the protocol. */
-export function remoteDesktopTransportLabel(
-  capabilities: RemoteDesktopRuntimeCapabilities | null,
-): string {
-  if (!capabilities) return "Transport status unavailable";
-  return capabilities.transportEncrypted ? "TLS transport" : "Unencrypted transport";
-}
-
-/** Clipboard input is an explicit opt-in and requires helper support. */
-export function remoteDesktopCanSendClipboard(
-  protocol: "rdp" | "vnc",
-  requested: boolean,
-  capabilities: RemoteDesktopRuntimeCapabilities | null,
-): boolean {
-  return (protocol === "rdp" || protocol === "vnc") && requested && capabilities?.clipboard === true;
-}
-
-/** Accept remote clipboard events only after the same explicit negotiation. */
-export function remoteDesktopCanReceiveClipboard(
-  protocol: "rdp" | "vnc",
-  requested: boolean,
-  capabilities: RemoteDesktopRuntimeCapabilities | null,
-): boolean {
-  return (protocol === "rdp" || protocol === "vnc") && requested && capabilities?.clipboard === true;
-}
 
 const MIN_WIDTH = 320;
 const MAX_WIDTH = 16_384;

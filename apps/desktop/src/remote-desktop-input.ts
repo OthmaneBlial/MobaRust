@@ -16,24 +16,6 @@ type FittedRemoteViewport = RemoteDesktopBounds & {
   scale: number;
 };
 
-export type RemoteDesktopSize = {
-  width: number;
-  height: number;
-};
-
-export type RemoteDesktopPointerCommand = {
-  sessionId: string;
-  x: number;
-  y: number;
-  buttons: number;
-};
-
-export type RemoteDesktopPointerQueueItem = {
-  command: RemoteDesktopPointerCommand;
-  coalescible: boolean;
-};
-
-export const MAX_REMOTE_DESKTOP_POINTER_QUEUE_ITEMS = 128;
 export const RDP_EXTENDED_SCANCODE_MASK = 0x100;
 
 /** Encode a set-1 RDP scan code with the protocol's extended-key marker. */
@@ -58,7 +40,7 @@ const RDP_SCAN_CODES: Readonly<Record<string, number>> = {
 
 const VNC_SPECIAL_KEYS: Readonly<Record<string, number>> = {
   Enter: 0xff0d, Escape: 0xff1b, Backspace: 0xff08, Tab: 0xff09,
-  Shift: 0xffe1, Control: 0xffe3, Alt: 0xffe9, Meta: 0xffe7,
+  Shift: 0xffe1, Control: 0xffe3, Alt: 0xffe9, Meta: 0xffeb,
   ArrowLeft: 0xff51, ArrowUp: 0xff52, ArrowRight: 0xff53, ArrowDown: 0xff54,
   Insert: 0xff63, Delete: 0xffff, Home: 0xff50, End: 0xff57, PageUp: 0xff55, PageDown: 0xff56,
   CapsLock: 0xffe5, NumLock: 0xff7f, ScrollLock: 0xff14, PrintScreen: 0xff61, Pause: 0xff13, ContextMenu: 0xff67,
@@ -66,7 +48,7 @@ const VNC_SPECIAL_KEYS: Readonly<Record<string, number>> = {
 
 const VNC_SPECIAL_CODES: Readonly<Record<string, number>> = {
   ShiftLeft: 0xffe1, ShiftRight: 0xffe2, ControlLeft: 0xffe3, ControlRight: 0xffe4,
-  AltLeft: 0xffe9, AltRight: 0xffea, MetaLeft: 0xffe7, MetaRight: 0xffe8,
+  AltLeft: 0xffe9, AltRight: 0xffea, MetaLeft: 0xffeb, MetaRight: 0xffec,
   NumpadEnter: 0xff8d, Numpad0: 0xffb0, Numpad1: 0xffb1, Numpad2: 0xffb2, Numpad3: 0xffb3, Numpad4: 0xffb4, Numpad5: 0xffb5, Numpad6: 0xffb6, Numpad7: 0xffb7, Numpad8: 0xffb8, Numpad9: 0xffb9,
   NumpadDecimal: 0xffae, NumpadAdd: 0xffab, NumpadSubtract: 0xffad, NumpadMultiply: 0xffaa, NumpadDivide: 0xffaf, NumpadEqual: 0xffbd,
   F1: 0xffbe, F2: 0xffbf, F3: 0xffc0, F4: 0xffc1, F5: 0xffc2, F6: 0xffc3, F7: 0xffc4, F8: 0xffc5, F9: 0xffc6, F10: 0xffc7, F11: 0xffc8, F12: 0xffc9,
@@ -96,23 +78,6 @@ export function remoteDesktopKeyCode(
 
 function positiveFinite(value: number): boolean {
   return Number.isFinite(value) && value > 0;
-}
-
-/** Bound a measured pane size without turning a hidden pane into a resize. */
-export function boundedRemoteDesktopSize(width: number, height: number): RemoteDesktopSize | null {
-  if (!positiveFinite(width) || !positiveFinite(height)) return null;
-  return {
-    width: Math.max(320, Math.min(4096, Math.round(width))),
-    height: Math.max(200, Math.min(4096, Math.round(height))),
-  };
-}
-
-/** Avoid forwarding the same negotiated size repeatedly for one helper session. */
-export function remoteDesktopSizeChanged(
-  previous: RemoteDesktopSize | null,
-  next: RemoteDesktopSize,
-): boolean {
-  return previous === null || previous.width !== next.width || previous.height !== next.height;
 }
 
 /**
@@ -186,55 +151,4 @@ export function remoteDesktopPointerPoint(
 ): RemoteDesktopPoint | null {
   if (mapped) return mapped;
   return buttons === 0 ? lastValid : null;
-}
-
-/** Keep the native key state deterministic across repeated browser events. */
-export function remoteDesktopKeyState(
-  pressedKeys: readonly number[],
-  scancode: number,
-  pressed: boolean,
-): number[] {
-  const next = new Set(pressedKeys);
-  if (pressed) next.add(scancode);
-  else next.delete(scancode);
-  return [...next].sort((left, right) => left - right);
-}
-
-/**
- * Coalesce only adjacent move events; preserve click/release ordering and
- * bound memory when a native helper is slower than browser pointer events.
- * Stale motion is disposable. Button transitions are retained whenever a
- * motion item can be evicted, and an explicit release is retained as the
- * final safety event when the queue contains only transitions.
- */
-export function enqueueRemoteDesktopPointer(
-  queue: readonly RemoteDesktopPointerQueueItem[],
-  item: RemoteDesktopPointerQueueItem,
-): RemoteDesktopPointerQueueItem[] {
-  const next = [...queue];
-  const last = next[next.length - 1];
-  if (
-    item.coalescible &&
-    last?.coalescible &&
-    last.command.sessionId === item.command.sessionId &&
-    last.command.buttons === item.command.buttons
-  ) {
-    next[next.length - 1] = item;
-    return next;
-  }
-
-  if (next.length >= MAX_REMOTE_DESKTOP_POINTER_QUEUE_ITEMS) {
-    const staleMotionIndex = next.findIndex(({ coalescible }) => coalescible);
-    if (staleMotionIndex >= 0) {
-      next.splice(staleMotionIndex, 1);
-    } else if (item.coalescible || item.command.buttons !== 0) {
-      return next;
-    } else {
-      // A release is the one transition worth keeping when the queue is
-      // saturated with other transitions: it cannot leave a button pressed.
-      next.shift();
-    }
-  }
-  next.push(item);
-  return next;
 }

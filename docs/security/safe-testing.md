@@ -222,15 +222,12 @@ It does not inspect SSH files, the SSH agent, Keychain entries, or remote
 hosts. The `rsa` crate stays out of the main workspace because of its open
 Marvin timing advisory. RSA keys sign through AWS-LC (ADR 0034).
 
-The isolated RDP candidate has a separate lockfile and is audited separately:
+The helpers have lock files of their own and are audited separately:
 
 ```text
 cargo audit --no-fetch --file tools/rdp-helper/Cargo.lock
+cargo audit --no-fetch --file tools/vnc-helper/Cargo.lock
 ```
-
-At present this intentionally reports `RUSTSEC-2023-0071` through IronRDP's
-pinned `picky` chain; the candidate is therefore not staged into normal
-bundles.
 
 The helper EOF smoke test below emits its native handshake and exits without
 connecting:
