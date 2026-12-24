@@ -161,9 +161,11 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     onTerminalReady(workspaceId, terminal);
 
     const fit = () => {
+      if (disposed || !host.isConnected) return;
       const detached = detachedSizeRef.current;
       if (detached) terminal.resize(detached.cols, detached.rows);
       else if (host.clientWidth > 0 && host.clientHeight > 0) fitAddon.fit();
+      else return;
       const terminalId = terminalIdRef.current;
       if (IS_TAURI && terminalId && remoteProtocol !== "serial") {
         const resizeCommand = `${nativeTerminal(remoteProtocol)}_resize`;
@@ -239,14 +241,14 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         const outputEvent = `${nativeTerminal(remoteProtocol)}://output`;
         const closedEvent = `${nativeTerminal(remoteProtocol)}://closed`;
         unlistenOutput = await listen<TerminalOutputEvent>(outputEvent, (event) => {
-          if (event.payload.terminalId !== terminalIdRef.current) return;
+          if (disposed || event.payload.terminalId !== terminalIdRef.current) return;
           terminal.write(event.payload.data);
           // A shell draws its prompt again after a resize, which is nothing new.
           // shortcut: other output in that second does not mark the tab, tell them apart if that hides a result.
           if (performance.now() - resizedAt > 1000) onOutput(workspaceId);
         });
         unlistenClosed = await listen<TerminalClosedEvent>(closedEvent, (event) => {
-          if (event.payload.terminalId !== terminalIdRef.current) return;
+          if (disposed || event.payload.terminalId !== terminalIdRef.current) return;
           terminalClosed = true;
           const error = remoteSessionCloseError(remoteProtocol, event.payload.reason);
           if (error && !hasReportedRemoteError) terminal.writeln(`\r\n\x1b[38;5;203m${error}\x1b[0m`);
@@ -254,15 +256,16 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         });
         if (remoteProtocol) {
           unlistenSignIn = await listen<{ terminalId: string; message: string }>("terminal://sign-in", ({ payload }) => {
-            if (payload.terminalId === terminalIdRef.current) terminal.writeln(`\r\n\x1b[38;5;203m${sanitizeTerminalErrorDetail(payload.message) ?? ""}\x1b[0m`);
+            if (!disposed && payload.terminalId === terminalIdRef.current) terminal.writeln(`\r\n\x1b[38;5;203m${sanitizeTerminalErrorDetail(payload.message) ?? ""}\x1b[0m`);
           });
         }
         if (remoteProtocol === "ssh") {
           unlistenState = await listen<SshSessionEvent>("ssh://state", (event) => {
+            if (disposed) return;
             updateRemoteState(event.payload.terminalId, event.payload.state, event.payload.error);
           });
           unlistenX11 = await listen<SshX11Event>("ssh://x11", (event) => {
-            if (event.payload.terminalId !== terminalIdRef.current) return;
+            if (disposed || event.payload.terminalId !== terminalIdRef.current) return;
             if (event.payload.state === "failed") {
               const error = sanitizeTerminalErrorDetail(event.payload.error) ?? t("The X11 display is unavailable. Check your local X server.");
               terminal.writeln(`\r\n\x1b[38;5;203m${error}\x1b[0m`);
@@ -271,11 +274,13 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         }
         if (remoteProtocol === "telnet") {
           unlistenState = await listen<TelnetSessionEvent>("telnet://state", (event) => {
+            if (disposed) return;
             updateRemoteState(event.payload.terminalId, event.payload.state, event.payload.error);
           });
         }
         if (remoteProtocol === "serial") {
           unlistenState = await listen<SerialSessionEvent>("serial://state", (event) => {
+            if (disposed) return;
             updateRemoteState(event.payload.terminalId, event.payload.state, event.payload.error);
           });
         }

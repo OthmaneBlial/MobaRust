@@ -46,6 +46,7 @@ export function DetachedTerminal({ id }: { id: string }) {
     let disposed = false;
     let current: DetachedOptions | null = null;
     let drawn = false;
+    let optionsFitFrame: number | null = null;
     const stops: UnlistenFn[] = [];
     const mac = usesMacShortcuts();
     const send = (message: DetachedMessage) => emitTo("main", DETACHED_MESSAGE, { ...message, id });
@@ -72,7 +73,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       setOptions(next);
     };
     const fit = () => {
-      if (!drawn || !host.clientWidth || !host.clientHeight) return;
+      if (disposed || !drawn || !host.isConnected || !host.clientWidth || !host.clientHeight) return;
       fitAddon.fit();
       void send({ kind: "resize", cols: terminal.cols, rows: terminal.rows });
     };
@@ -88,19 +89,19 @@ export function DetachedTerminal({ id }: { id: string }) {
         if (current?.behavior.confirmEveryPaste || shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)) text = await reviewPaste(text, [current?.label ?? t("this terminal")]);
         if (!text || disposed) return;
         await send({ kind: "paste", text });
-        setError(null);
+        if (!disposed) setError(null);
       } catch (reason) {
-        setError(reason instanceof Error ? reason.message : String(reason));
+        if (!disposed) setError(reason instanceof Error ? reason.message : String(reason));
       } finally {
-        terminal.focus();
+        if (!disposed) terminal.focus();
       }
     };
     const copy = async () => {
       try {
         await copyText(terminal.getSelection());
-        setError(null);
+        if (!disposed) setError(null);
       } catch {
-        setError(t("The selection could not be copied."));
+        if (!disposed) setError(t("The selection could not be copied."));
       }
     };
     const removeCopyAndPaste = addCopyAndPaste(terminal, host, { behavior: () => current?.behavior, paste: (source) => void paste(source), copy: () => void copy() });
@@ -155,6 +156,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       try {
         stops.push(
           await listen<DetachedInit>(DETACHED_INIT, ({ payload }) => {
+            if (disposed) return;
             apply(payload.options);
             terminal.reset();
             // The copied screen was laid out at this size; resize only after it is drawn.
@@ -167,21 +169,29 @@ export function DetachedTerminal({ id }: { id: string }) {
               terminal.focus();
             });
           }),
-          await listen<string>(DETACHED_OUTPUT, ({ payload }) => terminal.write(payload)),
+          await listen<string>(DETACHED_OUTPUT, ({ payload }) => {
+            if (!disposed) terminal.write(payload);
+          }),
           await listen<DetachedOptions>(DETACHED_OPTIONS, ({ payload }) => {
+            if (disposed) return;
             apply(payload);
-            window.requestAnimationFrame(fit);
+            if (optionsFitFrame !== null) window.cancelAnimationFrame(optionsFitFrame);
+            optionsFitFrame = window.requestAnimationFrame(() => {
+              optionsFitFrame = null;
+              fit();
+            });
           }),
         );
         if (disposed) stops.forEach((stop) => stop());
         else await send({ kind: "ready" });
       } catch (reason) {
-        setError(String(reason));
+        if (!disposed) setError(String(reason));
       }
     })();
 
     return () => {
       disposed = true;
+      if (optionsFitFrame !== null) window.cancelAnimationFrame(optionsFitFrame);
       stops.forEach((stop) => stop());
       observer.disconnect();
       input.dispose();
@@ -191,6 +201,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       host.removeEventListener("wheel", onWheel, true);
       window.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("keydown", onKeyDown, true);
+      terminalRef.current = undefined;
       terminal.dispose();
     };
   }, [id]);
