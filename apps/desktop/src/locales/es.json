@@ -1648,7 +1648,6 @@
  "Logging": "Registrando",
  "Open. Click to show its tab.": "Abierta. Haz clic para ver su pestaña.",
  "Open in {open} tabs": "Abierta en {open} pestañas",
- "server": "servidor",
  "open in {n} tabs": {
   "one": "abierta en {n} pestaña",
   "many": "abierta en {n} pestañas",

@@ -39,7 +39,7 @@ export function SessionRow({ id, name, detail, type, active, favorite, accent = 
     // A middle click would start scrolling on Windows.
     onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}>
     <button className="session-row-main" onClick={onSelect}>
-      <span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}><SessionIcon name={icon ?? USUAL_ICONS[type] ?? t("server")} size={15} />{open > 0 && <span className="session-open-dot" />}</span>
+      <span className={`session-icon ${type === "LOCAL" ? "local" : "remote"}`}><SessionIcon name={icon ?? USUAL_ICONS[type] ?? "server"} size={15} />{open > 0 && <span className="session-open-dot" />}</span>
       <span className="session-copy"><strong>{name}</strong><small>{detail}</small></span>
       {open > 0 && <span className="visually-hidden">{tn(open, "open", "open in {n} tabs")}</span>}
       {environment && <EnvironmentLabel environment={environment} />}

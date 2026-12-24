@@ -1584,7 +1584,6 @@
  "Logging": "正在记录",
  "Open. Click to show its tab.": "已打开。点击显示其标签页。",
  "Open in {open} tabs": "在 {open} 个标签页中打开",
- "server": "服务器",
  "open in {n} tabs": {
   "other": "在 {n} 个标签页中打开"
  },

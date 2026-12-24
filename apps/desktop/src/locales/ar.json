@@ -1744,7 +1744,6 @@
  "Logging": "التسجيل جارٍ",
  "Open. Click to show its tab.": "مفتوحة. انقر لإظهار تبويبها.",
  "Open in {open} tabs": "مفتوحة في {open} تبويبات",
- "server": "خادم",
  "open in {n} tabs": {
   "zero": "مفتوحة في {n} تبويب",
   "one": "مفتوحة في تبويب واحد",

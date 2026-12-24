@@ -810,7 +810,7 @@ protocol, the session editor, the palette and the panels, and looked for text th
 and for labels that did not fit. In Arabic the window ran from right to left, and terminals, code
 and addresses did not.
 
-A test compares the source with the eight files: 2,426 texts, with every plural form and value.
+A test compares the source with the eight files: 2,425 texts, with every plural form and value.
 
 Not tested: the translations by native speakers, languages on macOS and Windows, and a screen
 reader.

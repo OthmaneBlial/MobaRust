@@ -1616,7 +1616,6 @@
  "Logging": "Protokoll läuft",
  "Open. Click to show its tab.": "Offen. Klicken, um den Tab zu zeigen.",
  "Open in {open} tabs": "In {open} Tabs offen",
- "server": "Server",
  "open in {n} tabs": {
   "one": "in {n} Tab offen",
   "other": "in {n} Tabs offen"

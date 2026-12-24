@@ -1648,7 +1648,6 @@
  "Logging": "Journal actif",
  "Open. Click to show its tab.": "Ouverte. Cliquez pour voir son onglet.",
  "Open in {open} tabs": "Ouverte dans {open} onglets",
- "server": "serveur",
  "open in {n} tabs": {
   "one": "ouverte dans {n} onglet",
   "many": "ouverte dans {n} onglets",

@@ -4582,7 +4582,7 @@ function VirtualRows({ items }: { items: VirtualItem[] }) {
   const start = firstVisible(view.top - VIRTUAL_OVERSCAN_PX);
   const end = Math.min(items.length, firstVisible(view.top + view.height + VIRTUAL_OVERSCAN_PX) + 1);
   return <div ref={hostRef} className="virtual-rows" style={{ height: offsets[items.length] }}>
-    {items.slice(start, end).map((item, index) => <div key={item.key} className="virtual-row" style={{ top: offsets[start + index], height: item.height, paddingLeft: item.depth * 10 }}>{item.node}</div>)}
+    {items.slice(start, end).map((item, index) => <div key={item.key} className="virtual-row" style={{ top: offsets[start + index], height: item.height, paddingInlineStart: item.depth * 10 }}>{item.node}</div>)}
   </div>;
 }
 
