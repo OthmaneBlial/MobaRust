@@ -1,12 +1,16 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>MobaRust social card source</title><meta name="robots" content="noindex"><link rel="stylesheet" href="styles.css">
 <style>
-body{width:1200px;height:630px;overflow:hidden;background:var(--panel);position:relative}
-.mark{position:absolute;left:64px;top:52px;display:flex;align-items:center;gap:16px;font-size:38px;font-weight:600;letter-spacing:-.03em}
-h1{position:absolute;left:64px;top:148px;width:980px;font-size:72px}
-.shot{position:absolute;left:64px;top:338px;width:1072px}
+body{width:1200px;height:630px;overflow:hidden;position:relative;background:radial-gradient(110% 90% at 50% 0,var(--alu-high),var(--alu) 60%,var(--alu-low))}
+.brand{position:absolute;left:60px;top:52px;gap:16px;font-size:38px}
+h1{position:absolute;left:60px;top:166px;width:520px;font-size:76px;letter-spacing:-.045em}
+p{position:absolute;left:62px;bottom:56px;font-size:25px;color:var(--soft)}
+.board{position:absolute;right:52px;top:52px;width:560px;height:526px;display:grid;grid-template-columns:repeat(4,1fr);place-items:center;padding:26px}
+.board .lamp{--d:52px;box-shadow:0 0 0 3px #101112,0 0 0 5px #4a4d52,0 4px 7px 4px rgb(0 0 0/.45)}
 </style></head><body>
-<div class="mark"><img src="favicon.svg" width="60" height="60" alt="">MobaRust</div>
-<h1>Take your MobaXterm sessions to any computer</h1>
-<div class="shot"><img src="media/workspace-dark.webp" alt=""></div>
+<div class="brand"><img src="favicon.svg" width="58" height="58" alt="">MobaRust</div>
+<h1>One of these servers is wrong.<br>Which one?</h1>
+<p>Free SSH app for Mac, Windows and Linux</p>
+<div class="board"></div>
+<script>document.querySelector(".board").innerHTML=[...Array(16).keys()].map((i)=>`<span class="lamp" data-on="${i===9?"red":"green"}"></span>`).join("")</script>
 </body></html>

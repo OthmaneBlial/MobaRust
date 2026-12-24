@@ -1,71 +1,70 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:04.500
-If you manage servers on Windows, you probably use MobaXterm.
+00:00:01.300 --> 00:00:03.544
+It's two forty-seven in the morning.
 
-00:00:04.780 --> 00:00:08.510
-Then you move to a Mac, or to Linux, and it isn't there.
+00:00:03.564 --> 00:00:05.285
+One of your servers is wrong.
 
-00:00:09.200 --> 00:00:10.880
-This is MobaRust.
+00:00:05.305 --> 00:00:06.874
+You don't know which one.
 
-00:00:10.970 --> 00:00:15.130
-It's free, it's open source, and it runs on all three.
+00:00:07.285 --> 00:00:09.448
+You could open a window... and another...
 
-00:00:15.820 --> 00:00:17.660
-Start by bringing your sessions.
+00:00:09.468 --> 00:00:10.700
+and another.
 
-00:00:17.980 --> 00:00:21.710
-Export them from MobaXterm, and open the file here.
+00:00:11.392 --> 00:00:14.075
+Or, you open one folder.
 
-00:00:21.890 --> 00:00:24.710
-You see every server before anything is saved.
+00:00:16.522 --> 00:00:18.452
+MobaRust connects to all of them,
 
-00:00:24.980 --> 00:00:28.220
-Your folders come along, and so do your key names.
+00:00:18.472 --> 00:00:20.436
+and checks every key.
 
-00:00:28.500 --> 00:00:30.270
-Passwords are never read.
+00:00:21.283 --> 00:00:24.860
+Now, ask twenty-four servers one question.
 
-00:00:30.960 --> 00:00:34.060
-Now, open a whole folder with one click.
+00:00:26.810 --> 00:00:28.311
+Twenty-three agree.
 
-00:00:34.390 --> 00:00:35.360
-Eight servers.
+00:00:28.613 --> 00:00:29.695
+One doesn't.
 
-00:00:35.970 --> 00:00:41.190
-The first time, MobaRust shows you their fingerprints and asks once.
+00:00:30.435 --> 00:00:32.644
+Open its files, right next to the terminal.
 
-00:00:41.850 --> 00:00:46.130
-After that, if a key ever changes, it refuses to connect.
+00:00:32.664 --> 00:00:33.885
+Fix the line.
 
-00:00:46.790 --> 00:00:49.410
-Your files sit right next to the terminal.
+00:00:35.032 --> 00:00:37.693
+This is production, so it asks first.
 
-00:00:49.770 --> 00:00:55.050
-Double-click a config file, change it, and save it straight back to the server.
+00:00:37.916 --> 00:00:39.903
+And... it's green.
 
-00:00:55.970 --> 00:00:57.690
-Need the same command everywhere?
+00:00:41.601 --> 00:00:45.865
+Terminals. Files. Tunnels. Remote desktops.
 
-00:00:58.020 --> 00:01:00.130
-Turn on broadcast, and type it once.
+00:00:45.885 --> 00:00:48.338
+Serial consoles. One window.
 
-00:01:00.510 --> 00:01:01.850
-Four servers answer.
+00:00:48.358 --> 00:00:51.622
+On Mac, Windows, and Linux.
 
-00:01:02.090 --> 00:01:04.190
-Work in the dark, or in the light.
+00:00:52.326 --> 00:00:55.764
+Coming from MobaXterm? Bring your sessions.
 
-00:01:04.520 --> 00:01:06.910
-There's no account, and no cloud.
+00:00:56.437 --> 00:00:58.751
+It's free. It's open source.
 
-00:01:07.350 --> 00:01:09.880
-Your servers stay on your computer.
+00:00:58.771 --> 00:01:00.851
+And there's no account.
 
-00:01:10.580 --> 00:01:11.530
+00:01:01.542 --> 00:01:02.774
 MobaRust.
 
-00:01:12.040 --> 00:01:15.370
-Import your sessions, and see if you miss anything.
-
+00:01:03.299 --> 00:01:04.926
+Go back to sleep.

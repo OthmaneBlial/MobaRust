@@ -1,88 +1,98 @@
 <div align="center">
 
-<img src="apps/desktop/src-tauri/icons/icon.svg" alt="" width="88" />
+<img src="apps/desktop/src-tauri/icons/icon.svg" alt="" width="112" />
 
 # MobaRust
 
-**Take your MobaXterm sessions to any computer.**
+### One of your servers is wrong. Find it, fix it, go back to sleep.
 
-A free, open-source app for SSH, remote files and tunnels on macOS, Windows and Linux.
+A free, open-source SSH app for Mac, Windows and Linux.<br>
+Terminals, files, tunnels and remote desktops in one window. Your MobaXterm sessions can come too.
 
-[**Download**](#download) · [**Watch the film (77 seconds)**](https://othmaneblial.github.io/MobaRust/#film) · [**Docs**](https://othmaneblial.github.io/MobaRust/docs.html)
+[**Download**](#download) &nbsp;·&nbsp; [**Watch the film**](https://othmaneblial.github.io/MobaRust/#film) &nbsp;·&nbsp; [**Try the panel**](https://othmaneblial.github.io/MobaRust/) &nbsp;·&nbsp; [**Docs**](https://othmaneblial.github.io/MobaRust/docs.html)
 
-<a href="https://othmaneblial.github.io/MobaRust/#film"><img src="site/media/workspace-dark.webp" alt="MobaRust with a server list on the left, a terminal in the middle and remote files on the right" width="100%" /></a>
+<a href="https://othmaneblial.github.io/MobaRust/#film"><img src="site/media/preview.webp" alt="Silent preview of the film: a folder opens, 24 lamps turn green, one command goes to every server, web-14 answers timeout = 3, and after the fix all lamps are green" width="100%" /></a>
+
+<sub>The real app with 24 test servers. The film has sound and takes 68 seconds. It shows the code in this repository, which is newer than version 0.3.0.</sub>
 
 </div>
 
-## Switch from MobaXterm
+## It is 02:47
+
+The shop is slow. You have 24 servers, and one of them has the wrong setting.
+
+<table>
+<tr>
+<td width="50%" valign="top"><strong>02:47 · Open the folder</strong> 🟢<br>One click connects to every server in it.<br><br><img src="site/media/open.webp" alt="MobaRust connecting to a folder of 24 servers, 12 are connected" /></td>
+<td width="50%" valign="top"><strong>02:49 · Ask them one thing</strong> 🟡<br>Equal answers are put together. The odd one stands alone.<br><br><img src="site/media/result.webp" alt="23 servers answer timeout = 30 and web-14 answers timeout = 3" /></td>
+</tr>
+<tr>
+<td valign="top"><strong>02:50 · Fix the line</strong> 🟢<br>Files sit next to the terminal. Change one and save it back.<br><br><img src="site/media/editor.webp" alt="app.conf open in the built-in editor with timeout = 30" /></td>
+<td valign="top"><strong>02:50 · Think for a second</strong> 🟡<br>A server marked Production asks before a file is replaced.<br><br><img src="site/media/ask.webp" alt="A question before saving: Production, are you sure?" /></td>
+</tr>
+</table>
+
+🟢 in version 0.3.0 &nbsp; 🟡 in the code here, and in the next version
+
+## Bring your MobaXterm sessions
 
 1. In MobaXterm, right-click your sessions folder and export it.
-2. In MobaRust, choose **Manage → Import from MobaXterm, PuTTY, SecureCRT or CSV** and open the file.
+2. In MobaRust, use the menu above the session list, choose the MobaXterm import and open the file.
 3. Check the list, then import it. Your folders come along. Passwords are never read.
 4. Click a server. The first time, compare its fingerprint and choose **Trust and connect**.
 
-<img src="site/media/import.webp" alt="Import preview listing 27 sessions with their folders, addresses and keys" width="100%" />
+<img src="site/media/import.webp" alt="The import window with 13 sessions, their folders and addresses, before anything is saved" width="100%" />
 
-The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gateways and common problems.
+The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gateways and common problems. PuTTY, SecureCRT and CSV files work too 🟡.
 
-## What you can do
+## What is in the window
 
-| | |
-| --- | --- |
-| **Open a whole folder** | Connect to every server in a folder with one click. Retry the ones that fail. |
-| **Edit remote files** | Files sit next to the terminal and follow its `cd`. Double-click one, change it and save it back. |
-| **Copy whole selections** | Choose many files and folders, copy them in one go and say once what happens to names in use. MobaRust compares SHA-256 sums afterwards and keeps dates and permissions. |
-| **Two-panel file manager** | This computer on the left, the server on the right, over the open connection. `F5` copies, `F6` changes sides. |
-| **Servers without SFTP** | Browse and copy through SCP by itself, with the terminal still open. |
-| **Your own editor** | Open a server file in the editor you know. MobaRust asks before it uploads a save, and warns when the server copy changed. |
-| **Drag files out** | Drop server files on the desktop or in another program. |
-| **FTP and FTPS** | Servers that offer nothing else open in the same file manager. FTPS is the default, unknown certificates are shown before you type a password, and plain FTP is marked "Not encrypted". |
-| **Use a serial console** | Presets for Cisco, Juniper, Arista and FortiGate, BREAK, local echo and line endings. Clear messages when the port is busy or unplugged. |
-| **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
-| **Broadcast a command** | Pick several terminals and type once. Escape stops it. Each pane says whether it receives. |
-| **Know where you are** | Mark sessions or folders as Production, Staging, Lab or your own name. The name is on the pane, the tab and the list. Production asks before you paste, broadcast, close, reconnect, delete or replace a file. |
-| **Who and where** | The status bar names the user, the server and the folder of the pane you type in. `Mod+Shift+L` shows it large, with jump hosts and the proxy. |
-| **Keep a set of tabs** | Save tabs, splits and names as a workspace. Open it later with every tab connected, or waiting until you need it. |
-| **Arrange tabs** | Drag a tab beside another one and back. Splits stay together. Pin and color tabs, or open up to nine sessions as one grid. |
-| **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |
-| **Compare servers** | See CPU, memory and disk for every open SSH connection. Click a value to go to its terminal. It follows a second `ssh` inside a tab, and shows results from Nagios, Icinga 2, Splunk, PRTG scripts and Netdata. Add your Splunk or PRTG server to see its alerts too. |
-| **Use your password manager** | Sign in with passwords from Bitwarden, Vaultwarden, 1Password or KeePassXC. |
-| **One login, many sessions** | Save a login once. A new password or user name applies to every session that uses it. |
-| **See errors at once** | Color errors, warnings and addresses in the output, with sets for Linux logs and network devices and your own rules. Off until you turn it on. |
-| **Reuse a command** | `Mod+Shift+H` lists what you typed in every tab. Choosing one puts it at the prompt without running it. The list is only in memory and never holds hidden input. |
-| **Choose fonts and colors** | Any installed fixed-width font, or font files in the `fonts` folder of a portable copy. Built-in color schemes, your own, and imports from iTerm2 and Windows Terminal, also for one session. Two high-contrast themes for the whole window. |
-| **Work in your language** | English, French, German, Spanish, Brazilian Portuguese, Russian, Ukrainian, Simplified Chinese and Arabic, which runs from right to left. The translations are new: [corrections are welcome](CONTRIBUTING.md#correct-a-translation). |
-| **Copy from a server** | Let vim or tmux on a server copy to your clipboard. Off until you allow it, and no program can read your clipboard. |
-| **Find your commands** | Jump from prompt to prompt, see which command failed and copy the output of the last one. Needs a few lines in your [shell setup](docs/shell-integration.md). |
-| **See new output** | A tab that printed something while you were elsewhere gets a ring around its lamp and a brighter title until you open it. |
-| **Use your shell** | bash, zsh, fish, Nushell, PowerShell 7, cmd, WSL, Git Bash, MSYS2 and Cygwin. MobaRust lists the ones you have, and you choose the one new terminals open. |
-| **Search a terminal** | Find text or a regular expression in everything a terminal still holds. Each match is marked and counted, also in new output. |
-| **Open links** | Point at a link to see where it goes, Ctrl+click or Cmd+click to open it. MobaRust asks when the text names another site. |
-| **Copy and paste as you like** | With a right click, a middle click, or Ctrl+C and Ctrl+V. The menu has both too. |
-| **Paste safely** | See pasted lines before they are sent, with hidden characters named. Edit or remove lines first. |
-| **Keep a log** | Write every terminal, or only the servers you choose, to a text or HTML file. Off until you turn it on. |
-| **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. Keep them in a session, or on their own so that they start with the app. |
-| **Run a command everywhere** | See the exact command and servers first, try one, then the rest. Equal results are grouped, and the differences are shown. |
-| **Let an AI tool help** | Claude Code, OpenCode and others can ask for a command on a server you allowed for a while. You see each command and decide. Off by default, never for production. [Set it up](docs/ai-tools.md) |
-| **Check the network** | Ping, traceroute, ports, DNS records, TLS certificates, Wake-on-LAN and a subnet calculator. |
-| **Connect through a proxy** | SOCKS5, HTTP, or a program such as `cloudflared`, also before a jump host. |
-| **SSH keys and known hosts** | See, create and copy keys, and add one to a server you are connected to. Find and remove known servers. |
-| **SSH certificates and agent** | Uses `<key>-cert.pub` next to a key and shows who it is for and until when. Can forward the agent to a server, off by default. |
-| **Old devices and slow lines** | Five switches for old SSH algorithms, off by default and shown in the tab. Compression per session. |
-| **X11 forwarding** | Finds XQuartz, Xorg, XWayland, WSLg or VcXsrv. Programs on the server get limited access unless you allow more. Off by default. |
-| **Stay connected on the move** | Run the terminal of a session over Mosh, which survives a change of network. Uses the Mosh you installed. |
-| **Web pages of devices** | Save the page of a switch, firewall or server controller and open it in a tab of its own, also through an SSH session. The page cannot use MobaRust, stays on its host and shows you a certificate nobody signed. |
-| **Remote desktops** | Windows, Linux and VNC screens in a tab, also through an SSH session. The screen follows the size of the tab, with text and files over the clipboard when you allow it, and full screen. MobaRust checks the certificate before it sends your password. |
-| **After the sign-in** | Run a command instead of the shell, open a root shell, or answer the questions of a router step by step with saved secrets (SSH, Telnet, serial). |
-| **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
-| **Hear about new versions** | MobaRust looks once a day in one small signed file on GitHub and sends nothing about you. Install it when you close the app, skip it, or turn the check off. |
-| **Stay safe** | MobaRust refuses to connect when a known server's key changes. |
+<img src="site/media/terminals.webp" alt="Four terminals in a grid in the light theme, with the files of a server beside them" width="100%" />
 
-<img src="site/media/broadcast.webp" alt="Four terminals in a grid, each showing the result of the same command" width="100%" />
+### Terminals
+
+- **Arrange them.** 🟢 Tabs, splits, zoom, and a window of its own for another screen. 🟡 Up to nine sessions in one grid, pinned and colored tabs, and workspaces that open a whole set again.
+- **Type in several at once.** 🟢 Pick the terminals and type. Escape stops it. 🟡 Each pane says whether it receives.
+- **Find what you saw.** 🟢 Search the terminal. 🟡 Regular expressions with every match counted, jumps from prompt to prompt ([setup](docs/shell-integration.md)), colored errors, and a list of what you typed (`Mod+Shift+H`), kept only in memory.
+- **Paste without surprises.** 🟡 See the lines first, with hidden characters named.
+- **Use your shell.** 🟡 bash, zsh, fish, Nushell, PowerShell 7, cmd, WSL, Git Bash, MSYS2 and Cygwin.
+- **Make it yours.** 🟢 Dark and light. 🟡 High contrast, any fixed-width font, color schemes, also from iTerm2 and Windows Terminal, and nine languages. [Corrections are welcome](CONTRIBUTING.md#correct-a-translation).
+
+### Files
+
+- **Beside the terminal.** 🟢 SFTP and SCP, whole folders, progress and cancel. Double-click a file to change it.
+- **Two panels.** 🟡 This computer on the left, the server on the right. `F5` copies, `F6` changes sides.
+- **Copies you can trust.** 🟡 Broken copies resume, SHA-256 sums are compared, dates and permissions are kept.
+- **Your own editor.** 🟡 MobaRust asks before it uploads a save, and warns when the copy on the server changed.
+- **More ways in.** 🟡 FTP and FTPS, `sz` and `rz`, servers with SCP only, and dragging files out to the desktop.
+
+### Many servers
+
+- **A folder in one click.** 🟢 Four connections at a time. Retry the ones that fail.
+- **One command everywhere.** 🟡 See the exact command and the servers first, try one, then the rest. Equal results are grouped.
+- **One overview.** 🟢 Processor, memory and disk of a server. 🟡 All open servers side by side, with alerts from Nagios, Icinga 2, Splunk, PRTG and Netdata.
+- **Know where you are.** 🟡 Mark servers as Production, Staging, Lab or your own name. Production asks before you paste, broadcast, close or replace. `Mod+Shift+L` shows the server name large.
+
+### Connections
+
+- **SSH.** 🟢 Passwords, RSA, Ed25519, ECDSA and PuTTY `.ppk` keys, agents, jump hosts and X11 forwarding to a server you install. 🟡 Certificates, agent forwarding, Mosh, proxies such as `cloudflared`, and old algorithms by choice.
+- **Tunnels.** 🟢 Local, remote and SOCKS5. 🟡 In a session, or on their own so that they start with the app.
+- **Remote desktops.** 🟡 Windows, Linux and VNC screens in a tab, also through SSH, with clipboard, files and full screen.
+- **Serial and Telnet.** 🟢 Basic consoles. 🟡 Presets for Cisco, Juniper, Arista and FortiGate, BREAK, and a clear message when the port is busy.
+- **Web pages of devices.** 🟡 The page of a switch or firewall in a closed tab of its own, also through SSH.
+- **Network tools.** 🟢 Ping, traceroute and ports. 🟡 DNS, TLS certificates, Wake-on-LAN and subnets.
+
+### Safety
+
+- **A changed key stops the connection.** 🟢 Always.
+- **Secrets stay in the keychain.** 🟢 Never in a file. 🟡 Or in an encrypted vault you can carry, or read from Bitwarden, Vaultwarden, 1Password or KeePassXC.
+- **One login, many sessions.** 🟡 A new password applies to every session that uses it.
+- **Anything that opens a door is off.** 🟡 Agent forwarding, clipboard access for servers, session logs and AI tools wait until you turn them on.
+- **AI tools have to ask.** 🟡 Claude Code, OpenCode and others can propose a command on a server you allowed for a while. You see each one and decide. Never for production. [Set it up](docs/ai-tools.md)
 
 ## Can you delete MobaXterm?
 
-If you mostly use SSH and file transfers, try MobaRust for a week. Keep MobaXterm for now if you need:
+If you mostly use SSH and file transfers, try MobaRust next to it for a week. Keep MobaXterm for now if you need:
 
 - sound from a remote desktop
 - a built-in X server (MobaRust forwards X11 to one you install, such as XQuartz)
@@ -92,6 +102,8 @@ If you mostly use SSH and file transfers, try MobaRust for a week. Keep MobaXter
 MobaRust is a preview. Most hands-on testing so far has been on a Mac, and on Linux in a container. The newest parts were only compiled on Windows, not tried there. The [test matrix](docs/TEST_MATRIX.md) lists what was checked on each system.
 
 ## Download
+
+Free, no account, no paid edition.
 
 | Your computer | Version 0.3.0 |
 | --- | --- |
