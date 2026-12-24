@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 /** One command on many servers: order, grouping and export. No connections here. */
 export type HostOutput = { stdout: string; stderr: string; exitCode: number | null; signal?: string | null; truncated: boolean; timedOut: boolean; durationMs: number };
 export type HostRun = { id: string; state: "waiting" | "running" | "done" | "failed" | "skipped"; output?: HostOutput; /** Why no output came. */ error?: string };
@@ -37,12 +39,12 @@ export async function runOnHosts(ids: string[], { atOnce, stopOnFailure, signal,
 
 /** How a host ended, in a few words. */
 export function outcome({ state, output, error }: HostRun): string {
-  if (state === "skipped") return "Not run";
-  if (state === "failed") return error ?? "Failed";
-  if (!output) return state === "running" ? "Running" : "Waiting";
-  if (output.timedOut) return "Stopped at the time limit";
-  if (output.signal) return `Ended by ${output.signal}`;
-  return output.exitCode === null ? "Ended without a status" : output.exitCode === 0 ? "OK" : `Exit code ${output.exitCode}`;
+  if (state === "skipped") return t("Not run");
+  if (state === "failed") return error ?? t("Failed");
+  if (!output) return state === "running" ? t("Running") : t("Waiting");
+  if (output.timedOut) return t("Stopped at the time limit");
+  if (output.signal) return t("Ended by {signal}", { signal: output.signal });
+  return output.exitCode === null ? t("Ended without a status") : output.exitCode === 0 ? "OK" : t("Exit code {exitCode}", { exitCode: output.exitCode });
 }
 
 export type ResultGroup = { outcome: string; good: boolean; ids: string[]; output?: HostOutput };

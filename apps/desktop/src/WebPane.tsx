@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ExternalLink, Lock, LockOpen, RefreshCw, ShieldC
 import { IS_TAURI } from "./runtime";
 import type { TerminalStatus } from "./workspace-terminal";
 import { type PageEvent, type WebOptions, hostOf, pagePlace, webAddress } from "./web-session";
+import { t } from "./i18n.ts";
 
 type Stop = Extract<PageEvent, { event: "certificate" | "failed" | "signIn" }>;
 
@@ -11,7 +12,7 @@ type Stop = Extract<PageEvent, { event: "certificate" | "failed" | "signIn" }>;
 const COVERS = 'dialog[open], [role="menu"], [role="dialog"], [role="listbox"]';
 const NOTES = ".workspace-notice, .workspace-error";
 
-const toneOf = (address: string, trusted: boolean) => !address.startsWith("https:") ? { icon: LockOpen, text: "Not encrypted", className: "web-plain" } : trusted ? { icon: ShieldCheck, text: "Certificate trusted by you", className: "web-trusted" } : { icon: Lock, text: "Encrypted", className: "" };
+const toneOf = (address: string, trusted: boolean) => !address.startsWith("https:") ? { icon: LockOpen, text: t("Not encrypted"), className: "web-plain" } : trusted ? { icon: ShieldCheck, text: t("Certificate trusted by you"), className: "web-trusted" } : { icon: Lock, text: t("Encrypted"), className: "" };
 
 export function WebPane({ workspaceId, web, onOpenTunnel, onCloseTunnel, onStatusChange, onTitle, onTrusted, onNotice }: {
   workspaceId: string;
@@ -64,7 +65,7 @@ export function WebPane({ workspaceId, web, onOpenTunnel, onCloseTunnel, onStatu
       } else if (event.event === "blocked") {
         setBlocked(event.address);
       } else if (event.event === "saved") {
-        callbacks.current.onNotice(event.ok ? `Saved ${event.name || "the file"} in Downloads.` : "The file could not be saved.");
+        callbacks.current.onNotice(event.ok ? t("Saved {name} in Downloads.", { name: event.name || t("the file") }) : t("The file could not be saved."));
       } else if (event.event === "left") {
         void invoke("web_go", { id, step: "leave" }).catch(() => undefined);
         field.current?.focus();
@@ -163,39 +164,34 @@ export function WebPane({ workspaceId, web, onOpenTunnel, onCloseTunnel, onStatu
   const Tone = tone.icon;
   return <div className="web-pane" onKeyDown={(event) => { if (event.key === "F6") { event.preventDefault(); focusPage(); } }}>
     <form className="web-bar" onSubmit={go}>
-      <button type="button" className="icon-button" aria-label="Back" title="Back" disabled={!pageId} onClick={() => void call("web_go", { step: "back" })}><ArrowLeft size={15} /></button>
-      <button type="button" className="icon-button" aria-label="Forward" title="Forward" disabled={!pageId} onClick={() => void call("web_go", { step: "forward" })}><ArrowRight size={15} /></button>
-      <button type="button" className="icon-button" aria-label="Load the page again" title="Load the page again" onClick={() => stop || !pageId ? retry() : void call("web_go", { step: "reload" })}><RefreshCw size={14} className={loading ? "spin" : undefined} /></button>
+      <button type="button" className="icon-button" aria-label={t("Back")} title={t("Back")} disabled={!pageId} onClick={() => void call("web_go", { step: "back" })}><ArrowLeft size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("Forward")} title={t("Forward")} disabled={!pageId} onClick={() => void call("web_go", { step: "forward" })}><ArrowRight size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("Load the page again")} title={t("Load the page again")} onClick={() => stop || !pageId ? retry() : void call("web_go", { step: "reload" })}><RefreshCw size={14} className={loading ? "spin" : undefined} /></button>
       <span className={`web-tone ${tone.className}`} title={tone.text}><Tone size={13} aria-hidden="true" /><span>{tone.text}</span></span>
-      <input ref={field} aria-label="Address of the page" value={typed ?? address} onChange={(event) => setTyped(event.target.value)} onBlur={() => setTyped((text) => text === address ? null : text)} onKeyDown={(event) => { if (event.key === "Escape") setTyped(null); }} autoComplete="off" autoCapitalize="off" spellCheck={false} />
-      <button type="button" className="icon-button" aria-label="Open in your browser" title={web.through ? "Open in your browser, without the SSH session" : "Open in your browser"} onClick={() => void invoke("open_link", { url: address }).catch((error) => onNotice(String(error)))}><ExternalLink size={14} /></button>
+      <input ref={field} aria-label={t("Address of the page")} value={typed ?? address} onChange={(event) => setTyped(event.target.value)} onBlur={() => setTyped((text) => text === address ? null : text)} onKeyDown={(event) => { if (event.key === "Escape") setTyped(null); }} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+      <button type="button" className="icon-button" aria-label={t("Open in your browser")} title={web.through ? t("Open in your browser, without the SSH session") : t("Open in your browser")} onClick={() => void invoke("open_link", { url: address }).catch((error) => onNotice(String(error)))}><ExternalLink size={14} /></button>
     </form>
     {blocked && <div className="web-blocked" role="alert">
-      <span>This page wants to open <strong>{hostOf(blocked)}</strong>{blocked.startsWith("http:") && " without encryption"}. <small title={blocked}>{blocked}</small></span>
-      {/^https?:/.test(blocked) && <button type="button" className="outline-button" onClick={() => { setBlocked(null); void call("web_load", { address: blocked }); }}>Open it here</button>}
-      <button type="button" className="outline-button" onClick={() => { setBlocked(null); focusPage(); }}>Stay on this page</button>
+      <span>{blocked.startsWith("http:") ? t("This page wants to open {blocked} without encryption.", { blocked: hostOf(blocked) }) : t("This page wants to open {blocked}.", { blocked: hostOf(blocked) })} <small title={blocked}>{blocked}</small></span>
+      {/^https?:/.test(blocked) && <button type="button" className="outline-button" onClick={() => { setBlocked(null); void call("web_load", { address: blocked }); }}>{t("Open it here")}</button>}
+      <button type="button" className="outline-button" onClick={() => { setBlocked(null); focusPage(); }}>{t("Stay on this page")}</button>
     </div>}
-    <div ref={place} className="web-place" tabIndex={stop ? -1 : 0} role="group" aria-label="The page. Press F6 to leave it." onFocus={(event) => { if (event.target === event.currentTarget) focusPage(); }}>
-      {stop?.event === "certificate" ? <Certificate refused={stop} onTrust={() => trust(stop)} onAgain={retry} />
-        : stop?.event === "failed" ? <div className="web-card" role="alert"><strong>The page did not open</strong><p>{stop.message}</p><div><button type="button" className="primary-button" onClick={retry}>Try again</button></div></div>
-        : stop?.event === "signIn" ? <SignIn key={stop.question} asked={stop} onAnswer={(login) => { setStop(null); void invoke("web_sign_in", { question: stop.question, login }).catch((error) => onNotice(String(error))); }} />
-        : <p className="web-waiting">{pageId ? "" : web.through ? "Opening the page through the SSH session…" : "Opening the page…"}</p>}
+    <div ref={place} className="web-place" tabIndex={stop ? -1 : 0} role="group" aria-label={t("The page. Press F6 to leave it.")} onFocus={(event) => { if (event.target === event.currentTarget) focusPage(); }}>
+      {stop?.event === "certificate" ? <Certificate refused={stop} onTrust={() => trust(stop)} onAgain={retry} /> : stop?.event === "failed" ? <div className="web-card" role="alert"><strong>{t("The page did not open")}</strong><p>{stop.message}</p><div><button type="button" className="primary-button" onClick={retry}>{t("Try again")}</button></div></div> : stop?.event === "signIn" ? <SignIn key={stop.question} asked={stop} onAnswer={(login) => { setStop(null); void invoke("web_sign_in", { question: stop.question, login }).catch((error) => onNotice(String(error))); }} /> : <p className="web-waiting">{pageId ? "" : web.through ? t("Opening the page through the SSH session…") : t("Opening the page…")}</p>}
     </div>
   </div>;
 }
 
 function Certificate({ refused, onTrust, onAgain }: { refused: Extract<PageEvent, { event: "certificate" }>; onTrust: () => void; onAgain: () => void }) {
   return <div className="web-card" role="alert">
-    <strong>{refused.changed ? "The certificate of this device changed" : "This computer does not trust the certificate"}</strong>
-    <p>{refused.changed
-      ? <>{hostOf(refused.address)} shows another certificate than the one you trusted. Someone may be reading along. MobaRust did not open the page.</>
-      : <>{hostOf(refused.address)}: {refused.reason}. This is usual for a device with its own certificate. Compare the fingerprint with the one the device shows on its console.</>}</p>
-    <span>Fingerprint (SHA-256)</span>
+    <strong>{refused.changed ? t("The certificate of this device changed") : t("This computer does not trust the certificate")}</strong>
+    <p>{refused.changed ? <>{t("{address} shows another certificate than the one you trusted. Someone may be reading along. MobaRust did not open the page.", { address: hostOf(refused.address) })}</> : <>{t("{address}: {reason}. This is usual for a device with its own certificate. Compare the fingerprint with the one the device shows on its console.", { address: hostOf(refused.address), reason: refused.reason })}</>}</p>
+    <span>{t("Fingerprint (SHA-256)")}</span>
     <code>{refused.fingerprint}</code>
     <div>
-      {refused.changed ? <button type="button" className="outline-button" onClick={onAgain}>Try again</button> : <button type="button" className="primary-button" onClick={onTrust}>Trust this certificate</button>}
+      {refused.changed ? <button type="button" className="outline-button" onClick={onAgain}>{t("Try again")}</button> : <button type="button" className="primary-button" onClick={onTrust}>{t("Trust this certificate")}</button>}
     </div>
-    <p>{refused.changed ? "Did the owner replace it? Edit the saved session, open Connection and press Forget it." : "MobaRust will then accept only this certificate for this device."}</p>
+    <p>{refused.changed ? t("Did the owner replace it? Edit the saved session, open Connection and press Forget it.") : t("MobaRust will then accept only this certificate for this device.")}</p>
   </div>;
 }
 
@@ -203,11 +199,11 @@ function SignIn({ asked, onAnswer }: { asked: Extract<PageEvent, { event: "signI
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   return <form className="web-card" onSubmit={(event) => { event.preventDefault(); onAnswer({ user, password }); }}>
-    <strong>{asked.host} asks for a name and password</strong>
-    {asked.again && <p role="alert">The device refused the last ones.</p>}
-    {asked.realm && <p>It says: “{asked.realm}”</p>}
-    <label>User name<input autoFocus value={user} onChange={(event) => setUser(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} /></label>
-    <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" /></label>
-    <div><button type="submit" className="primary-button">Sign in</button><button type="button" className="outline-button" onClick={() => onAnswer(null)}>Cancel</button></div>
+    <strong>{t("{host} asks for a name and password", { host: asked.host })}</strong>
+    {asked.again && <p role="alert">{t("The device refused the last ones.")}</p>}
+    {asked.realm && <p>{t("It says: “{realm}”", { realm: asked.realm })}</p>}
+    <label>{t("User name")}<input autoFocus value={user} onChange={(event) => setUser(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} /></label>
+    <label>{t("Password")}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" /></label>
+    <div><button type="submit" className="primary-button">{t("Sign in")}</button><button type="button" className="outline-button" onClick={() => onAnswer(null)}>{t("Cancel")}</button></div>
   </form>;
 }

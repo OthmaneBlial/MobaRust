@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 /** A part of the remote screen, and the size of the whole one. */
 export type RemoteFramebuffer = { width: number; height: number; x: number; y: number; areaWidth: number; areaHeight: number; pixels: Uint8ClampedArray<ArrayBuffer> };
 
@@ -5,7 +7,7 @@ const HEADER = 18;
 
 export function decodeRemoteFramebuffer(data: ArrayBuffer): RemoteFramebuffer {
   const view = new DataView(data);
-  const invalid = () => new Error("The remote desktop sent an invalid framebuffer.");
+  const invalid = () => new Error(t("The remote desktop sent an invalid framebuffer."));
   if (data.byteLength < HEADER || view.getUint32(0) !== 0x4d524642 || view.getUint16(4) !== 3) throw invalid();
   const [width, height, x, y, areaWidth, areaHeight] = [6, 8, 10, 12, 14, 16].map((offset) => view.getUint16(offset)) as [number, number, number, number, number, number];
   if (!areaWidth || !areaHeight || x + areaWidth > width || y + areaHeight > height || areaWidth * areaHeight * 4 !== data.byteLength - HEADER) throw invalid();
@@ -34,7 +36,7 @@ export class RemoteFramebufferQueue {
   request(generation: number) {
     if (this.disposed) return;
     if (!Number.isSafeInteger(generation) || generation < 0) {
-      this.fail(new Error("The remote desktop sent an invalid framebuffer generation."));
+      this.fail(new Error(t("The remote desktop sent an invalid framebuffer generation.")));
       return;
     }
     this.generation = generation;

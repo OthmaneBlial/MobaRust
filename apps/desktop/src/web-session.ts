@@ -1,4 +1,5 @@
 import type { SavedSession } from "./saved-session";
+import { t } from "./i18n.ts";
 
 export type WebOptions = { address: string; /** SHA-256 of the certificate the user trusted. */ trusted_certificate?: string; /** The SSH session whose server fetches the page. */ through?: string };
 
@@ -14,17 +15,17 @@ export type PageEvent =
 /** What a person types for a page: `10.0.0.1` means `https://10.0.0.1/`. */
 export function webAddress(text: string): string {
   const typed = text.trim();
-  if (!typed) throw new Error("Enter the address of the page.");
+  if (!typed) throw new Error(t("Enter the address of the page."));
   // A bare IPv6 address needs brackets before it can be read.
   const bare = /^[0-9a-f]*:[0-9a-f:.]*:[0-9a-f:.]*$/i.test(typed) ? `[${typed}]` : typed;
   let address: URL;
   try {
     address = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(bare) ? bare : `https://${bare}`);
   } catch {
-    throw new Error("This is not a web address. Use one like https://192.168.1.1/.");
+    throw new Error(t("This is not a web address. Use one like https://192.168.1.1/."));
   }
-  if (address.protocol !== "http:" && address.protocol !== "https:") throw new Error("Only http:// and https:// pages can be opened.");
-  if (address.username || address.password) throw new Error("Leave the user name and password out of the address. The page asks for them.");
+  if (address.protocol !== "http:" && address.protocol !== "https:") throw new Error(t("Only http:// and https:// pages can be opened."));
+  if (address.username || address.password) throw new Error(t("Leave the user name and password out of the address. The page asks for them."));
   return address.href;
 }
 

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { promptText } from "./text-prompt.ts";
+import { t } from "./i18n.ts";
 
 export type SshAuthEvent =
   | { event: "closed"; requestId: string }
@@ -9,7 +10,7 @@ let authenticationActive = false;
 const waitingAuthentication: Array<() => void> = [];
 
 /** One handler per IPC channel, retained for that session's reconnects. */
-export function createSshAuthHandler(onError: (message: string) => void, title = "SSH login"): (event: SshAuthEvent) => void {
+export function createSshAuthHandler(onError: (message: string) => void, title = t("SSH login")): (event: SshAuthEvent) => void {
   const pending = new Map<string, AbortController>();
   return (event) => {
     if (event.event === "closed") {
@@ -38,10 +39,7 @@ export function createSshAuthHandler(onError: (message: string) => void, title =
         const responses: string[] = [];
         try {
           for (const prompt of event.prompts) {
-            const response = await promptText(
-              [`${title}: ${event.username}@${event.host}:${event.port}`, event.name && `Server challenge: ${event.name}`, event.instructions, event.name || event.instructions ? `Server prompt: ${prompt}` : prompt].filter(Boolean).join("\n"),
-              "", { secret: true, signal: controller.signal },
-            );
+            const response = await promptText([`${title}: ${event.username}@${event.host}:${event.port}`, event.name && t("Server challenge: {name}", { name: event.name }), event.instructions, event.name || event.instructions ? t("Server prompt: {prompt}", { prompt }) : prompt].filter(Boolean).join("\n"), "", { secret: true, signal: controller.signal });
             if (response === null) {
               if (!controller.signal.aborted) await invoke("ssh_authentication_answer", { requestId: event.requestId, responses: null });
               return;
@@ -51,7 +49,7 @@ export function createSshAuthHandler(onError: (message: string) => void, title =
           if (!controller.signal.aborted) await invoke("ssh_authentication_answer", { requestId: event.requestId, responses });
         } catch {
           if (!controller.signal.aborted) {
-            onError("The sign-in could not continue. Reconnect explicitly to try again.");
+            onError(t("The sign-in could not continue. Reconnect explicitly to try again."));
             await invoke("ssh_authentication_answer", { requestId: event.requestId, responses: null }).catch(() => undefined);
           }
         } finally {
@@ -74,7 +72,7 @@ export function createSshAuthHandler(onError: (message: string) => void, title =
       cleanup();
       controller.abort();
       void invoke("ssh_authentication_answer", { requestId: event.requestId, responses: null })
-        .catch(() => onError("The sign-in could not continue. Reconnect explicitly to try again."));
+        .catch(() => onError(t("The sign-in could not continue. Reconnect explicitly to try again.")));
     }
   };
 }

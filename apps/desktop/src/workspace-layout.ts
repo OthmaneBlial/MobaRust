@@ -2,7 +2,6 @@
 // trees, bounded group opening and `--open-group` name resolution.
 
 import { LOCAL_SHELLS, type LocalShell } from "./workspace-terminal.ts";
-
 const PREFIX = "mobarust.ui.";
 
 // Approving a startup command trusts it on this computer only.
@@ -206,32 +205,6 @@ export async function runBounded<T>(
 
 const GROUP_HUES = 6;
 
-export const sessionAccentOptions = {
-  default: { label: "Default", hue: undefined },
-  red: { label: "Red", hue: "var(--coral)" },
-  amber: { label: "Amber", hue: "var(--warn)" },
-  green: { label: "Green", hue: "var(--mint)" },
-  blue: { label: "Blue", hue: "var(--g1)" },
-  violet: { label: "Violet", hue: "var(--g2)" },
-};
-
-export type SessionAccent = keyof typeof sessionAccentOptions;
-
-export function parseSessionAccents(raw: string | null): Map<string, SessionAccent> {
-  let value: unknown;
-  try { value = JSON.parse(raw ?? "[]"); } catch { return new Map(); }
-  const accents = new Map<string, SessionAccent>();
-  if (!Array.isArray(value)) return accents;
-  for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2) continue;
-    const [id, accent] = pair;
-    if (shortText(id, 128) && typeof accent === "string" && accent !== "default" && Object.hasOwn(sessionAccentOptions, accent)) {
-      accents.set(id, accent as SessionAccent);
-    }
-  }
-  return accents;
-}
-
 /** Stable hue token for a session group, keyed by its top-level folder. */
 export function groupHue(folder: string | null | undefined): string | undefined {
   const top = (folder ?? "").split("/")[0].trim();
@@ -243,7 +216,7 @@ export function groupHue(folder: string | null | undefined): string | undefined 
 
 const MAX_PINNED_GROUPS = 50;
 const MAX_RESTORED_TABS = 20;
-const shortText = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max && ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+export const shortText = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max && ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
 
 /** Pinned group paths from local storage; anything malformed is dropped. */
 export function parsePinnedGroups(raw: string | null, limit = MAX_PINNED_GROUPS): string[] {

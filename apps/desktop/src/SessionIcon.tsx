@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { SESSION_ICONS } from "./session-icons";
+import { t } from "./i18n.ts";
 
 // Drawn for MobaRust on a grid of 16 by 16, with lines of 1.4.
 const SHAPES: Record<string, ReactNode> = {
@@ -30,7 +31,7 @@ export function SessionIcon({ name, size = 14 }: { name: string; size?: number }
 
 export function IconField({ value, inherit, onChange }: { value: string | undefined; inherit: string; onChange: (icon: string | undefined) => void }) {
   return <fieldset className="icon-field quick-connect-wide">
-    <legend>Icon</legend>
+    <legend>{t("Icon")}</legend>
     <label title={inherit}><input type="radio" name="session-icon" checked={!value} onChange={() => onChange(undefined)} /><span>{inherit}</span></label>
     {Object.entries(SESSION_ICONS).map(([id, label]) => <label key={id} title={label}>
       <input type="radio" name="session-icon" checked={value === id} onChange={() => onChange(id)} />

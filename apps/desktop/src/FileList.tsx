@@ -3,6 +3,7 @@ import { FileText, Folder } from "lucide-react";
 import { keepShown, pick, pickAll, rowForKey, type Selection } from "./file-selection";
 import { MenuPopup, type MenuItem } from "./Menu";
 import type { FileEntry } from "./remote-files";
+import { t } from "./i18n.ts";
 
 type RowEvents = {
   click: (event: MouseEvent, entry: FileEntry) => void;
@@ -14,7 +15,7 @@ type RowEvents = {
 const Row = memo(function Row({ entry, detail, hint, chosen, reachable, actions, events }: { entry: FileEntry; detail: string; hint: string; chosen: boolean; reachable: boolean; actions?: (entry: FileEntry) => ReactNode; events: RowEvents }) {
   return <div role="row" aria-selected={chosen} className={`remote-file-row ${entry.isDirectory ? "directory" : ""}`} draggable onDragStart={(event) => events.drag(event, entry)} onContextMenu={(event) => events.menu(event, entry)}>
     <div role="gridcell" className="remote-file-cell">
-      <button type="button" className="remote-file-main" data-path={entry.path} tabIndex={reachable ? 0 : -1} aria-label={entry.isDirectory ? `${entry.name}, folder` : entry.name}
+      <button type="button" className="remote-file-main" data-path={entry.path} tabIndex={reachable ? 0 : -1} aria-label={entry.isDirectory ? t("{name}, folder", { name: entry.name }) : entry.name}
         title={hint}
         onClick={(event) => events.click(event, entry)} onDoubleClick={() => events.open(entry)}>
         <span className="remote-file-icon">{entry.isDirectory ? <Folder size={15} /> : <FileText size={15} />}</span><span>{entry.name}</span><small>{detail}</small>
@@ -121,7 +122,7 @@ export function FileList({ label, entries, selection, onSelect, onOpen, onParent
 
   const reachable = shown.current ?? order[0];
   return <div className="remote-files-list" ref={list} role="grid" aria-label={label} aria-multiselectable="true" onKeyDown={onKeyDown}>
-    <div role="row" className="remote-file-row parent"><div role="gridcell" className="remote-file-cell"><button type="button" className="remote-file-main" aria-label="Parent directory" title="Parent directory" onClick={onParent} disabled={parentDisabled}><span className="remote-file-icon"><Folder size={15} /></span><span>..</span><small>parent directory</small></button></div></div>
+    <div role="row" className="remote-file-row parent"><div role="gridcell" className="remote-file-cell"><button type="button" className="remote-file-main" aria-label={t("Parent directory")} title={t("Parent directory")} onClick={onParent} disabled={parentDisabled}><span className="remote-file-icon"><Folder size={15} /></span><span>..</span><small>{t("parent directory")}</small></button></div></div>
     {entries.map((entry) => <Row key={entry.path} entry={entry} detail={detail(entry)} hint={hint(entry)} chosen={shown.paths.has(entry.path)} reachable={entry.path === reachable} actions={actions && rowActions} events={events} />)}
     {children}
     {popup && <MenuPopup label={label} {...popup} onClose={() => setPopup(null)} />}

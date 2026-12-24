@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "./i18n.ts";
 
 const TYPES = ["xterm-256color", "xterm", "vt220", "vt100"];
 
@@ -12,15 +13,15 @@ export function TerminalTypeField({ value, className, onChange }: { value: strin
   };
   return <>
     <label className={className}>
-      Terminal type
+      {t("Terminal type")}
       <select value={other ? "custom" : value || TYPES[0]} onChange={(event) => choose(event.target.value)}>
         {TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-        <option value="custom">Custom…</option>
+        <option value="custom">{t("Custom…")}</option>
       </select>
-      <small>Older systems may only know vt100 or vt220.</small>
+      <small>{t("Older systems may only know vt100 or vt220.")}</small>
     </label>
     {other && <label className={className}>
-      Custom terminal type
+      {t("Custom terminal type")}
       <input spellCheck={false} maxLength={64} value={value} onChange={(event) => onChange(event.target.value.trim())} placeholder={TYPES[0]} />
     </label>}
   </>;

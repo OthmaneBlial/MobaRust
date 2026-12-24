@@ -1,6 +1,8 @@
 import type { SavedSession } from "./saved-session";
 import { confirmAction } from "./text-prompt.ts";
-import { inFolder, normalizeFolder, sessionAccentOptions } from "./workspace-layout.ts";
+import { sessionAccentOptions } from "./session-accents.ts";
+import { inFolder, normalizeFolder } from "./workspace-layout.ts";
+import { t } from "./i18n.ts";
 
 export type EnvironmentColor = "red" | "amber" | "green" | "blue" | "violet";
 
@@ -8,9 +10,9 @@ export type EnvironmentColor = "red" | "amber" | "green" | "blue" | "violet";
 export type Environment = { label: string; color: EnvironmentColor; guarded?: boolean; tint?: boolean };
 
 export const ENVIRONMENTS: Environment[] = [
-  { label: "Production", color: "red", guarded: true },
-  { label: "Staging", color: "amber" },
-  { label: "Lab", color: "green" },
+  { label: t("Production"), color: "red", guarded: true },
+  { label: t("Staging"), color: "amber" },
+  { label: t("Lab"), color: "green" },
 ];
 
 export const ENVIRONMENT_COLORS = (["red", "amber", "green", "blue", "violet"] as const).map((id) => ({ id, ...sessionAccentOptions[id] }));
@@ -73,5 +75,5 @@ export function tinted(background: string | undefined, environment: Environment 
 /** The second question before something that is hard to take back. */
 export function confirmGuarded(environment: Environment | undefined, what: string, accept: string): Promise<boolean> {
   if (!environment?.guarded) return Promise.resolve(true);
-  return confirmAction(`${what}\n\nThis session is marked “${environment.label}”.`, `${environment.label}: are you sure?`, accept);
+  return confirmAction(t("{what}\n\nThis session is marked “{label}”.", { what, label: environment.label }), t("{label}: are you sure?", { label: environment.label }), accept);
 }

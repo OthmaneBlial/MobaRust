@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { IS_TAURI } from "./runtime";
 import type { SavedSession } from "./saved-session";
 import type { DetachedSize, WorkspaceTerminal } from "./workspace-terminal";
+import { t } from "./i18n.ts";
 
 type SessionLogEvent = { terminalId: string; state: "writing" | "incomplete" | "closed" | "failed"; path: string; error: string | null };
 
@@ -23,8 +24,8 @@ export function useSessionLogs(onProblem: (message: string) => void) {
         else next.set(payload.terminalId, { path: payload.path, open: payload.state !== "failed", problem: payload.error });
         return next;
       });
-      if (payload.state === "failed") onProblem(`This session is no longer logged. ${payload.path}: ${payload.error}`);
-      else if (payload.error) onProblem(`The session log ${payload.path} has a gap: ${payload.error}.`);
+      if (payload.state === "failed") onProblem(t("This session is no longer logged. {path}: {error}", { path: payload.path, error: payload.error }));
+      else if (payload.error) onProblem(t("The session log {path} has a gap: {error}.", { path: payload.path, error: payload.error }));
     });
     return () => { void listening.then((stop) => stop()); };
   }, [onProblem]);
@@ -48,7 +49,7 @@ export function useSessionLogs(onProblem: (message: string) => void) {
         format: saved?.options?.log_format ?? null,
       } });
     } catch (error) {
-      onProblem(`The session log could not start. ${String(error)}`);
+      onProblem(t("The session log could not start. {error}", { error: String(error) }));
     }
   }, [onProblem]);
 
@@ -57,7 +58,7 @@ export function useSessionLogs(onProblem: (message: string) => void) {
   }, []);
 
   const openFolder = useCallback((path?: string) => {
-    void invoke("session_log_open_folder", { path: path ?? null }).catch((error) => onProblem(`The log folder could not be opened. ${String(error)}`));
+    void invoke("session_log_open_folder", { path: path ?? null }).catch((error) => onProblem(t("The log folder could not be opened. {error}", { error: String(error) })));
   }, [onProblem]);
 
   return { logs, start, stop, openFolder };

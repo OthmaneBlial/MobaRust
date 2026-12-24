@@ -1,14 +1,15 @@
 import type { CSSProperties } from "react";
 import type { ITheme } from "@xterm/xterm";
 import { builtInSchemes, isDark, schemeById, schemeTheme, type OwnColorScheme } from "./color-schemes.ts";
+import { t } from "./i18n.ts";
 
 export type ColorTheme = "dark" | "light";
 export const themeLabels = {
-  dark: "Dark",
-  light: "Light",
-  highContrastDark: "High contrast, dark",
-  highContrastLight: "High contrast, light",
-  system: "System",
+  dark: t("Dark"),
+  light: t("Light"),
+  highContrastDark: t("High contrast, dark"),
+  highContrastLight: t("High contrast, light"),
+  system: t("System"),
 };
 export type ThemePreference = keyof typeof themeLabels;
 /** What the interface looks like now. */
@@ -42,10 +43,10 @@ export type TerminalAppearance = {
 };
 
 export const terminalFonts: Record<string, { label: string; family: string }> = {
-  default: { label: "Default monospace", family: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace' },
-  menlo: { label: "Menlo", family: 'Menlo, Monaco, "DejaVu Sans Mono", monospace' },
-  consolas: { label: "Consolas", family: 'Consolas, "Cascadia Mono", "Liberation Mono", monospace' },
-  monospace: { label: "System monospace", family: "monospace" },
+  default: { label: t("Default monospace"), family: "\"JetBrains Mono\", \"SFMono-Regular\", Consolas, monospace" },
+  menlo: { label: "Menlo", family: "Menlo, Monaco, \"DejaVu Sans Mono\", monospace" },
+  consolas: { label: "Consolas", family: "Consolas, \"Cascadia Mono\", \"Liberation Mono\", monospace" },
+  monospace: { label: t("System monospace"), family: "monospace" },
 };
 
 export function terminalAppearanceFromPrefs(font: string | null, palette: string | null): TerminalAppearance {

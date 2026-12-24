@@ -1,5 +1,6 @@
 import { hiddenCharacters, pasteLines, pasteParts, removeHiddenCharacters } from "./terminal-paste.ts";
 import { openDialog } from "./text-prompt.ts";
+import { t } from "./i18n.ts";
 
 const MAX_SHOWN_LINES = 500;
 
@@ -22,7 +23,7 @@ function button(className: string, text: string, onClick?: () => void): HTMLButt
  * for what cannot be seen. Answers the text to send, or null when cancelled.
  */
 export function reviewPaste(data: string, destinations: string[]): Promise<string | null> {
-  return openDialog<string>("Check the text before pasting", (dialog, finish) => {
+  return openDialog<string>(t("Check the text before pasting"), (dialog, finish) => {
     dialog.classList.add("paste-review");
     const { endsWithBreak, ...pasted } = pasteLines(data);
     let { lines } = pasted;
@@ -31,18 +32,18 @@ export function reviewPaste(data: string, destinations: string[]): Promise<strin
     const heading = element("div", "quick-connect-heading");
     const title = document.createElement("h2");
     const destination = element("p", "paste-destination", destinations.length > 1
-      ? `Into ${destinations.length} terminals: ${destinations.join(", ")}`
-      : `Into ${destinations[0] ?? "this terminal"}`);
+      ? t("Into {count} terminals: {destinations}", { count: destinations.length, destinations: destinations.join(", ") })
+      : t("Into {value}", { value: destinations[0] ?? t("this terminal") }));
     const warning = element("div", "paste-hidden");
     warning.setAttribute("role", "status");
     const list = element("ol", "paste-lines");
-    list.setAttribute("aria-label", "Text to paste");
+    list.setAttribute("aria-label", t("Text to paste"));
     const more = element("p", "paste-more");
     const footer = element("div", "quick-connect-footer");
     const actions = document.createElement("div");
-    const cancel = button("outline-button", "Cancel", () => finish(null));
-    const edit = button("outline-button", "Edit first", () => { editing = true; edit.remove(); render(0); });
-    const accept = button("primary-button", "Paste");
+    const cancel = button("outline-button", t("Cancel"), () => finish(null));
+    const edit = button("outline-button", t("Edit first"), () => { editing = true; edit.remove(); render(0); });
+    const accept = button("primary-button", t("Paste"));
 
     const change = (index: number, removed: number, ...added: string[]) => {
       lines.splice(index, removed, ...added);
@@ -54,7 +55,7 @@ export function reviewPaste(data: string, destinations: string[]): Promise<strin
       input.value = line;
       input.spellcheck = false;
       input.setAttribute("autocapitalize", "off");
-      input.setAttribute("aria-label", `Line ${index + 1}`);
+      input.setAttribute("aria-label", t("Line {index}", { index: index + 1 }));
       input.addEventListener("input", () => { lines[index] = input.value; describe(); });
       input.addEventListener("keydown", (event) => {
         const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -65,8 +66,8 @@ export function reviewPaste(data: string, destinations: string[]): Promise<strin
         event.preventDefault();
       });
       const remove = button("icon-button", "\u00d7", () => change(index, 1));
-      remove.setAttribute("aria-label", `Remove line ${index + 1}`);
-      remove.title = "Remove this line";
+      remove.setAttribute("aria-label", t("Remove line {index}", { index: index + 1 }));
+      remove.title = t("Remove this line");
       row.append(input, remove);
       return row;
     };
@@ -81,18 +82,18 @@ export function reviewPaste(data: string, destinations: string[]): Promise<strin
       }
       if (index < lines.length - 1 || endsWithBreak) {
         const lineBreak = element("span", "paste-break", "\u21b5");
-        lineBreak.title = "line break";
+        lineBreak.title = t("line break");
         code.append(lineBreak);
       }
       row.append(code);
       return row;
     };
     const describe = () => {
-      title.textContent = lines.length === 1 ? "Paste this text?" : `Paste ${lines.length} lines?`;
+      title.textContent = lines.length === 1 ? t("Paste this text?") : t("Paste {count} lines?", { count: lines.length });
       accept.disabled = lines.length === 0;
       const hidden = [...hiddenCharacters(lines.join("\n"))].map(([name, count]) => `${count} \u00d7 ${name}`);
       warning.hidden = hidden.length === 0;
-      warning.replaceChildren(element("span", "", `Hidden characters: ${hidden.join(", ")}.`), button("outline-button", "Remove them", () => {
+      warning.replaceChildren(element("span", "", t("Hidden characters: {hidden}.", { hidden: hidden.join(", ") })), button("outline-button", t("Remove them"), () => {
         lines = lines.map(removeHiddenCharacters);
         render();
         (editing ? list.querySelector("input") : cancel)?.focus();
@@ -105,9 +106,9 @@ export function reviewPaste(data: string, destinations: string[]): Promise<strin
       if (editing && focused !== undefined) (list.querySelectorAll("input")[focused] ?? cancel).focus();
     };
     if (lines.length > MAX_SHOWN_LINES) {
-      more.textContent = `${lines.length - MAX_SHOWN_LINES} more lines are not shown.`;
+      more.textContent = t("{count} more lines are not shown.", { count: lines.length - MAX_SHOWN_LINES });
       edit.disabled = true;
-      edit.title = `Only pastes of up to ${MAX_SHOWN_LINES} lines can be edited here.`;
+      edit.title = t("Only pastes of up to {limit} lines can be edited here.", { limit: MAX_SHOWN_LINES });
     }
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -115,7 +116,7 @@ export function reviewPaste(data: string, destinations: string[]): Promise<strin
     });
     heading.append(title);
     actions.append(cancel, edit, accept);
-    footer.append(element("span", "", "\u21b5 can run a line at once. Escape to cancel"), actions);
+    footer.append(element("span", "", `\u21b5 ${t("can run a line at once. Escape to cancel")}`), actions);
     form.append(heading, destination, warning, list, ...(more.textContent ? [more] : []), footer);
     dialog.append(form);
     render();

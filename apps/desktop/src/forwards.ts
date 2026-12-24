@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 /** Port forwards as `PortForward` and `SavedTunnel` in the core know them. */
 export type ForwardKind = "local" | "remote" | "dynamic";
 
@@ -37,9 +39,9 @@ export type SshTunnelEvent = {
 };
 
 export const FORWARD_KINDS: Record<ForwardKind, { label: string; detail: string }> = {
-  local: { label: "Local", detail: "A port on this computer reaches a service behind the server." },
-  remote: { label: "Remote", detail: "A port on the server reaches a service on this side." },
-  dynamic: { label: "SOCKS5 proxy", detail: "Programs on this computer reach any address through the server." },
+  local: { label: t("Local"), detail: t("A port on this computer reaches a service behind the server.") },
+  remote: { label: t("Remote"), detail: t("A port on the server reaches a service on this side.") },
+  dynamic: { label: t("SOCKS5 proxy"), detail: t("Programs on this computer reach any address through the server.") },
 };
 
 export const LOOPBACK = "127.0.0.1";

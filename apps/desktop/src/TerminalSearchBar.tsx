@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Terminal } from "@xterm/xterm";
 import { ArrowDownToLine, ArrowUpFromLine, Search, X } from "lucide-react";
 import { MAX_MATCHES, NO_MATCH, terminalSearch, type SearchQuery } from "./terminal-search";
+import { t } from "./i18n.ts";
 
 const focusAll = (input: HTMLInputElement | null) => { input?.focus(); input?.select(); };
 
@@ -37,18 +38,18 @@ export function TerminalSearchBar({ getTerminal, terminalKey = "", query, onQuer
         if (event.key === "Escape") onClose();
         else move(event.shiftKey ? -1 : 1);
       }}
-      placeholder="Find in terminal"
-      aria-label="Find in terminal"
+      placeholder={t("Find in terminal")}
+      aria-label={t("Find in terminal")}
       aria-invalid={!!problem}
       spellCheck={false}
     />
     <span role="status" className={problem ? "terminal-search-problem" : undefined} title={problem}>
-      {problem ?? (count ? `${index + 1}/${count}${count === MAX_MATCHES ? "+" : ""}` : query.text ? "No match" : "Search")}
+      {problem ?? (count ? `${index + 1}/${count}${count === MAX_MATCHES ? "+" : ""}` : query.text ? t("No match") : t("Search"))}
     </span>
-    <label title="Match case"><input type="checkbox" aria-label="Match case" checked={query.caseSensitive} onChange={(event) => onQuery({ ...query, caseSensitive: event.target.checked })} /> Aa</label>
-    <label title="Regular expression"><input type="checkbox" aria-label="Regular expression" checked={query.regex} onChange={(event) => onQuery({ ...query, regex: event.target.checked })} /> .*</label>
-    <button type="button" aria-label="Previous terminal match" title="Previous match" onClick={() => move(-1)} disabled={!count}><ArrowUpFromLine size={13} /></button>
-    <button type="button" aria-label="Next terminal match" title="Next match" onClick={() => move(1)} disabled={!count}><ArrowDownToLine size={13} /></button>
-    <button type="button" aria-label="Close terminal search" title="Close search" onClick={onClose}><X size={14} /></button>
+    <label title={t("Match case")}><input type="checkbox" aria-label={t("Match case")} checked={query.caseSensitive} onChange={(event) => onQuery({ ...query, caseSensitive: event.target.checked })} /> {"Aa"}</label>
+    <label title={t("Regular expression")}><input type="checkbox" aria-label={t("Regular expression")} checked={query.regex} onChange={(event) => onQuery({ ...query, regex: event.target.checked })} /> .*</label>
+    <button type="button" aria-label={t("Previous terminal match")} title={t("Previous match")} onClick={() => move(-1)} disabled={!count}><ArrowUpFromLine size={13} /></button>
+    <button type="button" aria-label={t("Next terminal match")} title={t("Next match")} onClick={() => move(1)} disabled={!count}><ArrowDownToLine size={13} /></button>
+    <button type="button" aria-label={t("Close terminal search")} title={t("Close search")} onClick={onClose}><X size={14} /></button>
   </div>;
 }

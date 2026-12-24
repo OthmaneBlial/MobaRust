@@ -19,8 +19,8 @@ assert.equal(says({ stage: "completed", name: "a.txt", done: 1 }), "Received a.t
 assert.equal(says({ stage: "completed", name: "a (1).txt", done: 1, renamed: 1 }), "Received a (1).txt in Downloads. | The original name was taken.");
 assert.equal(says({ stage: "completed", name: "b", done: 3, renamed: 1 }), "Received 3 files in Downloads. | 1 file got a new name because the original one was taken.");
 assert.equal(says({ stage: "completed" }), "The server had no files to send.");
-assert.equal(says({ stage: "completed", direction: "send", name: "a", skipped: 1 }), "The server did not take a. It may have a file with that name.");
-assert.equal(says({ stage: "completed", direction: "send", name: "b", done: 2, skipped: 1 }), "Sent 2 files. | The server did not take 1 file. It may have a file with that name.");
+assert.equal(says({ stage: "completed", direction: "send", name: "a", skipped: 1 }), "The server did not take a. The names may be in use there.");
+assert.equal(says({ stage: "completed", direction: "send", name: "b", done: 2, skipped: 1 }), "Sent 2 files. | The server did not take 1 file. The names may be in use there.");
 
 assert.equal(says({ stage: "cancelled", done: 2 }), "Transfer cancelled. Received 2 files before that.");
 assert.equal(says({ stage: "failed", name: "a", error: "The connection was lost.", done: 1 }), "a was not received. The connection was lost. | 1 file before it is complete.");

@@ -1,6 +1,7 @@
 import { Radio, ShieldAlert } from "lucide-react";
 import type { CSSProperties } from "react";
 import { hueOf, type Environment } from "./marks";
+import { t } from "./i18n.ts";
 
 /** A line above a pane: where its session belongs, and which server it is. */
 export function EnvironmentStrip({ environment, place }: { environment: Environment; place: string }) {
@@ -23,7 +24,7 @@ export function BroadcastHeading({ label, detail, receiving, paused, reason, onT
 }) {
   return <div className={`broadcast-pane-heading${receiving ? "" : " left-out"}`}>
     <div className="broadcast-pane-identity"><strong title={label}>{label}</strong><span title={detail}>{detail}</span></div>
-    <span className="broadcast-pane-receiving">{receiving && <Radio size={13} aria-hidden="true" />} {receiving ? paused ? "Input paused" : "Receives input" : reason}</span>
-    {onToggle && <button type="button" className="outline-button" aria-label={receiving ? `Leave ${label} out of the broadcast` : `Add ${label} to the broadcast`} onClick={(event) => { event.stopPropagation(); onToggle(); }}>{receiving ? "Leave out" : "Add"}</button>}
+    <span className="broadcast-pane-receiving">{receiving && <Radio size={13} aria-hidden="true" />} {receiving ? paused ? t("Input paused") : t("Receives input") : reason}</span>
+    {onToggle && <button type="button" className="outline-button" aria-label={receiving ? t("Leave {label} out of the broadcast", { label }) : t("Add {label} to the broadcast", { label })} onClick={(event) => { event.stopPropagation(); onToggle(); }}>{receiving ? t("Leave out") : t("Add")}</button>}
   </div>;
 }

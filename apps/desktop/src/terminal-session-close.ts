@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 export function sanitizeTerminalErrorDetail(reason: string | null | undefined): string | null {
   const safeReason = reason?.replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ").replace(/\s+/g, " ").trim();
   if (!safeReason) return null;
@@ -25,7 +27,7 @@ export function remoteSessionCloseError(
 ): string | null {
   const detail = sanitizeTerminalErrorDetail(reason);
   if (!isRemoteProtocol(protocol) || !detail || detail === "closed" || detail === "closed by application") return null;
-  return `${protocol.toUpperCase()} session closed: ${detail}`;
+  return t("{value} session closed: {detail}", { value: protocol.toUpperCase(), detail });
 }
 
 // SSH removes the exhausted session before emitting disconnected/closed.

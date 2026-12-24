@@ -5,8 +5,9 @@ import type { ManagedItem } from "./ManagedItems";
 import { KeePassXcPanel, OnePasswordPanel } from "./OtherManagers";
 import { SavedLogins } from "./SavedLogins";
 import { readUiPref, writeUiPref } from "./workspace-layout";
+import { t } from "./i18n.ts";
 
-const SOURCES = { logins: { name: "Saved logins", Panel: SavedLogins }, bitwarden: { name: "Bitwarden or Vaultwarden", Panel: BitwardenPanel }, onepassword: { name: "1Password", Panel: OnePasswordPanel }, keepassxc: { name: "KeePassXC", Panel: KeePassXcPanel } };
+const SOURCES = { logins: { name: t("Saved logins"), Panel: SavedLogins }, bitwarden: { name: t("Bitwarden or Vaultwarden"), Panel: BitwardenPanel }, onepassword: { name: "1Password", Panel: OnePasswordPanel }, keepassxc: { name: "KeePassXC", Panel: KeePassXcPanel } };
 type Source = keyof typeof SOURCES;
 
 export function PasswordSources({ onPick }: { onPick?: (item: ManagedItem) => void }) {
@@ -16,7 +17,7 @@ export function PasswordSources({ onPick }: { onPick?: (item: ManagedItem) => vo
   });
   const { Panel } = SOURCES[source];
   return <div className="password-sources">
-    <label>Passwords from<select value={source} onChange={(event) => { setSource(event.target.value as Source); writeUiPref("password-source", event.target.value); }}>
+    <label>{t("Passwords from")}<select value={source} onChange={(event) => { setSource(event.target.value as Source); writeUiPref("password-source", event.target.value); }}>
       {Object.entries(SOURCES).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}
     </select></label>
     <Panel key={source} onPick={onPick} />
@@ -28,5 +29,5 @@ export function PasswordPicker({ onPick }: { onPick: (item: ManagedItem) => void
   const [open, setOpen] = useState(false);
   return open
     ? <PasswordSources onPick={(item) => { onPick(item); setOpen(false); }} />
-    : <button type="button" className="outline-button bitwarden-open" onClick={() => setOpen(true)}><KeyRound size={14} /> Choose a saved login or password manager</button>;
+    : <button type="button" className="outline-button bitwarden-open" onClick={() => setOpen(true)}><KeyRound size={14} /> {t("Choose a saved login or password manager")}</button>;
 }

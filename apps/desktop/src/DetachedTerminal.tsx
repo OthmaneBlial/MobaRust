@@ -22,6 +22,7 @@ import { TransferBar } from "./TransferBar";
 import { transferItems } from "./terminal-transfer";
 import { createWheelZoom } from "./terminal-zoom";
 import { lookClass, showLook, terminalPaneStyle } from "./theme";
+import { t } from "./i18n.ts";
 
 /** The whole content of a window that shows one terminal of the main window. */
 export function DetachedTerminal({ id }: { id: string }) {
@@ -84,7 +85,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       try {
         let text: string | null = typeof source === "string" ? source : await source();
         if (!text || disposed) return;
-        if (current?.behavior.confirmEveryPaste || shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)) text = await reviewPaste(text, [current?.label ?? "this terminal"]);
+        if (current?.behavior.confirmEveryPaste || shouldConfirmTerminalPaste(text, current?.behavior.confirmMultilinePaste ?? true)) text = await reviewPaste(text, [current?.label ?? t("this terminal")]);
         if (!text || disposed) return;
         await send({ kind: "paste", text });
         setError(null);
@@ -99,7 +100,7 @@ export function DetachedTerminal({ id }: { id: string }) {
         await copyText(terminal.getSelection());
         setError(null);
       } catch {
-        setError("The selection could not be copied.");
+        setError(t("The selection could not be copied."));
       }
     };
     const removeCopyAndPaste = addCopyAndPaste(terminal, host, { behavior: () => current?.behavior, paste: (source) => void paste(source), copy: () => void copy() });
@@ -108,11 +109,11 @@ export function DetachedTerminal({ id }: { id: string }) {
       if (event.target instanceof HTMLInputElement) return;
       event.preventDefault();
       setMenu({ x: event.clientX, y: event.clientY, items: [
-        { label: "Copy", hint: clipboardShortcut("C"), disabled: !terminal.hasSelection(), onSelect: () => void copy() },
-        { label: "Paste", hint: clipboardShortcut("V"), onSelect: () => void paste(readClipboardText) },
-        { label: "Find in terminal", hint: formatShortcut(terminalShortcut(current?.findKeys ?? "")), onSelect: () => setSearchOpen(true) },
+        { label: t("Copy"), hint: clipboardShortcut("C"), disabled: !terminal.hasSelection(), onSelect: () => void copy() },
+        { label: t("Paste"), hint: clipboardShortcut("V"), onSelect: () => void paste(readClipboardText) },
+        { label: t("Find in terminal"), hint: formatShortcut(terminalShortcut(current?.findKeys ?? "")), onSelect: () => setSearchOpen(true) },
         ...transferItems(current?.transferId ?? undefined),
-        { label: "Bring back to the main window", separated: true, onSelect: () => void send({ kind: "attach" }) },
+        { label: t("Bring back to the main window"), separated: true, onSelect: () => void send({ kind: "attach" }) },
       ] });
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -196,14 +197,14 @@ export function DetachedTerminal({ id }: { id: string }) {
 
   return <main className={`app-shell detached-window ${lookClass(options?.look ?? { colorTheme: "dark", highContrast: false })}`}>
     <header className="detached-bar">
-      <strong>{options?.label ?? "Terminal"}</strong>
+      <strong>{options?.label ?? t("Terminal")}</strong>
       {error && <span role="alert">{error}</span>}
-      <button type="button" className="outline-button" title="Return this terminal to the main window. The session keeps running." onClick={() => void emitTo("main", DETACHED_MESSAGE, { kind: "attach", id })}>Bring back</button>
+      <button type="button" className="outline-button" title={t("Return this terminal to the main window. The session keeps running.")} onClick={() => void emitTo("main", DETACHED_MESSAGE, { kind: "attach", id })}>{t("Bring back")}</button>
     </header>
     {options?.environment && <EnvironmentStrip environment={options.environment} place={options.place} />}
     {searchOpen && <TerminalSearchBar getTerminal={getTerminal} query={query} onQuery={setQuery} onClose={closeSearch} />}
     {options?.transferId && <TransferBar terminalId={options.transferId} onDone={() => terminalRef.current?.focus()} />}
-    <div className="detached-host" style={terminalPaneStyle(options?.terminal.theme ?? {})} ref={hostRef} role="group" aria-label={`${options?.label ?? "Terminal"} terminal`} />
-    {menu && <MenuPopup label="Terminal" {...menu} onClose={() => setMenu(null)} />}
+    <div className="detached-host" style={terminalPaneStyle(options?.terminal.theme ?? {})} ref={hostRef} role="group" aria-label={t("{label} terminal", { label: options?.label ?? t("Terminal") })} />
+    {menu && <MenuPopup label={t("Terminal")} {...menu} onClose={() => setMenu(null)} />}
   </main>;
 }

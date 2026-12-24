@@ -1,4 +1,5 @@
 import type { IDisposable, Terminal } from "@xterm/xterm";
+import { t } from "./i18n.ts";
 
 const MAX_PENDING_INPUT_BYTES = 1024 * 1024;
 const MAX_PENDING_INPUT_WRITES = 128;
@@ -49,7 +50,7 @@ export class TerminalInputQueue {
       && previous.scope.generation === scope.generation && previous.scope.broadcast === scope.broadcast ? previous : undefined;
     if (entry.bytes + bytes > MAX_PENDING_INPUT_BYTES || (!batch && entry.count >= MAX_PENDING_INPUT_WRITES)) {
       // Stop queued actions too: silently dropping part of a command is unsafe.
-      entry.failure = new Error("Terminal input backlog is full. Pending input was cancelled; check the terminal before retrying.");
+      entry.failure = new Error(t("Terminal input backlog is full. Pending input was cancelled; check the terminal before retrying."));
       return Promise.reject(entry.failure);
     }
     entry.bytes += bytes;

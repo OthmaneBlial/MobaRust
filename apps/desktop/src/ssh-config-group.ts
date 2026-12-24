@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { IS_TAURI } from "./runtime";
 import type { SavedSession } from "./saved-session";
 import { readUiPref, writeUiPref } from "./workspace-layout";
+import { t } from "./i18n.ts";
 
 const NO_SESSIONS: SavedSession[] = [];
 
@@ -20,7 +21,7 @@ export function useSshConfigGroup(report: (error: string) => void) {
       if (stopped || next === known) return;
       known = next;
       setSessions(found);
-    }, (error) => { if (!stopped) report(`The SSH config group could not be read: ${String(error)}`); });
+    }, (error) => { if (!stopped) report(t("The SSH config group could not be read: {error}", { error: String(error) })); });
     refresh();
     window.addEventListener("focus", refresh);
     return () => { stopped = true; window.removeEventListener("focus", refresh); };

@@ -13,6 +13,7 @@ import { listenTerminalInput } from "./terminal-input";
 import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
 import { createWheelZoom } from "./terminal-zoom";
 import { nativeTerminal, type DetachedSize, type LocalTerminalTarget, type TerminalStatus, type WorkspaceTerminal } from "./workspace-terminal";
+import { t } from "./i18n.ts";
 
 type TerminalOutputEvent = {
   terminalId: string;
@@ -197,7 +198,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
           // sent to the exact destinations pinned before asynchronous approval.
           if (!handled && typeof source === "string" && !disposed && terminalIdRef.current === nativeId) terminal.paste(source);
         }).catch(() => {
-          if (!disposed) terminal.writeln("\r\nPaste could not be completed. Check the terminal before retrying.");
+          if (!disposed) terminal.writeln(t("\r\nPaste could not be completed. Check the terminal before retrying."));
         });
       },
     });
@@ -207,8 +208,8 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     const boot = async () => {
       onStatusChange(workspaceId, "starting");
       if (!IS_TAURI) {
-        terminal.writeln("MobaRust browser preview");
-        terminal.writeln("The real PTY is enabled in the desktop runtime.");
+        terminal.writeln(t("MobaRust browser preview"));
+        terminal.writeln(t("The real PTY is enabled in the desktop runtime."));
         terminal.writeln("\x1b[38;5;179m$\x1b[0m preview --ready");
         onStatusChange(workspaceId, "connected");
         return;
@@ -263,7 +264,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
           unlistenX11 = await listen<SshX11Event>("ssh://x11", (event) => {
             if (event.payload.terminalId !== terminalIdRef.current) return;
             if (event.payload.state === "failed") {
-              const error = sanitizeTerminalErrorDetail(event.payload.error) ?? "The X11 display is unavailable. Check your local X server.";
+              const error = sanitizeTerminalErrorDetail(event.payload.error) ?? t("The X11 display is unavailable. Check your local X server.");
               terminal.writeln(`\r\n\x1b[38;5;203m${error}\x1b[0m`);
             }
           });
@@ -327,8 +328,8 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         }
         onStatusChange(workspaceId, "error");
         const message = remoteProtocol
-          ? `Unable to initialize the ${remoteProtocol.toUpperCase()} terminal session.`
-          : "Unable to start the local PTY. Close this pane and retry; check the saved shell and startup settings.";
+          ? t("Unable to initialize the {value} terminal session.", { value: remoteProtocol.toUpperCase() })
+          : t("Unable to start the local PTY. Close this pane and retry; check the saved shell and startup settings.");
         terminal.writeln(`\r\n\x1b[38;5;203m${message}\x1b[0m`);
       }
     };
@@ -362,8 +363,8 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
 
   useEffect(() => {
     // Renaming a pane updates its input name without restarting its session.
-    terminalRef.current?.textarea?.setAttribute("aria-label", `${label} terminal input`);
+    terminalRef.current?.textarea?.setAttribute("aria-label", t("{label} terminal input", { label }));
   }, [label, instanceKey, localTarget, remoteProtocol, remoteSessionId]);
 
-  return <div className="terminal-host" ref={hostRef} role="group" aria-label={`${label} · ${remoteProtocol ? remoteProtocol.toUpperCase() : "local"} terminal`} />;
+  return <div className="terminal-host" ref={hostRef} role="group" aria-label={t("{label} · {what} terminal", { label, what: remoteProtocol ? remoteProtocol.toUpperCase() : t("local") })} />;
 }

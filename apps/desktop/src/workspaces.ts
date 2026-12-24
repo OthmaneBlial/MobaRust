@@ -3,6 +3,7 @@ import { layoutTerminalIds, type SplitAxis, type TerminalLayoutNode } from "./te
 import type { TabLayouts } from "./tab-layouts.ts";
 import { parseRestoredTabs } from "./workspace-layout.ts";
 import { createWorkspaceTerminal, LOCAL_SHELLS, type LocalShell, type LocalTerminalTarget, type WorkspaceTerminal } from "./workspace-terminal.ts";
+import { t } from "./i18n.ts";
 
 /** A named set of tabs. It names saved sessions and local shells, nothing more. */
 export type Workspace = { id: string; name: string; cold?: boolean; tabs: WorkspaceTab[]; splits?: WorkspaceLayout[]; active?: number };
@@ -33,7 +34,7 @@ export function captureWorkspace(name: string, cold: boolean, tabs: WorkspaceTer
     }
     places.set(tab.id, saved.length);
     saved.push({
-      label: tab.label.trim() || "local shell",
+      label: tab.label.trim() || t("local shell"),
       renamed: tab.pinnedLabel || undefined,
       pinned: tab.pinned || undefined,
       color: tab.color,
@@ -92,7 +93,7 @@ export function openWorkspace(workspace: Workspace, sessions: SavedSession[]): {
 
 /** The tabs of the last run. Before there were workspaces they were kept as a simple list. */
 export function parseLastTabs(raw: string | null, list: string | null): Workspace | null {
-  const fromList = (): Workspace => ({ id: "", name: "Last tabs", tabs: parseRestoredTabs(list).map((tab) => "savedId" in tab ? { label: tab.label, session: tab.savedId } : { label: tab.label, shell: tab.shell, folder: tab.cwd }) });
+  const fromList = (): Workspace => ({ id: "", name: t("Last tabs"), tabs: parseRestoredTabs(list).map((tab) => "savedId" in tab ? { label: tab.label, session: tab.savedId } : { label: tab.label, shell: tab.shell, folder: tab.cwd }) });
   if (raw === null) return fromList();
   try {
     const value = JSON.parse(raw) as Workspace;

@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { subnetOf } from "./subnet";
 import { readUiPref, writeUiPref } from "./workspace-layout";
+import { t, tn } from "./i18n.ts";
 
 type DnsRecord = { name: string; ttl: number; kind: string; value: string };
 type Certificate = { subject: string; issuer: string; names: string[]; validFrom: number; validTo: number; serial: string; fingerprint: string; key: string; signature: string; authority: boolean };
@@ -28,7 +29,7 @@ function useAsk<T>() {
 function Tool({ title, note, action, busy, error, onRun, children, result }: { title: string; note: string; action?: string; busy?: boolean; error?: string; onRun?: () => void; children: ReactNode; result?: ReactNode }) {
   return <form className="network-tool" aria-label={title} onSubmit={(event: FormEvent) => { event.preventDefault(); if (!busy) onRun?.(); }}>
     <h3>{title}</h3><p>{note}</p>
-    <div className="network-tool-fields">{children}{action && <button type="submit" className="outline-button" disabled={busy}>{busy ? "One moment…" : action}</button>}</div>
+    <div className="network-tool-fields">{children}{action && <button type="submit" className="outline-button" disabled={busy}>{busy ? t("One moment…") : action}</button>}</div>
     {error && <p role="alert" className="connect-error-inline">{error}</p>}
     {result}
   </form>;
@@ -43,11 +44,11 @@ function DnsTool() {
   const { busy, answer, error, ask } = useAsk<DnsRecord[]>();
   // An address can only be asked for its name.
   const asked = /^[\d.]+$|:/.test(name.trim()) ? "PTR" : kind;
-  return <Tool title="DNS records" note="Asks the DNS server of this computer, or another one." action="Look up" busy={busy} error={error} onRun={() => void ask(() => invoke("network_dns_records", { name: name.trim(), kind: asked, server: server.trim() || null }))}
-    result={answer && (answer.length === 0 ? <p role="status">No {asked} record.</p> : <table className="network-table"><thead><tr><th>Name</th><th>TTL</th><th>Type</th><th>Value</th></tr></thead><tbody>{answer.map((record, index) => <tr key={index}><td>{record.name}</td><td>{record.ttl}</td><td>{record.kind}</td><td>{record.value}</td></tr>)}</tbody></table>)}>
-    <label>Name or address<input required {...plain} value={name} onChange={(event) => setName(event.target.value)} placeholder="example.com" /></label>
-    <label>Type<select value={asked} disabled={asked !== kind} onChange={(event) => setKind(event.target.value)}>{KINDS.map((item) => <option key={item}>{item}</option>)}</select></label>
-    <label>DNS server <span className="optional">optional</span><input {...plain} value={server} onChange={(event) => setServer(event.target.value)} placeholder="9.9.9.9" /></label>
+  return <Tool title={t("DNS records")} note={t("Asks the DNS server of this computer, or another one.")} action={t("Look up")} busy={busy} error={error} onRun={() => void ask(() => invoke("network_dns_records", { name: name.trim(), kind: asked, server: server.trim() || null }))}
+    result={answer && (answer.length === 0 ? <p role="status">{t("No {asked} record.", { asked })}</p> : <table className="network-table"><thead><tr><th>{t("Name")}</th><th>TTL</th><th>{t("Type")}</th><th>{t("Value")}</th></tr></thead><tbody>{answer.map((record, index) => <tr key={index}><td>{record.name}</td><td>{record.ttl}</td><td>{record.kind}</td><td>{record.value}</td></tr>)}</tbody></table>)}>
+    <label>{t("Name or address")}<input required {...plain} value={name} onChange={(event) => setName(event.target.value)} placeholder="example.com" /></label>
+    <label>{t("Type")}<select value={asked} disabled={asked !== kind} onChange={(event) => setKind(event.target.value)}>{KINDS.map((item) => <option key={item}>{item}</option>)}</select></label>
+    <label>{t("DNS server")} <span className="optional">{t("optional")}</span><input {...plain} value={server} onChange={(event) => setServer(event.target.value)} placeholder="9.9.9.9" /></label>
   </Tool>;
 }
 
@@ -59,22 +60,22 @@ function CertificateTool() {
     return invoke<TlsReport>("network_certificates", { host: bracketed ?? bare ?? target.trim(), port: Number(port ?? 443), name: null }).then((report) => ({ ...report, now: Date.now() }));
   };
   const day = (seconds: number) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  return <Tool title="TLS certificate" note="Reads what the server shows. Nothing is trusted, saved or sent." action="Read" busy={busy} error={error} onRun={() => void ask(inspect)}
+  return <Tool title={t("TLS certificate")} note={t("Reads what the server shows. Nothing is trusted, saved or sent.")} action={t("Read")} busy={busy} error={error} onRun={() => void ask(inspect)}
     result={answer && <div className="network-certificates">
-      <p role="status" className={answer.problem ? "network-bad" : "network-good"}>{answer.problem ? `This computer does not trust it: ${answer.problem}.` : "This computer trusts it."} {answer.protocol}, {answer.cipher}</p>
+      <p role="status" className={answer.problem ? "network-bad" : "network-good"}>{answer.problem ? t("This computer does not trust it: {problem}.", { problem: answer.problem }) : t("This computer trusts it.")} {answer.protocol}, {answer.cipher}</p>
       {answer.certificates.map((certificate, index) => {
         const days = Math.floor((certificate.validTo * 1000 - answer.now) / 86_400_000);
-        return <details key={certificate.fingerprint} open={index === 0}><summary>{certificate.subject || certificate.names[0] || "Certificate"}</summary><Facts facts={[
-          ["Issued by", certificate.issuer],
-          certificate.names.length > 0 && ["Names", certificate.names.join(", ")],
-          ["Valid from", day(certificate.validFrom)],
-          ["Valid until", <span className={days < 0 ? "network-bad" : undefined}>{day(certificate.validTo)} ({days < 0 ? `expired ${-days} days ago` : `${days} days left`})</span>],
-          ["Key", certificate.key], ["Signature", certificate.signature], ["Serial", certificate.serial], ["SHA-256", certificate.fingerprint],
-          certificate.authority && ["Use", "May sign other certificates"],
+        return <details key={certificate.fingerprint} open={index === 0}><summary>{certificate.subject || certificate.names[0] || t("Certificate")}</summary><Facts facts={[
+          [t("Issued by"), certificate.issuer],
+          certificate.names.length > 0 && [t("Names"), certificate.names.join(", ")],
+          [t("Valid from"), day(certificate.validFrom)],
+          [t("Valid until"), <span className={days < 0 ? "network-bad" : undefined}>{day(certificate.validTo)} ({days < 0 ? (days === -1 ? t("expired yesterday") : t("expired {value} days ago", { value: -days })) : tn(days, "1 day left", "{n} days left")})</span>],
+          [t("Key"), certificate.key], [t("Signature"), certificate.signature], [t("Serial number"), certificate.serial], ["SHA-256", certificate.fingerprint],
+          certificate.authority && [t("Use"), t("May sign other certificates")],
         ]} /></details>;
       })}
     </div>}>
-    <label>Server<input required {...plain} value={target} onChange={(event) => setTarget(event.target.value)} placeholder="example.com:443" /></label>
+    <label>{t("Server")}<input required {...plain} value={target} onChange={(event) => setTarget(event.target.value)} placeholder="example.com:443" /></label>
   </Tool>;
 }
 
@@ -96,25 +97,25 @@ function WakeTool() {
     await invoke("network_wake", { mac: sleeper.mac.trim(), address: sleeper.address.trim(), port: 9 });
     const name = sleeper.name.trim();
     if (name) save([{ ...sleeper, name }, ...known.filter((item) => item.name !== name)].slice(0, 50));
-    return `Sent to ${name || sleeper.mac}. The computer does not answer, so give it a minute.`;
+    return t("Sent to {name}. The computer does not answer, so give it a minute.", { name: name || sleeper.mac });
   });
-  return <Tool title="Wake-on-LAN" note="Wakes a sleeping computer in this network. It must be allowed in its firmware." action="Wake" busy={busy} error={error} onRun={() => void wake(draft)}
-    result={<>{answer && <p role="status">{answer}</p>}{known.length > 0 && <ul className="network-known">{known.map((sleeper) => <li key={sleeper.name}><span>{sleeper.name}</span><code>{sleeper.mac}</code><button type="button" className="outline-button" disabled={busy} onClick={() => void wake(sleeper)}>Wake</button><button type="button" className="link-button" aria-label={`Forget ${sleeper.name}`} onClick={() => save(known.filter((item) => item !== sleeper))}>Forget</button></li>)}</ul>}</>}>
-    <label>Hardware address<input required {...plain} value={draft.mac} onChange={(event) => setDraft({ ...draft, mac: event.target.value })} placeholder="00:1A:2B:3C:4D:5E" /></label>
-    <label>Send to<input required {...plain} value={draft.address} onChange={(event) => setDraft({ ...draft, address: event.target.value })} title="The broadcast address of its network" /></label>
-    <label>Name <span className="optional">to keep it</span><input maxLength={64} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+  return <Tool title={t("Wake-on-LAN")} note={t("Wakes a sleeping computer in this network. It must be allowed in its firmware.")} action={t("Wake")} busy={busy} error={error} onRun={() => void wake(draft)}
+    result={<>{answer && <p role="status">{answer}</p>}{known.length > 0 && <ul className="network-known">{known.map((sleeper) => <li key={sleeper.name}><span>{sleeper.name}</span><code>{sleeper.mac}</code><button type="button" className="outline-button" disabled={busy} onClick={() => void wake(sleeper)}>{t("Wake")}</button><button type="button" className="link-button" aria-label={t("Forget {name}", { name: sleeper.name })} onClick={() => save(known.filter((item) => item !== sleeper))}>{t("Forget")}</button></li>)}</ul>}</>}>
+    <label>{t("Hardware address")}<input required {...plain} value={draft.mac} onChange={(event) => setDraft({ ...draft, mac: event.target.value })} placeholder="00:1A:2B:3C:4D:5E" /></label>
+    <label>{t("Send to")}<input required {...plain} value={draft.address} onChange={(event) => setDraft({ ...draft, address: event.target.value })} title={t("The broadcast address of its network")} /></label>
+    <label>{t("Name")} <span className="optional">{t("to keep it")}</span><input maxLength={64} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
   </Tool>;
 }
 
 function SubnetTool() {
   const [text, setText] = useState("192.168.1.10/24");
   const subnet = subnetOf(text);
-  return <Tool title="Subnet calculator" note="An address with /24 or 255.255.255.0 after it, or IPv6." result={subnet ? <Facts facts={[
-    ["Network", `${subnet.network}/${subnet.prefix}`], ["Mask", subnet.mask], subnet.wildcard !== undefined && ["Wildcard", subnet.wildcard], subnet.broadcast !== undefined && ["Broadcast", subnet.broadcast],
-    ["Addresses", subnet.first === subnet.last ? subnet.first : `${subnet.first} to ${subnet.last}`], ["Usable", subnet.hosts.toLocaleString()], ["Range", subnet.private ? "Private" : "Public or special"],
-  ]} /> : <p role="status">That is not an address with a size.</p>}>
-    <label>Address and size<input {...plain} value={text} onChange={(event) => setText(event.target.value)} /></label>
+  return <Tool title={t("Subnet calculator")} note={t("An address with /24 or 255.255.255.0 after it, or IPv6.")} result={subnet ? <Facts facts={[
+    [t("Network"), `${subnet.network}/${subnet.prefix}`], [t("Mask"), subnet.mask], subnet.wildcard !== undefined && [t("Wildcard"), subnet.wildcard], subnet.broadcast !== undefined && [t("Broadcast address"), subnet.broadcast],
+    [t("Addresses"), subnet.first === subnet.last ? subnet.first : t("{first} to {last}", { first: subnet.first, last: subnet.last })], [t("Usable"), subnet.hosts.toLocaleString()], [t("Range"), subnet.private ? t("Private") : t("Public or special")],
+  ]} /> : <p role="status">{t("That is not an address with a size.")}</p>}>
+    <label>{t("Address and size")}<input {...plain} value={text} onChange={(event) => setText(event.target.value)} /></label>
   </Tool>;
 }
 
-export const NetworkTools = () => <section className="network-tools" aria-label="Network tools"><DnsTool /><CertificateTool /><WakeTool /><SubnetTool /></section>;
+export const NetworkTools = () => <section className="network-tools" aria-label={t("Network tools")}><DnsTool /><CertificateTool /><WakeTool /><SubnetTool /></section>;

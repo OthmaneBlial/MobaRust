@@ -6,6 +6,7 @@ import type { SavedLogin } from "./saved-logins";
 import type { MonitoringServer } from "./MonitoringServers";
 import type { Highlighting } from "./terminal-highlight";
 import type { OwnColorScheme } from "./color-schemes";
+import type { Language } from "./languages";
 import type { FolderMarks } from "./marks";
 import type { Workspace } from "./workspaces";
 import type { TerminalAppearance, ThemePreference } from "./theme";
@@ -105,7 +106,7 @@ export type PortableVaultStatus = {
   path: string;
 };
 
-export type TerminalPreferences = TerminalAppearance & { rightClickPaste: boolean };
+export type TerminalPreferences = TerminalAppearance & { rightClickPaste: boolean; language: Language };
 
 export const defaultSettings: AppSettings = {
   general: { theme: "dark", confirmMultilinePaste: true },

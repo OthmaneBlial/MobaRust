@@ -5,13 +5,14 @@ import { FTP_SECURITY, type FtpForm } from "./ftp-session";
 import { PasswordPicker } from "./PasswordPicker";
 import type { FtpOptions } from "./saved-session";
 import type { TerminalStatus } from "./workspace-terminal";
+import { t } from "./i18n.ts";
 
 /** The part of the forms that only FTP has. `onPort` is told the usual port when the encryption changes. */
 export function FtpFields({ form, onChange, onPort }: { form: FtpForm; onChange: (form: FtpForm) => void; onPort?: (port: number) => void }) {
   const change = (part: Partial<FtpForm>) => onChange({ ...form, ...part });
   return <>
     <label className="quick-connect-wide">
-      Encryption
+      {t("Encryption")}
       <select value={form.security} onChange={(event) => {
         const security = event.target.value as FtpOptions["security"];
         change({ security });
@@ -19,22 +20,22 @@ export function FtpFields({ form, onChange, onPort }: { form: FtpForm; onChange:
       }}>
         {Object.entries(FTP_SECURITY).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-      {form.security === "none" && <small className="ftp-plain-warning" role="note"><ShieldAlert size={13} /> Anyone on the way can read your password and your files. Use FTPS or SSH when the server offers it.</small>}
+      {form.security === "none" && <small className="ftp-plain-warning" role="note"><ShieldAlert size={13} /> {t("Anyone on the way can read your password and your files. Use FTPS or SSH when the server offers it.")}</small>}
     </label>
     <label className="quick-connect-wide">
-      User name <span className="optional">empty for public files</span>
+      {t("User name")} <span className="optional">{t("empty for public files")}</span>
       <input value={form.username} onChange={(event) => change({ username: event.target.value })} placeholder="anonymous" autoComplete="off" autoCapitalize="off" spellCheck={false} />
     </label>
     <label className="quick-connect-wide">
-      Name of a saved password <span className="optional">optional</span>
-      <input value={form.credentialId} onChange={(event) => change({ credentialId: event.target.value })} placeholder="Leave empty to be asked" autoComplete="off" spellCheck={false} />
+      {t("Name of a saved password")} <span className="optional">{t("optional")}</span>
+      <input value={form.credentialId} onChange={(event) => change({ credentialId: event.target.value })} placeholder={t("Leave empty to be asked")} autoComplete="off" spellCheck={false} />
     </label>
     <div className="quick-connect-wide"><PasswordPicker onPick={(item) => change({ credentialId: item.credentialId, username: item.username || form.username })} /></div>
     {form.trusted_certificate && <div className="quick-connect-wide ftp-certificate">
-      <span>Trusted certificate (SHA-256)</span>
+      <span>{t("Trusted certificate (SHA-256)")}</span>
       <code>{form.trusted_certificate}</code>
-      <button type="button" className="outline-button" onClick={() => change({ trusted_certificate: undefined })}>Forget it</button>
-      <small>Any other certificate stops the connection. Forget it only when the owner of the server replaced it.</small>
+      <button type="button" className="outline-button" onClick={() => change({ trusted_certificate: undefined })}>{t("Forget it")}</button>
+      <small>{t("Any other certificate stops the connection. Forget it only when the owner of the server replaced it.")}</small>
     </div>}
   </>;
 }
@@ -49,5 +50,5 @@ export function FtpPane({ workspaceId, sessionId, host, onNativeTerminalId, onSt
       void invoke("ssh_close", { terminalId: sessionId }).catch(() => undefined);
     };
   }, [onNativeTerminalId, onStatusChange, sessionId, workspaceId]);
-  return <div className="ftp-pane">{children || <button type="button" className="outline-button">Show the files of {host}</button>}</div>;
+  return <div className="ftp-pane">{children || <button type="button" className="outline-button">{t("Show the files of {host}", { host })}</button>}</div>;
 }

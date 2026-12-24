@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 export type CertificateInfo = {
   keyId: string;
   principals: string[];
@@ -9,12 +11,12 @@ export type CertificateInfo = {
 
 /** One or two sentences about the certificate next to a key. */
 export function describeCertificate({ principals, validFrom, validUntil, state }: CertificateInfo, date = (seconds: number) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })): string {
-  if (state === "otherKey") return "The certificate next to this key belongs to another key. It is not used.";
-  if (state === "forServers") return "The certificate next to this key is for a server. It is not used.";
-  const names = principals.length ? `for ${principals.join(", ")}` : "for every user name";
-  if (state === "expired" && validUntil !== null) return `Certificate ${names}, expired on ${date(validUntil)}.`;
-  if (state === "notYetValid" && validFrom !== null) return `Certificate ${names}, valid from ${date(validFrom)}.`;
-  return `Certificate ${names}, ${validUntil === null ? "without an end date" : `valid until ${date(validUntil)}`}.`;
+  if (state === "otherKey") return t("The certificate next to this key belongs to another key. It is not used.");
+  if (state === "forServers") return t("The certificate next to this key is for a server. It is not used.");
+  const names = principals.length ? t("for {names}", { names: principals.join(", ") }) : t("for every user name");
+  if (state === "expired" && validUntil !== null) return t("Certificate {names}, expired on {validUntil}.", { names, validUntil: date(validUntil) });
+  if (state === "notYetValid" && validFrom !== null) return t("Certificate {names}, valid from {validFrom}.", { names, validFrom: date(validFrom) });
+  return t("Certificate {names}, {what}.", { names, what: validUntil === null ? t("without an end date") : t("valid until {validUntil}", { validUntil: date(validUntil) }) });
 }
 
 export type KeyFacts = { algorithm: string; bits: number | null; sha256: string; md5: string; comment: string; publicKey: string };
@@ -23,12 +25,12 @@ export type KeyFile = { name: string; path: string; key: KeyFacts | null; encryp
 
 /** The kinds of new keys, the recommended one first, with the usual file name. */
 export const NEW_KEY_KINDS = [
-  { kind: "ed25519", label: "Ed25519 (recommended)", file: "id_ed25519" },
-  { kind: "ecdsaP256", label: "ECDSA, 256 bits", file: "id_ecdsa" },
-  { kind: "ecdsaP384", label: "ECDSA, 384 bits", file: "id_ecdsa" },
-  { kind: "ecdsaP521", label: "ECDSA, 521 bits", file: "id_ecdsa" },
-  { kind: "rsa3072", label: "RSA, 3072 bits, for older servers", file: "id_rsa" },
-  { kind: "rsa4096", label: "RSA, 4096 bits, for older servers", file: "id_rsa" },
+  { kind: "ed25519", label: t("Ed25519 (recommended)"), file: "id_ed25519" },
+  { kind: "ecdsaP256", label: t("ECDSA, 256 bits"), file: "id_ecdsa" },
+  { kind: "ecdsaP384", label: t("ECDSA, 384 bits"), file: "id_ecdsa" },
+  { kind: "ecdsaP521", label: t("ECDSA, 521 bits"), file: "id_ecdsa" },
+  { kind: "rsa3072", label: t("RSA, 3072 bits, for older servers"), file: "id_rsa" },
+  { kind: "rsa4096", label: t("RSA, 4096 bits, for older servers"), file: "id_rsa" },
 ] as const;
 
 export type NewKeyKind = (typeof NEW_KEY_KINDS)[number]["kind"];

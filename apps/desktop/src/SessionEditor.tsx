@@ -30,19 +30,21 @@ import { TerminalTypeField } from "./TerminalTypeField";
 import { EnvironmentField } from "./EnvironmentField";
 import { folderValue, type FolderMarks } from "./marks";
 import { IconField } from "./SessionIcon";
-import { normalizeFolder, sessionAccentOptions, type SessionAccent } from "./workspace-layout";
+import { sessionAccentOptions, type SessionAccent } from "./session-accents";
+import { normalizeFolder } from "./workspace-layout";
+import { t } from "./i18n.ts";
 
 export function AgentSocketFields({ path, requireBinding, onPath, onRequireBinding }: { path: string; requireBinding: boolean; onPath: (path: string) => void; onRequireBinding: (required: boolean) => void }) {
   const windows = navigator.platform.includes("Win");
   return <>
     <label className="quick-connect-wide">
-      {windows ? "Agent pipe" : "Agent socket"}
+      {windows ? t("Agent pipe") : t("Agent socket")}
       <input required spellCheck={false} value={path} onChange={(event) => onPath(event.target.value)} placeholder={windows ? "\\\\.\\pipe\\example-ssh-agent" : "~/.ssh/agent.sock"} />
-      <small>Only this agent is used.</small>
+      <small>{t("Only this agent is used.")}</small>
     </label>
     <label className="quick-connect-wide quick-connect-check-row">
       <input type="checkbox" checked={requireBinding} onChange={(event) => onRequireBinding(event.target.checked)} />
-      <span>Require session binding <small>proves the server's identity to the agent, and stops if the agent refuses</small></span>
+      <span>{t("Require session binding")} <small>{t("proves the server's identity to the agent, and stops if the agent refuses")}</small></span>
     </label>
   </>;
 }
@@ -94,9 +96,9 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
     setCopyResult(null);
     try {
       const saved = await onDuplicate(session);
-      if (saved) setCopyResult({ message: `Saved copy “${saved}”.`, error: false });
+      if (saved) setCopyResult({ message: t("Saved copy “{saved}”.", { saved }), error: false });
     } catch (error) {
-      setCopyResult({ message: `Could not duplicate the saved profile. ${String(error)}`, error: true });
+      setCopyResult({ message: t("Could not duplicate the saved profile. {error}", { error: String(error) }), error: true });
     } finally {
       setCopying(false);
     }
@@ -115,7 +117,7 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
       try {
         environment = parseSessionEnvironment(environmentText);
       } catch (error) {
-        setFormError(error instanceof Error ? error.message : "The session environment is invalid.");
+        setFormError(error instanceof Error ? error.message : t("The session environment is invalid."));
         return;
       }
     }
@@ -135,7 +137,7 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
       try {
         ssh = { ...ssh, proxy: proxyFromDraft(proxy), x11_limited: x11?.limited || undefined, forwards: ssh?.forwards?.map(cleanForward) };
       } catch (error) {
-        setFormError(error instanceof Error ? error.message : "The proxy is invalid.");
+        setFormError(error instanceof Error ? error.message : t("The proxy is invalid."));
         return;
       }
     }
@@ -192,24 +194,24 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
 
   const general = <div className="session-editor-grid">
     <label className="quick-connect-wide">
-      Session name
+      {t("Session name")}
       <input data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />
     </label>
     <label>
-      Folder
-      <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="Production" />
+      {t("Folder")}
+      <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder={t("Production")} />
     </label>
     <label>
-      Tags
+      {t("Tags")}
       <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="prod, bastion" />
-      <small>Separate tags with commas.</small>
+      <small>{t("Separate tags with commas.")}</small>
     </label>
-    <label>Session color<select value={accent} onChange={(event) => setAccent(event.target.value as SessionAccent)}>{Object.entries(sessionAccentOptions).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select><small>Marks the saved profile and its tabs on this device.</small></label>
+    <label>{t("Session color")}<select value={accent} onChange={(event) => setAccent(event.target.value as SessionAccent)}>{Object.entries(sessionAccentOptions).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}</select><small>{t("Marks the saved profile and its tabs on this device.")}</small></label>
     <EnvironmentField value={options.environment} around={session.protocol === "LOCAL" ? undefined : folderValue(folderMarks, normalizeFolder(folder, "Unfiled"), "environment")} onChange={(environment) => changeOptions({ environment })} />
-    <IconField value={options.icon} inherit="Usual" onChange={(icon) => changeOptions({ icon })} />
+    <IconField value={options.icon} inherit={t("Usual")} onChange={(icon) => changeOptions({ icon })} />
     <label className="quick-connect-wide">
-      Notes <span className="optional">optional</span>
-      <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Operational notes" rows={3} />
+      {t("Notes")} <span className="optional">{t("optional")}</span>
+      <textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t("Operational notes")} rows={3} />
     </label>
   </div>;
 
@@ -222,64 +224,64 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
   const signIn = <>
     <div className="session-editor-grid">
       <label className="quick-connect-wide">
-        User name
+        {t("User name")}
         <input required value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} />
       </label>
       <label className="quick-connect-wide">
-        Method
+        {t("Method")}
         <select value={authKind} onChange={(event) => { setAuthKind(event.target.value as typeof authKind); setFormError(null); }}>
-          <option value="agent">Local SSH agent</option>
-          <option value="agentSocket">A specific SSH agent</option>
-          <option value="privateKey">Private key path</option>
-          <option value="password">Vault password reference</option>
-          <option value="keyboardInteractive">Keyboard-interactive vault response</option>
-          <option value="keyboardInteractivePrompt">Keyboard-interactive · ask each challenge</option>
+          <option value="agent">{t("Local SSH agent")}</option>
+          <option value="agentSocket">{t("A specific SSH agent")}</option>
+          <option value="privateKey">{t("Private key path")}</option>
+          <option value="password">{t("Vault password reference")}</option>
+          <option value="keyboardInteractive">{t("Keyboard-interactive vault response")}</option>
+          <option value="keyboardInteractivePrompt">{t("Keyboard-interactive · ask each challenge")}</option>
         </select>
       </label>
       {authKind === "agentSocket" && <AgentSocketFields path={agentPath} requireBinding={requireBinding} onPath={setAgentPath} onRequireBinding={setRequireBinding} />}
       {authKind === "privateKey" && <label className="quick-connect-wide">
-        Private key path or reference
-        <input required value={keyRef} onChange={(event) => setKeyRef(event.target.value)} placeholder="path or approved key reference" />
-        <small>Only this non-secret path crosses IPC. The key file is never opened by the editor.</small>
+        {t("Private key path or reference")}
+        <input required value={keyRef} onChange={(event) => setKeyRef(event.target.value)} placeholder={t("path or approved key reference")} />
+        <small>{t("Only this non-secret path crosses IPC. The key file is never opened by the editor.")}</small>
         <CertificateNote path={keyRef} />
       </label>}
       {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <label className="quick-connect-wide">
-        {authKind === "privateKey" ? "Passphrase credential reference" : authKind === "keyboardInteractive" ? "Response credential reference" : "Credential reference"}
+        {authKind === "privateKey" ? t("Passphrase credential reference") : authKind === "keyboardInteractive" ? t("Response credential reference") : t("Credential reference")}
         <input required={authKind !== "privateKey"} value={credentialRef} onChange={(event) => setCredentialRef(event.target.value)} placeholder="ops-password" />
-        <small>Opaque identifier only; the secret is retrieved inside Rust when connecting.</small>
+        <small>{t("Opaque identifier only; the secret is retrieved inside Rust when connecting.")}</small>
       </label>}
       {(authKind === "password" || authKind === "keyboardInteractive" || authKind === "privateKey") && <div className="quick-connect-wide"><PasswordPicker onPick={(item) => { setCredentialRef(item.credentialId); if (item.username && authKind !== "privateKey") setUsername(item.username); }} /></div>}
     </div>
-    <div className="credential-modal-note"><ShieldCheck size={14} /><span>No password, passphrase, private-key bytes, or agent material is displayed or persisted here.</span></div>
+    <div className="credential-modal-note"><ShieldCheck size={14} /><span>{t("No password, passphrase, private-key bytes, or agent material is displayed or persisted here.")}</span></div>
     {steps}
   </>;
 
   const terminal = <div className="session-editor-grid">
     {supportsStartup && <>
       <label>
-        Startup directory <span className="optional">optional</span>
-        <input value={startupDirectory} onChange={(event) => setStartupDirectory(event.target.value)} placeholder={isLocal ? "~ (home folder)" : "Home folder"} />
+        {t("Startup directory")} <span className="optional">{t("optional")}</span>
+        <input value={startupDirectory} onChange={(event) => setStartupDirectory(event.target.value)} placeholder={isLocal ? t("~ (home folder)") : t("Home folder")} />
       </label>
       <label>
-        Startup command {!runsAlone && <span className="optional">optional</span>}
+        {t("Startup command")} {!runsAlone && <span className="optional">{t("optional")}</span>}
         <input value={startupCommand} required={runsAlone} disabled={asRoot} onChange={(event) => setStartupCommand(event.target.value)} placeholder="htop" />
-        <small>{asRoot ? "Not used with a root shell." : runWithoutAsking ? "Runs as soon as this session opens." : "Runs when this session opens, after you confirm it."}</small>
+        <small>{asRoot ? t("Not used with a root shell.") : runWithoutAsking ? t("Runs as soon as this session opens.") : t("Runs when this session opens, after you confirm it.")}</small>
       </label>
       {isSsh && <label className="quick-connect-wide">
-        After sign-in
+        {t("After sign-in")}
         <select value={start} onChange={(event) => { const choice = event.target.value as ShellStart; changeOptions({ ssh: { ...options.ssh, start: choice === "shell" ? undefined : choice } }); }}>
           {Object.entries(SHELL_STARTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
-        <small>{asRoot ? "You type the password into the terminal. MobaRust does not see or keep it. Leaving the root shell goes back to your own." : start === "command" ? "The session ends with the command. After a lost connection it does not run again by itself." : "What the server starts in the terminal"}</small>
+        <small>{asRoot ? t("You type the password into the terminal. MobaRust does not see or keep it. Leaving the root shell goes back to your own.") : start === "command" ? t("The session ends with the command. After a lost connection it does not run again by itself.") : t("What the server starts in the terminal")}</small>
       </label>}
       <label className="quick-connect-wide quick-connect-check-row">
         <input type="checkbox" checked={runWithoutAsking} disabled={!startupCommand.trim() || asRoot} onChange={(event) => setRunWithoutAsking(event.target.checked)} />
-        <span>Run the startup command without asking <small>on this computer, until the command changes</small></span>
+        <span>{t("Run the startup command without asking")} <small>{t("on this computer, until the command changes")}</small></span>
       </label>
       <label className="quick-connect-wide">
-        {isSsh ? "Remote environment" : "Environment"} <span className="optional">optional · NAME=value per line</span>
+        {isSsh ? t("Remote environment") : t("Environment")} <span className="optional">{t("optional · NAME=value per line")}</span>
         <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'LANG=C.UTF-8\nLC_TIME=C.UTF-8'} rows={4} />
-        <small>{isSsh ? "Applied only to this SSH shell. " : "Applied only to this terminal. "}These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
+        <small>{t("{what}These values are session configuration, not vault secrets; do not put passwords or tokens here.", { what: isSsh ? t("Applied only to this SSH shell. ") : t("Applied only to this terminal. ") })}</small>
       </label>
       <TerminalTypeField value={terminalTypeOf(environmentText)} onChange={(type) => setEnvironmentText(withTerminalType(environmentText, type))} />
     </>}
@@ -293,9 +295,9 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
     <SshSwitches options={options.ssh ?? {}} onChange={(ssh) => changeOptions({ ssh })} />
     <X11Fields value={x11} onChange={setX11} />
     <label className="quick-connect-wide">
-      Keepalive interval <span className="optional">optional · seconds</span>
+      {t("Keepalive interval")} <span className="optional">{t("optional · seconds")}</span>
       <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
-      <small>Leave blank for the 15-second default. Enter 0 to disable keepalives.</small>
+      <small>{t("Leave blank for the 15-second default. Enter 0 to disable keepalives.")}</small>
     </label>
   </div>;
 
@@ -309,36 +311,36 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
   const desktop = <div className="quick-connect-grid session-editor-grid"><DesktopFields protocol={session.protocol === "RDP" ? "rdp" : "vnc"} form={{ ...desktopForm, username, credentialId: credentialRef }} sessions={sessions} onChange={(form) => { setDesktopForm(form); setUsername(form.username); setCredentialRef(form.credentialId); }} /></div>;
 
   return (
-    <Modal label={`Edit ${session.name}`} onClose={() => { if (!saving) onClose(); }}>
+    <Modal label={t("Edit {name}", { name: session.name })} onClose={() => { if (!saving) onClose(); }}>
       <form className="session-editor" onSubmit={(event) => void submit(event)}>
         <div className="session-editor-heading">
           <div>
-            <h2>Edit session</h2>
-            <p>{session.protocol} · {endpoint}{isRemoteDesktop && session.auth.kind === "password" ? " · password from the vault" : ""}</p>
+            <h2>{t("Edit session")}</h2>
+            <p>{session.protocol} · {endpoint}{isRemoteDesktop && session.auth.kind === "password" ? t(" · password from the vault") : ""}</p>
           </div>
           <div className="session-editor-heading-actions">
-            <button type="button" className="outline-button" disabled={saving || copying || !IS_TAURI} onClick={() => void duplicate()}><Copy size={14} /> Duplicate saved profile</button>
-            <button type="button" className="icon-button" aria-label="Close session editor" onClick={onClose} disabled={saving}><X size={17} /></button>
+            <button type="button" className="outline-button" disabled={saving || copying || !IS_TAURI} onClick={() => void duplicate()}><Copy size={14} /> {t("Duplicate saved profile")}</button>
+            <button type="button" className="icon-button" aria-label={t("Close session editor")} onClick={onClose} disabled={saving}><X size={17} /></button>
           </div>
         </div>
 
         {copyResult && <div className={copyResult.error ? "connect-error-inline" : "workspace-notice"} role={copyResult.error ? "alert" : "status"}>{copyResult.message}</div>}
-        <DialogSections label="Session pages" sections={[
-          { id: "general", label: "General", content: general },
-          ...(isSsh || session.protocol === "TELNET" || session.protocol === "SERIAL" ? [{ id: "sign-in", label: "Sign-in", content: isSsh ? signIn : steps }] : []),
-          ...(usesTerminal ? [{ id: "terminal", label: "Terminal", content: terminal }] : []),
-          ...(isSsh ? [{ id: "connection", label: "Connection", content: connection }] : []),
-          ...(isSsh ? [{ id: "tunnels", label: "Tunnels", content: <ForwardList forwards={options.ssh?.forwards ?? []} onChange={(forwards) => changeOptions({ ssh: { ...options.ssh, forwards: forwards.length ? forwards : undefined } })} /> }] : []),
-          ...(serial ? [{ id: "connection", label: "Connection", content: <div className="quick-connect-grid session-editor-grid"><SerialFields serial={serial} onChange={setSerial} /></div> }] : []),
-          ...(isFtp ? [{ id: "connection", label: "Connection", content: ftp }] : []),
-          ...(isWeb ? [{ id: "connection", label: "Connection", content: <div className="quick-connect-grid session-editor-grid"><WebFields web={options.web ?? { address: "" }} sessions={sessions} onChange={(web) => changeOptions({ web })} /></div> }] : []),
-          ...(isRemoteDesktop ? [{ id: "desktop", label: "Remote desktop", content: desktop }] : []),
+        <DialogSections label={t("Session pages")} sections={[
+          { id: "general", label: t("General"), content: general },
+          ...(isSsh || session.protocol === "TELNET" || session.protocol === "SERIAL" ? [{ id: "sign-in", label: t("Sign-in"), content: isSsh ? signIn : steps }] : []),
+          ...(usesTerminal ? [{ id: "terminal", label: t("Terminal"), content: terminal }] : []),
+          ...(isSsh ? [{ id: "connection", label: t("Connection"), content: connection }] : []),
+          ...(isSsh ? [{ id: "tunnels", label: t("Tunnels"), content: <ForwardList forwards={options.ssh?.forwards ?? []} onChange={(forwards) => changeOptions({ ssh: { ...options.ssh, forwards: forwards.length ? forwards : undefined } })} /> }] : []),
+          ...(serial ? [{ id: "connection", label: t("Connection"), content: <div className="quick-connect-grid session-editor-grid"><SerialFields serial={serial} onChange={setSerial} /></div> }] : []),
+          ...(isFtp ? [{ id: "connection", label: t("Connection"), content: ftp }] : []),
+          ...(isWeb ? [{ id: "connection", label: t("Connection"), content: <div className="quick-connect-grid session-editor-grid"><WebFields web={options.web ?? { address: "" }} sessions={sessions} onChange={(web) => changeOptions({ web })} /></div> }] : []),
+          ...(isRemoteDesktop ? [{ id: "desktop", label: t("Remote desktop"), content: desktop }] : []),
         ]} />
 
         {(formError || saveError) && <div className="connect-error-inline" role="alert">{formError ?? saveError}</div>}
         <div className="session-editor-footer">
-          <button type="button" className={`favorite-toggle ${favorite ? "selected" : ""}`} onClick={() => setFavorite((value) => !value)}><Star size={14} fill={favorite ? "currentColor" : "none"} /> {favorite ? "Favorite" : "Add to favorites"}</button>
-          <div><button type="button" className="outline-button" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-button" disabled={saving || copying || !IS_TAURI}><CheckCircle2 size={14} /> {saving ? "Saving…" : "Save changes"}</button></div>
+          <button type="button" className={`favorite-toggle ${favorite ? "selected" : ""}`} onClick={() => setFavorite((value) => !value)}><Star size={14} fill={favorite ? "currentColor" : "none"} /> {favorite ? t("Favorite") : t("Add to favorites")}</button>
+          <div><button type="button" className="outline-button" onClick={onClose} disabled={saving}>{t("Cancel")}</button><button type="submit" className="primary-button" disabled={saving || copying || !IS_TAURI}><CheckCircle2 size={14} /> {saving ? t("Saving…") : t("Save changes")}</button></div>
         </div>
       </form>
     </Modal>

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { copyPrivately } from "./own-editor";
 import { describeEntries, type FileEntry } from "./remote-files";
 import { IS_TAURI } from "./runtime";
+import { t, tn } from "./i18n.ts";
 
 let own: { entries: FileEntry[]; paths: Set<string> } | null = null;
 
@@ -43,12 +44,12 @@ export function useDragOut({ sessionId, notify, report }: { sessionId: string | 
         if (before) await invoke("private_folder_remove", { path: before.folder });
       }
       const { paths } = ready.current!;
-      if (!held.current) return notify(`${describeEntries(entries)} ready. Drag again to drop ${entries.length === 1 ? "it" : "them"} in another program.`);
+      if (!held.current) return notify(tn(entries.length, "{entries} ready. Drag again to drop it in another program.", "{entries} ready. Drag again to drop them in another program.", { entries: describeEntries(entries) }));
       own = { entries, paths: new Set(paths) };
       await invoke("drag_out", { paths });
     } catch (error) {
       ready.current = null;
-      report(`The files could not be dragged: ${error instanceof Error ? error.message : String(error)}`);
+      report(t("The files could not be dragged: {what}", { what: error instanceof Error ? error.message : String(error) }));
     } finally {
       if (copying.current === key) copying.current = "";
     }

@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Environment } from "./marks";
 import type { SavedSession } from "./saved-session";
 import { unattended } from "./unattended";
+import { t } from "./i18n.ts";
 
 export type AgentTool = { id: string; name: string; paired: boolean };
 export type AgentSettings = { enabled: boolean; tools: AgentTool[] };
@@ -45,7 +46,7 @@ export function useAgents({ settings, sessions, connectTimeoutMs, onError }: { s
 
   const requestFor = useCallback((id: string) => {
     const session = sessions.find((candidate) => candidate.id === id);
-    if (!session) throw new Error("The session is gone.");
+    if (!session) throw new Error(t("The session is gone."));
     return unattended(session, sessions, connectTimeoutMs);
   }, [connectTimeoutMs, sessions]);
   const say = useCallback((error: unknown) => onError(error instanceof Error ? error.message : String(error)), [onError]);

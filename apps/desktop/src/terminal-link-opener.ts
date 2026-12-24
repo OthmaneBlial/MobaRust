@@ -4,6 +4,7 @@ import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
 import { createTerminalHttpLinkProvider, linkLabel, misleadingHost, webAddress } from "./terminal-links";
 import { confirmAction, promptText } from "./text-prompt";
+import { t } from "./i18n.ts";
 
 const MAX_SHOWN_ADDRESS = 300;
 
@@ -12,7 +13,7 @@ async function openLink(address: string): Promise<void> {
   try {
     await invoke("open_link", { url: address });
   } catch (error) {
-    await promptText(`${String(error)} You can copy the address.`, address, { readOnly: true });
+    await promptText(t("{error} You can copy the address.", { error: String(error) }), address, { readOnly: true });
   }
 }
 
@@ -34,8 +35,8 @@ export function addLinks(terminal: Terminal): () => void {
       if (!address || event.button !== 0 || terminal.hasSelection() || (range && !direct)) return;
       handler.leave();
       const named = range && misleadingHost(linkLabel(terminal.buffer.active, range), address);
-      if (named && !await confirmAction(`The text says ${named}, but this link opens ${address.hostname}:\n\n${address.href}`, "This link goes somewhere else", "Open link")) return;
-      if (!direct && !await confirmAction(`Open this address in your browser?\n\n${address.href}`, "Open link", "Open link")) return;
+      if (named && !await confirmAction(t("The text says {named}, but this link opens {hostname}:\n\n{href}", { named, hostname: address.hostname, href: address.href }), t("This link goes somewhere else"), t("Open link"))) return;
+      if (!direct && !await confirmAction(t("Open this address in your browser?\n\n{href}", { href: address.href }), t("Open link"), t("Open link"))) return;
       await openLink(address.href);
     },
     hover(event: MouseEvent, uri: string) {
@@ -46,7 +47,7 @@ export function addLinks(terminal: Terminal): () => void {
       if (address) target.append(Object.assign(document.createElement("strong"), { textContent: address.host }), rest ?? "");
       if ((address?.href ?? uri).length > MAX_SHOWN_ADDRESS) target.append("\u2026");
       const hint = document.createElement("small");
-      hint.textContent = address ? `${mac ? "Cmd" : "Ctrl"}+click to open` : "Not opened: MobaRust only opens plain web links";
+      hint.textContent = address ? t("{what}+click to open", { what: mac ? "Cmd" : "Ctrl" }) : t("Not opened: MobaRust only opens plain web links");
       tip.replaceChildren(target, hint);
       tip.hidden = false;
       const box = root.getBoundingClientRect();

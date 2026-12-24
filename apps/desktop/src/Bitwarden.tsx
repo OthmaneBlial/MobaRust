@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Lock, RefreshCw } from "lucide-react";
 import { onEnter } from "./keys";
 import { ManagedItems, type ManagedItem } from "./ManagedItems";
+import { t } from "./i18n.ts";
 
 type BitwardenStatus = { installed: boolean; signedIn: boolean; unlocked: boolean; server: string | null; account: string | null };
 
@@ -34,21 +35,16 @@ export function BitwardenPanel({ onPick }: { onPick?: (item: ManagedItem) => voi
   };
 
   return <section className="bitwarden-panel" aria-label="Bitwarden" aria-busy={busy}>
-    <header><strong>Bitwarden</strong><span>{status?.account ? `${status.account}${status.server ? ` · ${status.server}` : ""}` : "Works with Vaultwarden too"}</span>
+    <header><strong>Bitwarden</strong><span>{status?.account ? `${status.account}${status.server ? ` · ${status.server}` : ""}` : t("Works with Vaultwarden too")}</span>
       {status?.unlocked && <>
-        <button type="button" className="icon-button" title="Read the vault again" aria-label="Read the Bitwarden vault again" disabled={busy} onClick={() => void run(() => show("bitwarden_status"))}><RefreshCw className={busy ? "spin" : ""} size={14} /></button>
-        <button type="button" className="icon-button" title="Lock Bitwarden" aria-label="Lock Bitwarden" disabled={busy} onClick={() => void run(() => show("bitwarden_lock"))}><Lock size={14} /></button>
+        <button type="button" className="icon-button" title={t("Read the vault again")} aria-label={t("Read the Bitwarden vault again")} disabled={busy} onClick={() => void run(() => show("bitwarden_status"))}><RefreshCw className={busy ? "spin" : ""} size={14} /></button>
+        <button type="button" className="icon-button" title={t("Lock Bitwarden")} aria-label={t("Lock Bitwarden")} disabled={busy} onClick={() => void run(() => show("bitwarden_lock"))}><Lock size={14} /></button>
       </>}
     </header>
     {error && <div className="connect-error-inline" role="alert">{error}</div>}
-    {!status ? <p>{busy ? "Looking for Bitwarden…" : "Bitwarden could not be read."}</p>
-        : !status.installed ? <p>Install the official Bitwarden command-line tool (<code>bw</code>), then open this again.</p>
-          : !status.signedIn ? <p>Sign in once from a local terminal. For your own Vaultwarden, run <code>bw config server https://your-server</code> first. Then run <code>bw login</code> and open this again.</p>
-            : !status.unlocked ? <div className="bitwarden-unlock">
-              <input type="password" aria-label="Bitwarden master password" placeholder="Master password" autoComplete="off" value={password} disabled={busy} onChange={(event) => setPassword(event.target.value)} onKeyDown={onEnter(unlock)} />
-              <button type="button" className="primary-button" disabled={busy || !password} onClick={unlock}>{busy ? "Unlocking…" : "Unlock"}</button>
-            </div>
-              : !items ? <p>{busy ? "Reading your vault…" : "The vault could not be read."}</p>
-                : <ManagedItems manager="Bitwarden" items={items} onPick={onPick} />}
+    {!status ? <p>{busy ? t("Looking for Bitwarden…") : t("Bitwarden could not be read.")}</p> : !status.installed ? <p>{t("Install the official Bitwarden command-line tool (bw), then open this again.")}</p> : !status.signedIn ? <p>{t("Sign in once from a local terminal. For your own Vaultwarden, run “bw config server https://your-server” first. Then run “bw login” and open this again.")}</p> : !status.unlocked ? <div className="bitwarden-unlock">
+              <input type="password" aria-label={t("Bitwarden master password")} placeholder={t("Master password")} autoComplete="off" value={password} disabled={busy} onChange={(event) => setPassword(event.target.value)} onKeyDown={onEnter(unlock)} />
+              <button type="button" className="primary-button" disabled={busy || !password} onClick={unlock}>{busy ? t("Unlocking…") : t("Unlock")}</button>
+            </div> : !items ? <p>{busy ? t("Reading your vault…") : t("The vault could not be read.")}</p> : <ManagedItems manager="Bitwarden" items={items} onPick={onPick} />}
   </section>;
 }

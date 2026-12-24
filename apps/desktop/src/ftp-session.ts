@@ -4,11 +4,12 @@ import type { FtpConnectRequest } from "./connection-requests";
 import type { FtpOptions, SavedSession } from "./saved-session";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
 import { confirmAction } from "./text-prompt";
+import { t } from "./i18n.ts";
 
 export const FTP_SECURITY: Record<FtpOptions["security"], string> = {
-  explicit: "FTPS · encrypted",
-  implicit: "FTPS · encrypted from the first byte (port 990)",
-  none: "FTP · not encrypted",
+  explicit: t("FTPS · encrypted"),
+  implicit: t("FTPS · encrypted from the first byte (port 990)"),
+  none: t("FTP · not encrypted"),
 };
 
 export type FtpForm = FtpOptions & { username: string; credentialId: string };
@@ -26,14 +27,14 @@ export async function openFtp(request: FtpConnectRequest, onError: (message: str
   if (!request.trustedCertificate && trusted.has(address)) request = { ...request, trustedCertificate: trusted.get(address) };
   for (;;) {
     const authEvents = new Channel<SshAuthEvent>();
-    authEvents.onmessage = createSshAuthHandler(onError, "Sign in to FTP");
+    authEvents.onmessage = createSshAuthHandler(onError, t("Sign in to FTP"));
     try {
       return { ...await invoke<{ terminalId: string; host: string }>("ftp_connect", { request, authEvents }), request };
     } catch (error) {
       const failure = error && typeof error === "object" && "message" in error ? error as FtpFailure : { message: String(error) };
       if (failure.certificate) {
         const { fingerprint, reason } = failure.certificate;
-        if (!await confirmAction(`This computer does not trust the certificate of ${address}: ${reason}.\n\nCompare this fingerprint (SHA-256) with the one the owner of the server gives you:\n${fingerprint}\n\nMobaRust will then accept only this certificate.`, "Trust this certificate?", "Trust and connect")) throw failure;
+        if (!await confirmAction(t("This computer does not trust the certificate of {address}: {reason}.\n\nCompare this fingerprint (SHA-256) with the one the owner of the server gives you:\n{fingerprint}\n\nMobaRust will then accept only this certificate.", { address, reason, fingerprint }), t("Trust this certificate?"), t("Trust and connect"))) throw failure;
         trusted.set(address, fingerprint);
         request = { ...request, trustedCertificate: fingerprint };
       } else if (!failure.refusedCredential || !await renewPassword(failure.refusedCredential, request.host)) throw failure;

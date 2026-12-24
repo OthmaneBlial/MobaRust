@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Search } from "lucide-react";
 import { findInPages, showFound, type Found } from "./settings-search";
+import { t } from "./i18n.ts";
 
 export type DialogSection = { id: string; label: string; content: ReactNode };
 
@@ -50,10 +51,10 @@ export function DialogSections({ label, sections, initial, search }: { label: st
       event.preventDefault();
       event.stopPropagation();
     }} /></div>}
-    {search && <div className="visually-hidden" role="status">{query.trim() ? `${found.length} found` : ""}</div>}
+    {search && <div className="visually-hidden" role="status">{query.trim() ? t("{count} found", { count: found.length }) : ""}</div>}
     {query.trim() && <div className="dialog-found">
       {found.map((item, index) => <button key={`${item.page}-${index}`} type="button" onClick={() => choose(item)}><span>{item.text}</span>{!item.element.dataset.section && <small>{sections.find(({ id }) => id === item.page)?.label}</small>}</button>)}
-      {found.length === 0 && <p>Nothing found.</p>}
+      {found.length === 0 && <p>{t("Nothing found.")}</p>}
     </div>}
     <div className="dialog-sections-list" hidden={!!query.trim()} role="tablist" aria-label={label} aria-orientation="vertical" onKeyDown={onKeyDown}>
       {sections.map((section) => <button key={section.id} type="button" role="tab" id={`section-tab-${section.id}`} aria-controls={`section-${section.id}`} aria-selected={section.id === shown} tabIndex={section.id === shown ? 0 : -1} onClick={() => setCurrent(section.id)}>{section.label}</button>)}

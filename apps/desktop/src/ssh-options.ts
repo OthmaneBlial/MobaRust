@@ -1,4 +1,5 @@
 import type { PortForward } from "./forwards";
+import { t } from "./i18n.ts";
 
 /** What an SSH session asks for beyond address and sign-in, as `SshOptions` in the core knows it. */
 export type SshOptions = {
@@ -14,11 +15,11 @@ export type SshOptions = {
 };
 
 export const SHELL_STARTS = {
-  shell: "Login shell, with the startup command typed in",
-  command: "Only the startup command",
-  command_then_shell: "The startup command, then the login shell",
-  su: "Root shell with su -",
-  sudo: "Root shell with sudo -i",
+  shell: t("Login shell, with the startup command typed in"),
+  command: t("Only the startup command"),
+  command_then_shell: t("The startup command, then the login shell"),
+  su: t("Root shell with su -"),
+  sudo: t("Root shell with sudo -i"),
 };
 
 export type ShellStart = keyof typeof SHELL_STARTS;
@@ -39,11 +40,11 @@ export function x11Draft(session: { x11_display?: string | null; x11_single_conn
 
 /** The same names stand in the messages of `algorithms.rs`. */
 export const OLD_ALGORITHMS = [
-  { id: "sha1_key_exchange", label: "SHA-1 key exchange", detail: "diffie-hellman-group14-sha1, group-exchange-sha1" },
-  { id: "group1", label: "1024-bit key exchange", detail: "diffie-hellman-group1-sha1" },
-  { id: "ssh_rsa_host_key", label: "RSA host key with SHA-1", detail: "ssh-rsa" },
-  { id: "aes_cbc", label: "AES-CBC encryption", detail: "aes256-cbc, aes192-cbc, aes128-cbc" },
-  { id: "hmac_sha1", label: "SHA-1 integrity check", detail: "hmac-sha1" },
+  { id: "sha1_key_exchange", label: t("SHA-1 key exchange"), detail: "diffie-hellman-group14-sha1, group-exchange-sha1" },
+  { id: "group1", label: t("1024-bit key exchange"), detail: "diffie-hellman-group1-sha1" },
+  { id: "ssh_rsa_host_key", label: t("RSA host key with SHA-1"), detail: "ssh-rsa" },
+  { id: "aes_cbc", label: t("AES-CBC encryption"), detail: "aes256-cbc, aes192-cbc, aes128-cbc" },
+  { id: "hmac_sha1", label: t("SHA-1 integrity check"), detail: "hmac-sha1" },
 ] as const;
 
 export type OldAlgorithm = (typeof OLD_ALGORITHMS)[number]["id"];
@@ -52,7 +53,7 @@ export const allowsOldAlgorithms = (options: SshOptions | undefined) => OLD_ALGO
 
 /** What the tab and the status bar say about an open connection. */
 export function sshNotes(options: SshOptions | undefined): string[] {
-  return [...(options?.agent_forwarding ? ["agent forwarded"] : []), ...(allowsOldAlgorithms(options) ? ["old algorithms allowed"] : [])];
+  return [...(options?.agent_forwarding ? [t("agent forwarded")] : []), ...(allowsOldAlgorithms(options) ? [t("old algorithms allowed")] : [])];
 }
 
 export type ProxyServer = { host: string; port: number; username?: string | null; credential_ref?: string | null };
@@ -80,7 +81,7 @@ export function splitArguments(text: string): string[] {
       word = (word ?? "") + character;
     }
   }
-  if (quote) throw new Error(`The proxy command has an open ${quote}`);
+  if (quote) throw new Error(t("The proxy command has an open {quote}", { quote }));
   if (word !== null) found.push(word);
   return found;
 }
@@ -107,10 +108,10 @@ export function proxyFromDraft({ kind, host, port, username, credentialRef, comm
   if (kind === "none") return undefined;
   if (kind === "command") {
     const words = splitArguments(command);
-    if (!words.length) throw new Error("Enter the proxy command.");
+    if (!words.length) throw new Error(t("Enter the proxy command."));
     return { kind, arguments: words };
   }
-  if (credentialRef.trim() && !username.trim()) throw new Error("The password of the proxy needs a user name.");
+  if (credentialRef.trim() && !username.trim()) throw new Error(t("The password of the proxy needs a user name."));
   return { kind, host: host.trim(), port: Number(port), ...username.trim() && { username: username.trim() }, ...credentialRef.trim() && { credential_ref: credentialRef.trim() } };
 }
 

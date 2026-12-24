@@ -5,6 +5,7 @@ import { copyText } from "./clipboard";
 import { reportInterfaceError } from "./crash-report";
 import { Modal } from "./Modal";
 import { IS_TAURI } from "./runtime";
+import { t } from "./i18n.ts";
 
 /** Offers the report of the last run. Nothing is sent from here. */
 export function CrashNotice() {
@@ -22,26 +23,26 @@ export function CrashNotice() {
     <div className="workspace-notice update-notice" role="status">
       <CircleHelp size={14} />
       <div>
-        <strong>MobaRust had a problem last time</strong>
-        <span>A short report is on this computer. It was not sent.</span>
+        <strong>{t("MobaRust had a problem last time")}</strong>
+        <span>{t("A short report is on this computer. It was not sent.")}</span>
         <div className="update-actions">
-          <button type="button" className="outline-button" onClick={() => setOpen(true)}>Show the report</button>
-          <button type="button" className="text-button" onClick={remove}>Delete it</button>
+          <button type="button" className="outline-button" onClick={() => setOpen(true)}>{t("Show the report")}</button>
+          <button type="button" className="text-button" onClick={remove}>{t("Delete it")}</button>
         </div>
       </div>
-      <button type="button" className="icon-button" aria-label="Dismiss message" onClick={() => setReport(null)}><X size={14} /></button>
+      <button type="button" className="icon-button" aria-label={t("Dismiss message")} onClick={() => setReport(null)}><X size={14} /></button>
     </div>
-    {open && <Modal label="Problem report" onClose={() => setOpen(false)}>
+    {open && <Modal label={t("Problem report")} onClose={() => setOpen(false)}>
       <div className="crash-report">
-        <div className="session-editor-heading"><h2>Problem report</h2><button type="button" className="icon-button" aria-label="Close" onClick={() => setOpen(false)}><X size={17} /></button></div>
-        <p>It shows where MobaRust broke. Hosts, names, commands and messages are left out. To get the problem fixed, copy the report into an issue on GitHub and say what you were doing.</p>
+        <div className="session-editor-heading"><h2>{t("Problem report")}</h2><button type="button" className="icon-button" aria-label={t("Close")} onClick={() => setOpen(false)}><X size={17} /></button></div>
+        <p>{t("It shows where MobaRust broke. Hosts, names, commands and messages are left out. To get the problem fixed, copy the report into an issue on GitHub and say what you were doing.")}</p>
         <pre tabIndex={0}>{report}</pre>
         {error && <div className="connect-error-inline" role="alert">{error}</div>}
         <div className="session-editor-footer">
-          <button type="button" className="outline-button" onClick={remove}>Delete the report</button>
+          <button type="button" className="outline-button" onClick={remove}>{t("Delete the report")}</button>
           <div>
-            <button type="button" className="outline-button" onClick={() => void invoke("open_link", { url: "https://github.com/OthmaneBlial/MobaRust/issues/new" })}>Open GitHub</button>
-            <button type="button" className="primary-button" onClick={() => void copyText(report)}><Copy size={14} /> Copy the report</button>
+            <button type="button" className="outline-button" onClick={() => void invoke("open_link", { url: "https://github.com/OthmaneBlial/MobaRust/issues/new" })}>{t("Open GitHub")}</button>
+            <button type="button" className="primary-button" onClick={() => void copyText(report)}><Copy size={14} /> {t("Copy the report")}</button>
           </div>
         </div>
       </div>
@@ -64,9 +65,9 @@ export class CrashGuard extends Component<{ children: ReactNode }, { broken: boo
   render() {
     if (!this.state.broken) return this.props.children;
     return <main className="crash-screen" role="alert">
-      <h1>This window had a problem</h1>
-      <p>A short report is on this computer. It was not sent. Reload to go on. Terminals of this window end.</p>
-      <button type="button" className="primary-button" autoFocus onClick={() => window.location.reload()}>Reload the window</button>
+      <h1>{t("This window had a problem")}</h1>
+      <p>{t("A short report is on this computer. It was not sent. Reload to go on. Terminals of this window end.")}</p>
+      <button type="button" className="primary-button" autoFocus onClick={() => window.location.reload()}>{t("Reload the window")}</button>
     </main>;
   }
 }

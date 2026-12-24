@@ -1,6 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { followPointer } from "./pointer-drag";
 import type { SplitAxis } from "./terminal-layout";
+import { rightToLeft } from "./i18n.ts";
 
 export type TabDrop = { kind: "tab"; id: string; after: boolean } | { kind: "pane"; id: string; direction: SplitAxis; before: boolean };
 
@@ -22,7 +23,7 @@ export function startTabDrag(event: ReactPointerEvent<HTMLElement>, onDrop: (id:
       const other = over?.closest<HTMLElement>("[data-tab-id]");
       if (other && other.dataset.tabId !== id) {
         const { left, width } = other.getBoundingClientRect();
-        const after = clientX > left + width / 2;
+        const after = (clientX > left + width / 2) !== rightToLeft();
         mark(other, after ? "after" : "before");
         return { kind: "tab", id: other.dataset.tabId!, after };
       }

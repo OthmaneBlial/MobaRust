@@ -75,6 +75,16 @@ boundaries; it does not push. Contributors working on topic branches can use
 the focused tests and `git diff --check`, and leave the main-branch payload
 audit to the maintainer.
 
+## Correct a translation
+
+Every text of the interface is in `apps/desktop/src/locales/<language>.json`, by its English text.
+Change the right side only and keep the names in braces, such as `{name}`. A text with a number has
+one entry for each plural form. Then run `node --experimental-strip-types test/i18n.test.mjs` in
+`apps/desktop`.
+
+New text in the code goes through `t("…")`, or `tn(n, "{n} file", "{n} files")` with a number, and
+needs all eight translations. The same test says what is missing.
+
 ## Pull requests and reports
 
 - Explain the concrete failure or workflow and resulting behavior. Include

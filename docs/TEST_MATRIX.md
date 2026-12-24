@@ -800,3 +800,17 @@ name, page and explanation, and each changed setting went back to its usual valu
 at in dark, light and 640 pixels wide.
 
 Not tested: updates on macOS and Windows, a real release, and a screen reader.
+
+### Languages, checked on 24 December 2026
+
+Debug build on Ubuntu 24.04 arm64 in a container, driven through the real window, dark, light and
+narrow. The language was chosen in the settings and used after a restart, in all nine languages.
+The run walked through the main window, every page of the settings, a new connection of each
+protocol, the session editor, the palette and the panels, and looked for text that stayed English
+and for labels that did not fit. In Arabic the window ran from right to left, and terminals, code
+and addresses did not.
+
+A test compares the source with the eight files: 2,426 texts, with every plural form and value.
+
+Not tested: the translations by native speakers, languages on macOS and Windows, and a screen
+reader.

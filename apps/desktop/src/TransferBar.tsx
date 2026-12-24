@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { IS_TAURI } from "./runtime";
 import { describeTransfer, folderName, transferBarId, type TerminalTransfer } from "./terminal-transfer";
 import { readUiPref, writeUiPref } from "./workspace-layout";
+import { t } from "./i18n.ts";
 
 const FOLDER_PREF = "transferFolder";
 const LAMP = { asked: "starting", running: "starting", completed: "connected", cancelled: "closed", failed: "error" };
@@ -53,7 +54,7 @@ export function TransferBar({ terminalId, onDone }: {
   };
   const receive = (target: string | null) => invoke("terminal_transfer_receive", { terminalId, folder: target });
   const receiveElsewhere = async () => {
-    const chosen = await invoke<string | null>("local_pick_folder", { title: "Save the files in" });
+    const chosen = await invoke<string | null>("local_pick_folder", { title: t("Save the files in") });
     if (!chosen) return;
     await receive(chosen);
     writeUiPref(FOLDER_PREF, chosen);
@@ -72,7 +73,7 @@ export function TransferBar({ terminalId, onDone }: {
   const { stage, direction } = transfer;
   const { message, detail } = describeTransfer(transfer);
   const percent = transfer.size ? Math.min(100, Math.floor(transfer.bytes / transfer.size * 100)) : null;
-  return <section id={transferBarId(terminalId)} className="terminal-transfer" aria-label="File transfer" onKeyDown={(event) => {
+  return <section id={transferBarId(terminalId)} className="terminal-transfer" aria-label={t("File transfer")} onKeyDown={(event) => {
     if (event.key === "Escape") onDone();
   }}>
     <span className={`terminal-tab-dot terminal-tab-dot-${LAMP[stage]}`} aria-hidden="true" />
@@ -83,13 +84,13 @@ export function TransferBar({ terminalId, onDone }: {
     </div>
     <div>
       {stage === "asked" && direction === "receive" && <>
-        <button type="button" className="primary-button" title={folder ?? undefined} onClick={() => void answer(() => receive(folder))}>Save in {folderName(folder)}</button>
-        <button type="button" className="outline-button" onClick={() => void answer(receiveElsewhere)}>Other folder…</button>
+        <button type="button" className="primary-button" title={folder ?? undefined} onClick={() => void answer(() => receive(folder))}>{t("Save in {folder}", { folder: folderName(folder) })}</button>
+        <button type="button" className="outline-button" onClick={() => void answer(receiveElsewhere)}>{t("Other folder…")}</button>
       </>}
-      {stage === "asked" && direction === "send" && <button type="button" className="primary-button" onClick={() => void answer(send)}>Choose files…</button>}
-      {stage !== "asked" && stage !== "running" && direction === "receive" && transfer.done > 0 && <button type="button" className="outline-button" title={transfer.folder ?? undefined} onClick={() => void answer(() => invoke("terminal_transfer_open_folder", { terminalId }))}>Show in folder</button>}
-      <button type="button" className="outline-button" title={stage === "asked" || stage === "running" ? "Ctrl+C in the terminal does the same" : undefined} onClick={() => void end()}>{stage === "asked" ? "Refuse" : stage === "running" ? "Cancel" : "Close"}</button>
+      {stage === "asked" && direction === "send" && <button type="button" className="primary-button" onClick={() => void answer(send)}>{t("Choose files…")}</button>}
+      {stage !== "asked" && stage !== "running" && direction === "receive" && transfer.done > 0 && <button type="button" className="outline-button" title={transfer.folder ?? undefined} onClick={() => void answer(() => invoke("terminal_transfer_open_folder", { terminalId }))}>{t("Show in folder")}</button>}
+      <button type="button" className="outline-button" title={stage === "asked" || stage === "running" ? t("Ctrl+C in the terminal does the same") : undefined} onClick={() => void end()}>{stage === "asked" ? t("Refuse") : stage === "running" ? t("Cancel") : t("Close")}</button>
     </div>
-    {stage === "running" && <div className="transfer-progress" role="progressbar" aria-label="Transfer progress" aria-valuenow={percent ?? undefined}><span style={{ width: `${percent ?? 8}%` }} /></div>}
+    {stage === "running" && <div className="transfer-progress" role="progressbar" aria-label={t("Transfer progress")} aria-valuenow={percent ?? undefined}><span style={{ width: `${percent ?? 8}%` }} /></div>}
   </section>;
 }

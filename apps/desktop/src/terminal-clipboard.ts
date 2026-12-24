@@ -1,4 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
+import { t } from "./i18n.ts";
 
 const TYPED_WITHIN_MS = 5000;
 const MAX_ENCODED_LENGTH = 1_400_000; // About 1 MB of text.
@@ -31,8 +32,8 @@ export function addRemoteCopy(terminal: Terminal, allowed: () => boolean, write:
   terminal.parser.registerOscHandler(52, (data) => {
     const encoded = data.slice(data.indexOf(";") + 1);
     if (!allowed() || !data.includes(";") || !encoded || encoded === "?") return true;
-    if (encoded.length > MAX_ENCODED_LENGTH) onRefused("The text is longer than 1 MB.");
-    else if (performance.now() - (typedAt.get(terminal) ?? -Infinity) > TYPED_WITHIN_MS) onRefused("You had not typed there in the last 5 seconds.");
+    if (encoded.length > MAX_ENCODED_LENGTH) onRefused(t("The text is longer than 1 MB."));
+    else if (performance.now() - (typedAt.get(terminal) ?? -Infinity) > TYPED_WITHIN_MS) onRefused(t("You had not typed there in the last 5 seconds."));
     else {
       try {
         next = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0)));

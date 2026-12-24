@@ -9,6 +9,7 @@ import { PathField } from "./PathField";
 import { describeSelection, entryDetails, shownEntries, type FileEntry, type FileSort } from "./remote-files";
 import { promptText } from "./text-prompt";
 import { readUiPref, writeUiPref } from "./workspace-layout";
+import { t, tn } from "./i18n.ts";
 
 type LocalFolder = { folder: string; parent: string | null; entries: FileEntry[]; hidden: number };
 
@@ -63,34 +64,34 @@ export function LocalFiles({ sort, showHidden, copies, copyDisabled, onFolder, o
     }
   };
   const createFolder = async () => {
-    const name = (await promptText(`New folder in ${folder}`, "new-folder"))?.trim();
+    const name = (await promptText(t("New folder in {folder}", { folder }), "new-folder"))?.trim();
     if (name && folder) await act("local_create_folder", { path: `${folder.replace(/[\\/]$/, "")}${folder.includes("\\") ? "\\" : "/"}${name}` });
   };
   const rename = async (entry: FileEntry) => {
-    const name = (await promptText(`New name for “${entry.name}”`, entry.name))?.trim();
+    const name = (await promptText(t("New name for “{name}”", { name: entry.name }), entry.name))?.trim();
     if (name && name !== entry.name) await act("local_rename", { from: entry.path, name });
   };
   const copy = (files: FileEntry[]) => { if (!copyDisabled && files.length > 0) onCopy(files.map((entry) => entry.path)); };
   const menu = (files: FileEntry[]): MenuItem[] => [
-    ...(files.length === 1 && files[0].isDirectory ? [{ label: "Open", hint: "Enter", onSelect: () => void go(files[0].path) }] : []),
-    { label: "Copy to the server", hint: "F5", disabled: copyDisabled, onSelect: () => copy(files) },
-    ...(files.length === 1 ? [{ label: "Rename…", hint: "F2", separated: true, onSelect: () => void rename(files[0]) }] : []),
-    { label: files.length === 1 ? "Copy path" : "Copy paths", onSelect: () => onCopyPath(files) },
+    ...(files.length === 1 && files[0].isDirectory ? [{ label: t("Open"), hint: "Enter", onSelect: () => void go(files[0].path) }] : []),
+    { label: t("Copy to the server"), hint: "F5", disabled: copyDisabled, onSelect: () => copy(files) },
+    ...(files.length === 1 ? [{ label: t("Rename…"), hint: "F2", separated: true, onSelect: () => void rename(files[0]) }] : []),
+    { label: tn(files.length, "Copy path", "Copy paths"), onSelect: () => onCopyPath(files) },
   ];
-  return <section className="file-panel" aria-label="Files on this computer">
-    <div className="file-panel-heading"><strong>This computer</strong><PathField label="Folder on this computer" path={folder ?? ""} onGo={(path) => void go(path)} />
-      <button type="button" aria-label="Home folder of this computer" title="Home folder" onClick={() => void go(null)}><House size={14} /></button>
-      <button type="button" aria-label="New folder on this computer" title="New folder" disabled={!folder} onClick={() => void createFolder()}><FolderPlus size={14} /></button>
-      <button type="button" aria-label="Refresh this computer" title="Refresh" onClick={() => void go(folder)}><RefreshCw size={14} /></button></div>
+  return <section className="file-panel" aria-label={t("Files on this computer")}>
+    <div className="file-panel-heading"><strong>{t("This computer")}</strong><PathField label={t("Folder on this computer")} path={folder ?? ""} onGo={(path) => void go(path)} />
+      <button type="button" aria-label={t("Home folder of this computer")} title={t("Home folder")} onClick={() => void go(null)}><House size={14} /></button>
+      <button type="button" aria-label={t("New folder on this computer")} title={t("New folder")} disabled={!folder} onClick={() => void createFolder()}><FolderPlus size={14} /></button>
+      <button type="button" aria-label={t("Refresh this computer")} title={t("Refresh")} onClick={() => void go(folder)}><RefreshCw size={14} /></button></div>
     <div className="remote-files-meta"><span aria-live="polite">{describeSelection(chosen, entries.length, (listing?.entries.length ?? 0) + (listing?.hidden ?? 0))}</span>
-      {chosen.length > 0 && <span className="remote-files-selection" role="toolbar" aria-label="Selected files on this computer"><button type="button" disabled={copyDisabled} title="Copy the selection to the server (F5)" onClick={() => copy(chosen)}><span>Copy to server</span><ArrowRight size={13} /></button></span>}</div>
+      {chosen.length > 0 && <span className="remote-files-selection" role="toolbar" aria-label={t("Selected files on this computer")}><button type="button" disabled={copyDisabled} title={t("Copy the selection to the server (F5)")} onClick={() => copy(chosen)}><span>{t("Copy to server")}</span><ArrowRight size={13} /></button></span>}</div>
     {error && <div className="remote-files-error" role="alert"><CircleX size={14} /><span>{error}</span></div>}
-    <FileList label="Files on this computer" entries={entries} selection={selection} onSelect={setSelection}
+    <FileList label={t("Files on this computer")} entries={entries} selection={selection} onSelect={setSelection}
       onOpen={(entry) => { if (entry.isDirectory || entry.isSymlink) void go(entry.path); else copy([entry]); }}
       onParent={() => { if (listing?.parent != null) void go(listing.parent); }} parentDisabled={listing?.parent == null}
       onRename={(entry) => void rename(entry)} onCopy={copy} onDragOut={(files) => void invoke("drag_out", { paths: files.map((entry) => entry.path) }).catch((failure) => setError(String(failure)))} menu={menu}
       detail={(entry) => entry.isRegular && entry.size != null ? formatBytes(entry.size) : ""} hint={(entry) => `${entry.name} · ${entryDetails(entry)}`}>
-      {listing && entries.length === 0 && <div className="remote-files-empty">Nothing to show in this folder.</div>}
+      {listing && entries.length === 0 && <div className="remote-files-empty">{t("Nothing to show in this folder.")}</div>}
     </FileList>
   </section>;
 }

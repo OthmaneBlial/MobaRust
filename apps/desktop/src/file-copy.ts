@@ -8,6 +8,7 @@ import { IS_TAURI } from "./runtime";
 import type { FileSettings } from "./settings-model";
 import { confirmAction, openDialog, promptText } from "./text-prompt";
 import { MAX_DROPPED_UPLOADS, normalizeDroppedUploadPaths } from "./transfer-input";
+import { t } from "./i18n.ts";
 
 /** "ask" always shows a dialog. Without a place the settings decide. */
 export type DownloadPlace = "ask" | { folder: string };
@@ -16,22 +17,22 @@ type CopyRequest = { remotePath: string; localPath: string; protocol: TransferPr
 type Problem = { path: string; reason: string };
 
 export const CONFLICT_LABELS: Record<Exclude<Conflict, "refuse">, string> = {
-  overwrite: "Replace them",
-  skip: "Skip them",
-  rename: "Keep both, with a number behind the new name",
-  newer: "Replace only older files",
+  overwrite: t("Replace them"),
+  skip: t("Skip them"),
+  rename: t("Keep both, with a number behind the new name"),
+  newer: t("Replace only older files"),
 };
 
 const replaces = (conflict: Conflict) => conflict === "overwrite" || conflict === "newer";
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-const firstNames = (names: string[]) => names.slice(0, 8).map((name) => `• ${quoteRemotePromptPath(name)}`).concat(names.length > 8 ? [`… and ${names.length - 8} more`] : []).join("\n");
+const firstNames = (names: string[]) => names.slice(0, 8).map((name) => `• ${quoteRemotePromptPath(name)}`).concat(names.length > 8 ? [t("… and {n} more", { n: names.length - 8 })] : []).join("\n");
 
 /** One question for the whole batch. Closing it cancels the copy. */
 export function chooseConflict(names: string[], place: string): Promise<Conflict | null> {
-  const title = names.length === 1 ? "This name is already in use" : `${names.length} names are already in use`;
+  const title = names.length === 1 ? t("This name is already in use") : t("{count} names are already in use", { count: names.length });
   return openDialog<Conflict>(title, (dialog, finish) => {
     // Fixed markup only; names are set as text below.
-    dialog.innerHTML = '<form><div class="quick-connect-heading"><h2></h2></div><p class="text-prompt-label conflict-names"></p><fieldset class="conflict-choices"><legend>For files that exist</legend></fieldset><div class="quick-connect-footer"><span>Applies to this copy, also inside folders</span><div><button type="button" class="outline-button">Cancel</button><button type="submit" class="primary-button">Continue</button></div></div></form>';
+    dialog.innerHTML = '<form><div class="quick-connect-heading"><h2></h2></div><p class="text-prompt-label conflict-names"></p><fieldset class="conflict-choices"><legend>' + t("For files that exist") + '</legend></fieldset><div class="quick-connect-footer"><span>' + t("Applies to this copy, also inside folders") + '</span><div><button type="button" class="outline-button">' + t("Cancel") + '</button><button type="submit" class="primary-button">' + t("Continue") + '</button></div></div></form>';
     dialog.querySelector("h2")!.textContent = title;
     dialog.querySelector("p")!.textContent = `In ${place}:\n${firstNames(names)}`;
     const choices = dialog.querySelector("fieldset")!;
@@ -116,16 +117,16 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
       if (single && ask) {
         const localPath = IS_TAURI
           ? await invoke<string | null>("local_pick_download_path", { kind: "file", suggestedName: single.name })
-          : await promptText("Local destination path", single.name);
+          : await promptText(t("Local destination path"), single.name);
         if (!localPath?.trim() || !session.still()) return;
         const taken = await invoke<string[]>("local_names_in_use", { folder: localPath.slice(0, -nameOf(localPath).length), names: [nameOf(localPath)] });
-        const conflict = await conflictFor(taken, "the chosen folder");
+        const conflict = await conflictFor(taken, t("the chosen folder"));
         if (!conflict || !session.still()) return;
         await start("ssh_download", session.terminalId, { ...common, remotePath: single.path, localPath, conflict });
         return;
       }
       const folder = ask
-        ? await invoke<string | null>("local_pick_folder", { title: "Choose the folder for the download" })
+        ? await invoke<string | null>("local_pick_folder", { title: t("Choose the folder for the download") })
         : typeof place === "object" ? place.folder : settings.downloadFolder ?? await invoke<string>("local_download_folder");
       if (!folder || !session.still()) return;
       const taken = await invoke<string[]>("local_names_in_use", { folder, names: files.map((entry) => entry.name) });
@@ -133,7 +134,7 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
       if (!conflict || !session.still()) return;
       await start("ssh_download", session.terminalId, { ...common, remotePath: remoteParentPath(files[0].path), localPath: folder, conflict, sources: files.map((entry) => entry.path) });
     } catch (error) {
-      report(`The download could not start: ${String(error)}`);
+      report(t("The download could not start: {error}", { error: String(error) }));
     }
   }, [begin, conflictFor, report, settings, start]);
 
@@ -141,54 +142,54 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
     const session = begin();
     if (!session) return;
     if (!ready) {
-      report("Wait for remote files to load before uploading.");
+      report(t("Wait for remote files to load before uploading."));
       return;
     }
     let paths = normalizeDroppedUploadPaths(given);
     if (!paths) {
-      report(`Upload at most ${MAX_DROPPED_UPLOADS.toLocaleString()} files and folders at a time.`);
+      report(t("Upload at most {limit} files and folders at a time.", { limit: MAX_DROPPED_UPLOADS.toLocaleString() }));
       return;
     }
     try {
       if (paths.length === 0 && IS_TAURI) paths = await invoke<string[]>("local_pick_upload_paths", { kind: pickerKind });
       if (paths.length === 0 || !session.still()) return;
       const existing = new Set(entries.map((entry) => entry.name));
-      const conflict = await conflictFor(paths.map(nameOf).filter((name) => existing.has(name)), path === "." ? "the home folder" : path);
+      const conflict = await conflictFor(paths.map(nameOf).filter((name) => existing.has(name)), path === "." ? t("the home folder") : path);
       if (!conflict || !session.still()) return;
-      if (replaces(conflict) && paths.some((name) => existing.has(nameOf(name))) && (!await confirmRisk(`Files in ${path === "." ? "the home folder" : path} are replaced.`, "Replace") || !session.still())) return;
+      if (replaces(conflict) && paths.some((name) => existing.has(nameOf(name))) && (!await confirmRisk(t("Files in {what} are replaced.", { what: path === "." ? t("the home folder") : path }), t("Replace")) || !session.still())) return;
       await start("ssh_upload", session.terminalId, { remotePath: path, localPath: paths[0].slice(0, -nameOf(paths[0]).length) || paths[0], protocol, recursive: true, conflict, verify: settings.verify, keepAttributes: settings.keepAttributes, sources: paths });
     } catch (error) {
-      report(`The upload could not start: ${String(error)}`);
+      report(t("The upload could not start: {error}", { error: String(error) }));
     }
   }, [begin, confirmRisk, conflictFor, entries, path, ready, report, settings, start]);
 
   const retry = useCallback(async (transfer: SshTransferEvent) => {
     const known = requests.current.get(transfer.transferId);
     if (!known) {
-      report("This copy is too old to repeat. Choose the files again.");
+      report(t("This copy is too old to repeat. Choose the files again."));
       return;
     }
     const connected = pin(transfer.terminalId);
     if (!connected()) return;
     // Files that arrived already are in the way now, so nothing-in-the-way no longer holds.
     const conflict = known.request.conflict === "refuse"
-      ? await chooseConflict([nameOf(transfer.destination)], "the destination")
+      ? await chooseConflict([nameOf(transfer.destination)], t("the destination"))
       : known.request.conflict;
     if (!conflict || !connected()) return;
-    if (known.command === "ssh_upload" && replaces(conflict) && (!await confirmRisk(`${quoteRemotePromptPath(transfer.destination)} is replaced if it exists.`, "Replace") || !connected())) return;
+    if (known.command === "ssh_upload" && replaces(conflict) && (!await confirmRisk(t("{destination} is replaced if it exists.", { destination: quoteRemotePromptPath(transfer.destination) }), t("Replace")) || !connected())) return;
     try {
       await start(known.command as "ssh_download" | "ssh_upload", transfer.terminalId, { ...known.request, conflict });
-      notify("The copy starts again.");
+      notify(t("The copy starts again."));
     } catch (error) {
-      report(`The copy could not start again: ${String(error)}`);
+      report(t("The copy could not start again: {error}", { error: String(error) }));
     }
   }, [confirmRisk, notify, pin, report, start]);
 
   /** Runs a change on the server, then shows the folder as it is now. */
-  const change = useCallback(async (command: string, args: Record<string, unknown>, what: string) => {
+  const change = useCallback(async (command: string, args: Record<string, unknown>) => {
     try {
       const problems = await invoke<Problem[] | null>(command, args) ?? [];
-      report(problems.length === 0 ? null : `${problems.length} could not be ${what}. ${nameOf(problems[0].path)}: ${problems[0].reason}`);
+      report(problems.length === 0 ? null : t("This did not work for {count}. {path}: {reason}", { count: problems.length, path: nameOf(problems[0].path), reason: problems[0].reason }));
     } catch (error) {
       report(String(error));
     }
@@ -198,60 +199,60 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
   const createDirectory = useCallback(async () => {
     const session = begin();
     if (!session) return;
-    const folder = await promptText("Remote folder path", remoteChildPath(path, "new-folder"));
+    const folder = await promptText(t("Remote folder path"), remoteChildPath(path, "new-folder"));
     if (!folder?.trim() || !session.still()) return;
-    await change("ssh_create_remote_directory", { terminalId: session.terminalId, path: folder }, "created");
+    await change("ssh_create_remote_directory", { terminalId: session.terminalId, path: folder });
   }, [begin, change, path]);
 
   const rename = useCallback(async (entry: FileEntry) => {
     const session = begin();
     if (!session) return;
-    const name = await promptText(`New remote name or path for ${quoteRemotePromptPath(entry.path)}`, entry.name);
+    const name = await promptText(t("New remote name or path for {path}", { path: quoteRemotePromptPath(entry.path) }), entry.name);
     if (!name?.trim() || !session.still()) return;
     const to = name.includes("/") ? name : remoteChildPath(remoteParentPath(entry.path), name);
-    await change("ssh_rename_remote", { terminalId: session.terminalId, from: entry.path, to }, "renamed");
+    await change("ssh_rename_remote", { terminalId: session.terminalId, from: entry.path, to });
   }, [begin, change]);
 
   const move = useCallback(async (files: FileEntry[]) => {
     const session = begin();
     if (!session || files.length === 0) return;
-    const folder = (await promptText(`Move ${describeEntries(files)} to this folder`, path))?.trim();
+    const folder = (await promptText(t("Move {files} to this folder", { files: describeEntries(files) }), path))?.trim();
     if (!folder || folder === path || !session.still()) return;
-    await change("ssh_move_many", { terminalId: session.terminalId, paths: files.map((entry) => entry.path), folder: /^[/.]/.test(folder) ? folder : remoteChildPath(path, folder) }, "moved");
+    await change("ssh_move_many", { terminalId: session.terminalId, paths: files.map((entry) => entry.path), folder: /^[/.]/.test(folder) ? folder : remoteChildPath(path, folder) });
   }, [begin, change, path]);
 
   const remove = useCallback(async (files: FileEntry[]) => {
     const session = begin();
     if (!session || files.length === 0) return;
     const notes = [
-      files.some((entry) => entry.isDirectory) ? "Folders are deleted with everything in them." : "",
-      files.some((entry) => entry.isSymlink) ? "A link is removed itself; what it points to is kept." : "",
-      "This cannot be undone.",
+      files.some((entry) => entry.isDirectory) ? t("Folders are deleted with everything in them.") : "",
+      files.some((entry) => entry.isSymlink) ? t("A link is removed itself; what it points to is kept.") : "",
+      t("This cannot be undone."),
     ].filter(Boolean).join(" ");
-    if (!await confirmAction(`${files.length === 1 ? quoteRemotePromptPath(files[0].path) : firstNames(files.map((entry) => entry.name))}\n\n${notes}`, `Delete ${describeEntries(files)} from the server?`, "Delete") || !session.still()) return;
-    if (!await confirmRisk(`${describeEntries(files)} will be deleted from the server.`, "Delete") || !session.still()) return;
+    if (!await confirmAction(`${files.length === 1 ? quoteRemotePromptPath(files[0].path) : firstNames(files.map((entry) => entry.name))}\n\n${notes}`, t("Delete {files} from the server?", { files: describeEntries(files) }), t("Delete")) || !session.still()) return;
+    if (!await confirmRisk(t("{files} will be deleted from the server.", { files: describeEntries(files) }), t("Delete")) || !session.still()) return;
     await change("ssh_delete_many", {
       terminalId: session.terminalId,
       entries: files.map(({ path, isDirectory, isSymlink, size, modifiedUnixSeconds }) => ({ path, isDirectory, isSymlink, size, modified: modifiedUnixSeconds ?? null })),
-    }, "deleted");
+    });
   }, [begin, change, confirmRisk]);
 
   const setPermissions = useCallback(async (entry: FileEntry) => {
     const session = begin();
     if (!session) return;
     if (entry.isSymlink) {
-      report("Select the link target explicitly to change its permissions.");
+      report(t("Select the link target explicitly to change its permissions."));
       return;
     }
     const current = entry.permissions == null ? "644" : (entry.permissions & 0o7777).toString(8).padStart(3, "0");
-    const value = (await promptText(`Set POSIX mode for ${quoteRemotePromptPath(entry.path)} (octal 0000–7777)`, current))?.trim();
+    const value = (await promptText(t("Set POSIX mode for {path} (octal 0000–7777)", { path: quoteRemotePromptPath(entry.path) }), current))?.trim();
     if (value === undefined || !session.still()) return;
     if (!/^[0-7]{3,4}$/.test(value)) {
-      report("Permissions must be an octal mode with 3 or 4 digits, for example 640.");
+      report(t("Permissions must be an octal mode with 3 or 4 digits, for example 640."));
       return;
     }
-    if (!await confirmAction(`Apply mode ${value} to ${quoteRemotePromptPath(entry.path)}?`) || !session.still()) return;
-    await change("ssh_set_remote_permissions", { terminalId: session.terminalId, path: entry.path, permissions: Number.parseInt(value, 8) }, "changed");
+    if (!await confirmAction(t("Apply mode {value} to {path}?", { value, path: quoteRemotePromptPath(entry.path) })) || !session.still()) return;
+    await change("ssh_set_remote_permissions", { terminalId: session.terminalId, path: entry.path, permissions: Number.parseInt(value, 8) });
   }, [begin, change, report]);
 
   const copyPaths = useCallback(async (files: FileEntry[]) => {
@@ -259,13 +260,13 @@ export function useFileActions({ sessionId, sessionIdRef, path, entries, ready, 
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
-        notify(files.length === 1 ? `Copied remote path ${text}.` : `Copied ${files.length} remote paths.`);
+        notify(files.length === 1 ? t("Copied remote path {text}.", { text }) : t("Copied {count} remote paths.", { count: files.length }));
       } else {
         notify(null);
-        await promptText("Copy remote path", text, { multiline: true, readOnly: true });
+        await promptText(t("Copy remote path"), text, { multiline: true, readOnly: true });
       }
     } catch (error) {
-      report(`Remote path could not be copied: ${String(error)}`);
+      report(t("Remote path could not be copied: {error}", { error: String(error) }));
     }
   }, [notify, report]);
 

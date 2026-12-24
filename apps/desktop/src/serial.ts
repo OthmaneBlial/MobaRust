@@ -1,5 +1,6 @@
 import type { SerialConnectRequest } from "./connection-requests";
 import type { SavedSession } from "./saved-session";
+import { t } from "./i18n.ts";
 
 export type SerialSettings = Omit<SerialConnectRequest, "signIn">;
 
@@ -7,8 +8,8 @@ const plain = { dataBits: "eight", stopBits: "one", parity: "none", flowControl:
 
 /** What the makers ship. A console that was set to another speed keeps that. */
 export const SERIAL_PRESETS: Array<{ name: string; settings: Omit<SerialSettings, "device" | "localEcho"> }> = [
-  ...["Cisco", "Juniper", "Arista", "FortiGate"].map((name) => ({ name: `${name} console`, settings: { ...plain, baudRate: 9600 } })),
-  { name: "Linux board", settings: { ...plain, baudRate: 115200 } },
+  ...["Cisco", "Juniper", "Arista", "FortiGate"].map((name) => ({ name: t("{name} console", { name }), settings: { ...plain, baudRate: 9600 } })),
+  { name: t("Linux board"), settings: { ...plain, baudRate: 115200 } },
 ];
 
 export const newSerial: SerialSettings = { device: "", baudRate: 115200, dataBits: "eight", stopBits: "one", parity: "none", flowControl: "none", lineEnding: "cr-lf" };

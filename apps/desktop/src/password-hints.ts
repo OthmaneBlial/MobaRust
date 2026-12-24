@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 /** Says under a password field that Caps Lock is on and which keyboard layout is used. */
 export function addPasswordHints(layout: () => Promise<string | null>): void {
   const hint = document.createElement("div");
@@ -8,7 +10,7 @@ export function addPasswordHints(layout: () => Promise<string | null>): void {
   let capsLock = false;
 
   const draw = () => {
-    const text = [capsLock && "Caps Lock is on", field && layoutName && `Keyboard: ${layoutName}`].filter(Boolean).join(" · ");
+    const text = [capsLock && t("Caps Lock is on"), field && layoutName && t("Keyboard: {layoutName}", { layoutName })].filter(Boolean).join(" · ");
     if (!field?.isConnected || !text) return hint.remove();
     hint.textContent = text;
     hint.classList.toggle("warning", capsLock);

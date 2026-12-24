@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 export type ObservedHostKey = { host: string; port: number; fingerprint: string };
 type Trust = { host: string; port: number; knownHostsPath?: string; pinnedFingerprint?: string };
 type SavedTrust = { known_hosts_path?: string | null; pinned_fingerprint?: string | null };
@@ -7,7 +9,7 @@ const untrusted = (target: SavedTrust) => !target.known_hosts_path && !target.pi
 
 export function hostKeyQuestion(keys: Array<ObservedHostKey & { sessions?: string[] }>, saved = true): string {
   const list = keys.map(({ host, port, fingerprint, sessions = [] }) => `${host}:${port}${sessions.length > 0 ? ` (${sessions.join(", ")})` : ""}\n${fingerprint}`).join("\n\n");
-  return `You have not connected here before:\n\n${list}\n\nIf you can, check each fingerprint with the server's administrator. ${saved ? "MobaRust remembers it and refuses to connect if it ever changes." : "MobaRust remembers it until you close the app. Save the session to keep it."}`;
+  return t("You have not connected here before:\n\n{list}\n\nIf you can, check each fingerprint with the server's administrator. {what}", { list, what: saved ? t("MobaRust remembers it and refuses to connect if it ever changes.") : t("MobaRust remembers it until you close the app. Save the session to keep it.") });
 }
 
 /** Compares a presented key with the ones already trusted for the same address. */

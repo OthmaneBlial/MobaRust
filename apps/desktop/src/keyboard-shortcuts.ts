@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 export function usesMacShortcuts(): boolean {
   return typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 }
@@ -61,23 +63,23 @@ export const fullScreenShortcut = () => usesMacShortcuts() ? "Ctrl+Mod+F" : "F11
 export function fixedShortcuts(): Array<[string, string]> {
   const mac = usesMacShortcuts();
   return [
-    ["Go to tab 1–9", mac ? "⌃ 1–9" : "Alt 1–9"],
-    ["Move tab left / right", `${formatShortcut("Ctrl+Shift+PageUp")} / ${formatShortcut("PageDown")}`],
-    ["Rename tab", formatShortcut("Mod+Shift+R")],
-    ["Reopen closed tab", formatShortcut("Mod+Shift+T")],
-    ["Move between panes", `${formatShortcut(mac ? "Mod+Alt" : "Alt")} Arrow`],
-    ["Resize pane", `${formatShortcut(mac ? "Mod+Ctrl" : "Alt+Shift")} Arrow`],
-    ["Swap with next pane", formatShortcut("Mod+Shift+X")],
-    ["Broadcast input", formatShortcut("Mod+Shift+D")],
-    ["Command history", formatShortcut("Mod+Shift+H")],
-    ["Show who and where", formatShortcut(WHERE_SHORTCUT)],
-    ["Focus mode", formatShortcut("Mod+Shift+Enter")],
-    ["Full screen", formatShortcut(fullScreenShortcut())],
-    ["Two-panel file manager", formatShortcut(TWO_PANELS_SHORTCUT)],
-    ["In file lists", "Shift ↑ ↓, Space, F2, F5 copy to the other side, F6 other side"],
-    ["Terminal text size", `${formatShortcut("Ctrl")} scroll, ${formatShortcut("Mod")} + / − / 0`],
-    ["Previous / next prompt", `${formatShortcut("Mod+ArrowUp")} / ↓`],
-    ["Open a link in the terminal", `${formatShortcut("Mod")} click`],
-    ...(mac ? [] : [["Copy / paste in terminal", "Ctrl Shift C / V, Ctrl / Shift Insert"] as [string, string]]),
+    [t("Go to tab 1–9"), mac ? "⌃ 1–9" : "Alt 1–9"],
+    [t("Move tab left / right"), `${formatShortcut("Ctrl+Shift+PageUp")} / ${formatShortcut("PageDown")}`],
+    [t("Rename tab"), formatShortcut("Mod+Shift+R")],
+    [t("Reopen closed tab"), formatShortcut("Mod+Shift+T")],
+    [t("Move between panes"), `${formatShortcut(mac ? "Mod+Alt" : "Alt")} Arrow`],
+    [t("Resize pane"), `${formatShortcut(mac ? "Mod+Ctrl" : "Alt+Shift")} Arrow`],
+    [t("Swap with next pane"), formatShortcut("Mod+Shift+X")],
+    [t("Broadcast input"), formatShortcut("Mod+Shift+D")],
+    [t("Command history"), formatShortcut("Mod+Shift+H")],
+    [t("Show who and where"), formatShortcut(WHERE_SHORTCUT)],
+    [t("Focus mode"), formatShortcut("Mod+Shift+Enter")],
+    [t("Full screen"), formatShortcut(fullScreenShortcut())],
+    [t("Two-panel file manager"), formatShortcut(TWO_PANELS_SHORTCUT)],
+    [t("In file lists"), t("Shift ↑ ↓, Space, F2, F5 copy to the other side, F6 other side")],
+    [t("Terminal text size"), t("{value} scroll, {value2} + / − / 0", { value: formatShortcut("Ctrl"), value2: formatShortcut("Mod") })],
+    [t("Previous / next prompt"), `${formatShortcut("Mod+ArrowUp")} / ↓`],
+    [t("Open a link in the terminal"), t("{value} click", { value: formatShortcut("Mod") })],
+    ...(mac ? [] : [[t("Copy / paste in terminal"), t("Ctrl Shift C / V, Ctrl / Shift Insert")] as [string, string]]),
   ];
 }

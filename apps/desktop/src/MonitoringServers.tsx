@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { invoke } from "@tauri-apps/api/core";
 import { Plus, Trash2 } from "lucide-react";
 import { Problems, SourceCounts, type MonitoringSource } from "./monitoring-results";
+import { t } from "./i18n.ts";
 
 export type MonitoringServer = { id: string; kind: "splunk" | "prtg"; url: string };
 type Reading = { source?: MonitoringSource; error?: string };
@@ -57,23 +58,23 @@ export function MonitoringServers({ servers, refresh, onChange }: { servers: Mon
     await onChange(servers.filter((server) => server.id !== id));
   });
 
-  return <section className="monitoring-servers" aria-label="Monitoring servers">
-    <header><div><strong>Monitoring servers</strong><p>Alerts from your own Splunk or PRTG server, for all machines it watches.</p></div>
-      {!adding && <button type="button" className="outline-button" onClick={() => { setError(null); setAdding(true); }}><Plus size={14} /> Add server</button>}</header>
+  return <section className="monitoring-servers" aria-label={t("Monitoring servers")}>
+    <header><div><strong>{t("Monitoring servers")}</strong><p>{t("Alerts from your own Splunk or PRTG server, for all machines it watches.")}</p></div>
+      {!adding && <button type="button" className="outline-button" onClick={() => { setError(null); setAdding(true); }}><Plus size={14} /> {t("Add server")}</button>}</header>
     {adding && <form onSubmit={add}>
-      <label>Type<select value={kind} onChange={(event) => setKind(event.target.value as MonitoringServer["kind"])}>{Object.entries(KINDS).map(([value, { name }]) => <option key={value} value={value}>{name}</option>)}</select></label>
-      <label>Address<input type="url" required pattern="https://.*" title="An address that starts with https://" placeholder={KINDS[kind].example} value={url} onChange={(event) => setUrl(event.target.value)} /></label>
-      <label>{kind === "splunk" ? "Authentication token" : "API key"}<input type="password" required autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} /></label>
-      <div><button type="button" className="outline-button" disabled={busy} onClick={() => { setKey(""); setAdding(false); }}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Saving…" : "Add"}</button></div>
-      <p>A read-only key is enough. It is kept in this computer's credential store and sent only to this address.</p>
+      <label>{t("Type")}<select value={kind} onChange={(event) => setKind(event.target.value as MonitoringServer["kind"])}>{Object.entries(KINDS).map(([value, { name }]) => <option key={value} value={value}>{name}</option>)}</select></label>
+      <label>{t("Address")}<input type="url" required pattern="https://.*" title={t("An address that starts with https://")} placeholder={KINDS[kind].example} value={url} onChange={(event) => setUrl(event.target.value)} /></label>
+      <label>{kind === "splunk" ? t("Authentication token") : t("API key")}<input type="password" required autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} /></label>
+      <div><button type="button" className="outline-button" disabled={busy} onClick={() => { setKey(""); setAdding(false); }}>{t("Cancel")}</button><button type="submit" className="primary-button" disabled={busy}>{busy ? t("Saving…") : t("Add")}</button></div>
+      <p>{t("A read-only key is enough. It is kept in this computer's credential store and sent only to this address.")}</p>
     </form>}
     {error && <div className="connect-error-inline" role="alert">{error}</div>}
     {servers.map((server) => {
       const { source, error: problem } = readings[server.id] ?? {};
       return <article key={server.id} className="monitor-card">
         <header><strong>{KINDS[server.kind].name}</strong><span title={server.url}>{server.url}</span>{source && <span className="monitor-checks"><SourceCounts source={source} /></span>}
-          <button type="button" className="icon-button" title="Remove this server and its key" aria-label={`Remove ${server.url}`} disabled={busy} onClick={() => remove(server)}><Trash2 size={14} /></button></header>
-        {problem ? <p className="monitor-problem">{problem}</p> : !source ? <p>Reading…</p> : source.problems.length > 0 && <Problems source={source} />}
+          <button type="button" className="icon-button" title={t("Remove this server and its key")} aria-label={t("Remove {url}", { url: server.url })} disabled={busy} onClick={() => remove(server)}><Trash2 size={14} /></button></header>
+        {problem ? <p className="monitor-problem">{problem}</p> : !source ? <p>{t("Reading…")}</p> : source.problems.length > 0 && <Problems source={source} />}
       </article>;
     })}
   </section>;

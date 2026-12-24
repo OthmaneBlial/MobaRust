@@ -14,6 +14,7 @@ import { IS_TAURI } from "./runtime";
 import type { SavedSession } from "./saved-session";
 import { managerOf, storePassword } from "./saved-logins";
 import type { TerminalStatus } from "./workspace-terminal";
+import { t, tn } from "./i18n.ts";
 
 type Stop = Refusal | { kind: "failed"; message: string } | { kind: "closed" };
 type Copying = { name: string; done: number; total: number | null };
@@ -180,7 +181,7 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
               void storePassword(credentialId, login.password, !target.credentialId).then(() => {
                 wanted.current = { ...wanted.current, request: { ...wanted.current.request, credentialId } };
                 callbacks.current.onLearned(workspaceId, wanted.current.request, wanted.current.options);
-              }, (error) => callbacks.current.onNotice(`The password could not be saved: ${String(error)}`));
+              }, (error) => callbacks.current.onNotice(t("The password could not be saved: {error}", { error: String(error) })));
             }
           } else if (state === "reconnecting") {
             frames.reset();
@@ -189,7 +190,7 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
             tell("reconnecting");
           } else if (state === "failed" || state === "crashed") {
             frames.reset();
-            end({ kind: "failed", message: failure ?? "The connection ended without a reason." });
+            end({ kind: "failed", message: failure ?? t("The connection ended without a reason.") });
           } else if (state === "stopped") {
             frames.reset();
             end({ kind: "closed" });
@@ -218,7 +219,7 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
         case "filesSaved": {
           const { count, problem } = message.payload;
           setCopying(null);
-          callbacks.current.onNotice(problem ? `The copy stopped: ${problem}` : `Saved ${count} ${count === 1 ? "file" : "files"}.`);
+          callbacks.current.onNotice(problem ? t("The copy stopped: {problem}", { problem }) : tn(count, "Saved {n} file.", "Saved {n} files."));
           break;
         }
         case "diagnostic":
@@ -359,17 +360,17 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
 
   const openOutside = () => act((async () => {
     const { request: now, options: { trusted_certificate, keyboard_layout, view_only, through } } = wanted.current;
-    if (through && !tunnelPort.current) throw new Error("Connect first. The other program goes through the SSH session of this tab.");
+    if (through && !tunnelPort.current) throw new Error(t("Connect first. The other program goes through the SSH session of this tab."));
     await invoke("remote_desktop_system_client", { request: { ...now, trustedCertificate: trusted_certificate, keyboardLayout: keyboard_layout, viewOnly: view_only, tunnelPort: tunnelPort.current } });
   })());
   const sendFiles = () => act((async () => {
     const paths = await invoke<string[]>("local_pick_upload_paths", { kind: "files" });
     if (!paths.length || !session.current) return;
     await invoke("remote_desktop_offer_files", { sessionId: session.current, paths });
-    onNotice(`${paths.length === 1 ? "The file is" : `${paths.length} files are`} ready. Paste in a folder of the remote computer.`);
+    onNotice(tn(paths.length, "The file is ready. Paste in a folder of the remote computer.", "{n} files are ready. Paste in a folder of the remote computer."));
   })());
   const saveFiles = () => act((async () => {
-    const folder = await invoke<string | null>("local_pick_folder", { title: "Save the remote files in" });
+    const folder = await invoke<string | null>("local_pick_folder", { title: t("Save the remote files in") });
     if (folder && session.current) await invoke("remote_desktop_save_files", { sessionId: session.current, folder });
   })());
   const toggleFullscreen = () => act(document.fullscreenElement ? document.exitFullscreen() : pane.current!.requestFullscreen());
@@ -378,42 +379,42 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
   const density = options.sharp ? window.devicePixelRatio : 1;
   const exact = screen && Math.abs(room.width - screen.width / density) < 3 && Math.abs(room.height - screen.height / density) < 3 && { width: screen.width / density, height: screen.height / density, placeSelf: "start" };
   const encrypted = capabilities?.transportEncrypted;
-  const tone = !capabilities ? null : options.through && !encrypted ? { icon: Lock, text: "Encrypted by SSH", className: "" } : !encrypted ? { icon: LockOpen, text: "Not encrypted", className: "web-plain" } : options.trusted_certificate ? { icon: ShieldCheck, text: "Certificate trusted by you", className: "web-trusted" } : { icon: Lock, text: "Encrypted", className: "" };
+  const tone = !capabilities ? null : options.through && !encrypted ? { icon: Lock, text: t("Encrypted by SSH"), className: "" } : !encrypted ? { icon: LockOpen, text: t("Not encrypted"), className: "web-plain" } : options.trusted_certificate ? { icon: ShieldCheck, text: t("Certificate trusted by you"), className: "web-trusted" } : { icon: Lock, text: t("Encrypted"), className: "" };
   const Tone = tone?.icon;
   const name = protocol.toUpperCase();
   const keys = (label: string, combination: string[]) => ({ label, disabled: !canType, onSelect: () => { keyboard.combine(combination); typing.current?.focus(); } });
 
   return <div className="web-pane desktop-pane" ref={pane}>
-    <div className="web-bar" ref={bar} role="toolbar" aria-label={`${name} session`}>
-      <button type="button" className="icon-button" aria-label="Connect again" title={capabilities && !capabilities.serverResize && !options.fixed_size ? "Connect again in the size of this tab" : "Connect again"} onClick={() => again()}><RefreshCw size={14} className={!stop && phase !== "connected" ? "spin" : undefined} /></button>
+    <div className="web-bar" ref={bar} role="toolbar" aria-label={t("{name} session", { name })}>
+      <button type="button" className="icon-button" aria-label={t("Connect again")} title={capabilities && !capabilities.serverResize && !options.fixed_size ? t("Connect again in the size of this tab") : t("Connect again")} onClick={() => again()}><RefreshCw size={14} className={!stop && phase !== "connected" ? "spin" : undefined} /></button>
       {tone && Tone && <span className={`web-tone ${tone.className}`} title={tone.text}><Tone size={13} aria-hidden="true" /><span>{tone.text}</span></span>}
-      <span className="desktop-title">{request.host}{screen && live && <small> {screen.width} × {screen.height}</small>}{viewOnly && <small> · view only</small>}</span>
-      <MenuButton className="icon-button" label="Send keys" items={[
+      <span className="desktop-title">{request.host}{screen && live && <small> {screen.width} × {screen.height}</small>}{viewOnly && <small> {t("· view only")}</small>}</span>
+      <MenuButton className="icon-button" label={t("Send keys")} items={[
         keys("Ctrl+Alt+Delete", ["ControlLeft", "AltLeft", "Delete"]),
-        keys("Windows key", ["MetaLeft"]),
+        keys(t("Windows key"), ["MetaLeft"]),
         keys("Alt+Tab", ["AltLeft", "Tab"]),
         keys("Alt+F4", ["AltLeft", "F4"]),
         keys("Ctrl+Escape", ["ControlLeft", "Escape"]),
-        keys("Print Screen", ["PrintScreen"]),
+        keys(t("Print Screen"), ["PrintScreen"]),
       ]}><Keyboard size={14} /></MenuButton>
-      <MenuButton className="icon-button" label="Clipboard and files" items={[
-        { label: "Type the clipboard text", hint: "Also works on a sign-in screen", disabled: !canType, onSelect: () => act(readClipboardText().then((text) => keyboard.type(text))) },
+      <MenuButton className="icon-button" label={t("Clipboard and files")} items={[
+        { label: t("Type the clipboard text"), hint: t("Also works on a sign-in screen"), disabled: !canType, onSelect: () => act(readClipboardText().then((text) => keyboard.type(text))) },
         ...sharing ? [
-          { label: "Send the clipboard text", disabled: !canShare, onSelect: () => act(sendClipboard()) },
-          { label: "Copy the remote text", disabled: remoteText === null, onSelect: () => act(copyText(remoteText ?? "").then(() => setRemoteText(null))) },
+          { label: t("Send the clipboard text"), disabled: !canShare, onSelect: () => act(sendClipboard()) },
+          { label: t("Copy the remote text"), disabled: remoteText === null, onSelect: () => act(copyText(remoteText ?? "").then(() => setRemoteText(null))) },
           ...capabilities?.files ? [
-            { label: "Send files…", separated: true, disabled: !canShare, onSelect: sendFiles },
-            { label: remoteFiles ? `Save ${remoteFiles.count} remote ${remoteFiles.count === 1 ? "file" : "files"}…` : "Save remote files…", hint: remoteFiles ? formatBytes(remoteFiles.bytes) : "Copy them there first", disabled: !remoteFiles || !!copying, onSelect: saveFiles },
+            { label: t("Send files…"), separated: true, disabled: !canShare, onSelect: sendFiles },
+            { label: remoteFiles ? tn(remoteFiles.count, "Save {n} remote file…", "Save {n} remote files…") : t("Save remote files…"), hint: remoteFiles ? formatBytes(remoteFiles.bytes) : t("Copy them there first"), disabled: !remoteFiles || !!copying, onSelect: saveFiles },
           ] : [],
-        ] : [{ label: protocol === "rdp" ? "Share clipboard and files" : "Share the clipboard", hint: "Connects again", separated: true, disabled: Boolean(options.view_only), onSelect: () => { setSharing(true); again({ request: { clipboardEnabled: true } }, false); } }],
+        ] : [{ label: protocol === "rdp" ? t("Share clipboard and files") : t("Share the clipboard"), hint: t("Connects again"), separated: true, disabled: Boolean(options.view_only), onSelect: () => { setSharing(true); again({ request: { clipboardEnabled: true } }, false); } }],
       ]}>{remoteText !== null || remoteFiles ? <ClipboardCopy size={14} className="desktop-news" /> : <Clipboard size={14} />}</MenuButton>
-      <button type="button" className="icon-button" aria-label="View only" title={options.view_only ? "View only, chosen in the session" : "View only"} aria-pressed={viewOnly} disabled={Boolean(options.view_only)} onClick={() => { letGo(); setWatching((on) => !on); }}><Eye size={14} /></button>
-      <button type="button" className="icon-button" aria-label="Open in the app of this computer" title="Open in the app of this computer" onClick={openOutside}><AppWindow size={14} /></button>
-      <button type="button" className="icon-button" aria-label={fullscreen ? "Leave full screen" : "Full screen"} title={fullscreen ? "Leave full screen" : "Full screen"} onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
+      <button type="button" className="icon-button" aria-label={t("View only")} title={options.view_only ? t("View only, chosen in the session") : t("View only")} aria-pressed={viewOnly} disabled={Boolean(options.view_only)} onClick={() => { letGo(); setWatching((on) => !on); }}><Eye size={14} /></button>
+      <button type="button" className="icon-button" aria-label={t("Open in the app of this computer")} title={t("Open in the app of this computer")} onClick={openOutside}><AppWindow size={14} /></button>
+      <button type="button" className="icon-button" aria-label={fullscreen ? t("Leave full screen") : t("Full screen")} title={fullscreen ? t("Leave full screen") : t("Full screen")} onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
     </div>
     {copying && <div className="web-blocked" role="status">
-      <span>Saving <strong>{copying.name}</strong> <small>{formatBytes(copying.done)}{copying.total !== null && ` of ${formatBytes(copying.total)}`}</small></span>
-      <button type="button" className="outline-button" onClick={() => void invoke("remote_desktop_save_files", { sessionId: session.current, folder: null }).catch(() => undefined)}>Cancel</button>
+      <span>{t("Saving {name}", { name: copying.name })} <small>{copying.total === null ? formatBytes(copying.done) : t("{done} of {total}", { done: formatBytes(copying.done), total: formatBytes(copying.total) })}</small></span>
+      <button type="button" className="outline-button" onClick={() => void invoke("remote_desktop_save_files", { sessionId: session.current, folder: null }).catch(() => undefined)}>{t("Cancel")}</button>
     </div>}
     <div className="desktop-screen" ref={place}>
       <canvas ref={canvas} hidden={!!stop || !screen} className={phase === "connected" ? undefined : "desktop-stale"} style={{ ...exact || { width: "100%", height: "100%" }, cursor: viewOnly ? "default" : cursor }}
@@ -421,23 +422,20 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
         onPointerMove={(event) => pointer(event, true)} onPointerUp={(event) => pointer(event)} onPointerCancel={(event) => pointer(event)}
         onContextMenu={(event) => event.preventDefault()} />
       {/* The characters come from here, so input methods and dead keys work. */}
-      {live && <textarea ref={typing} className="desktop-typing" aria-label={`Remote screen of ${request.host}. Press Ctrl+F6 to leave it.`} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+      {live && <textarea ref={typing} className="desktop-typing" aria-label={t("Remote screen of {host}. Press Ctrl+F6 to leave it.", { host: request.host })} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
         onKeyDown={keyDown} onKeyUp={(event) => { if (canType) keyboard.lift(event.nativeEvent); }} onBlur={() => keyboard.releaseAll()}
         onInput={(event) => { if (!(event.nativeEvent as InputEvent).isComposing) typed(); }} onCompositionEnd={typed} onPaste={(event) => event.preventDefault()} />}
-      {!stop && phase !== "connected" && <p className="web-waiting" role="status">{!IS_TAURI ? "Remote desktops need the desktop app." : phase === "reconnecting" ? "Connecting again…" : options.through ? "Connecting through the SSH session…" : `Connecting to ${request.host}…`}</p>}
-      {stop?.kind === "certificate" ? <Certificate host={request.host} refused={stop} onTrust={() => again({ options: { trusted_certificate: stop.fingerprint } })} onAgain={() => again()} />
-        : stop?.kind === "unencrypted" ? <Unencrypted host={request.host} sessions={sessions} onThrough={(through) => again({ options: { through } })} onAccept={() => again({ request: { allowInsecureVnc: true } })} />
-        : stop?.kind === "signIn" ? <SignInCard key={round} request={wanted.current.request} asked={stop} canRemember={Boolean(savedId) && !managerOf(request.credentialId ?? "")} onAnswer={(login) => {
+      {!stop && phase !== "connected" && <p className="web-waiting" role="status">{!IS_TAURI ? t("Remote desktops need the desktop app.") : phase === "reconnecting" ? t("Connecting again…") : options.through ? t("Connecting through the SSH session…") : t("Connecting to {host}…", { host: request.host })}</p>}
+      {stop?.kind === "certificate" ? <Certificate host={request.host} refused={stop} onTrust={() => again({ options: { trusted_certificate: stop.fingerprint } })} onAgain={() => again()} /> : stop?.kind === "unencrypted" ? <Unencrypted host={request.host} sessions={sessions} onThrough={(through) => again({ options: { through } })} onAccept={() => again({ request: { allowInsecureVnc: true } })} /> : stop?.kind === "signIn" ? <SignInCard key={round} request={wanted.current.request} asked={stop} canRemember={Boolean(savedId) && !managerOf(request.credentialId ?? "")} onAnswer={(login) => {
           once.current = login;
           const { username, domain } = login;
           again(username === (request.username || "") && !domain ? {} : { request: { username, ...domain && { domain } } });
-        }} />
-        : stop && <div className="web-card" role="alert">
-          <strong>{stop.kind === "closed" ? "The session ended" : "The remote desktop did not open"}</strong>
+        }} /> : stop && <div className="web-card" role="alert">
+          <strong>{stop.kind === "closed" ? t("The session ended") : t("The remote desktop did not open")}</strong>
           {stop.kind === "failed" && <p>{stop.message}</p>}
           <div>
-            <button type="button" className="primary-button" onClick={() => again()}>Connect again</button>
-            {stop.kind === "failed" && !options.through && <button type="button" className="outline-button" onClick={openOutside}>Open in the app of this computer</button>}
+            <button type="button" className="primary-button" onClick={() => again()}>{t("Connect again")}</button>
+            {stop.kind === "failed" && !options.through && <button type="button" className="outline-button" onClick={openOutside}>{t("Open in the app of this computer")}</button>}
           </div>
         </div>}
     </div>
@@ -446,14 +444,12 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
 
 function Certificate({ host, refused, onTrust, onAgain }: { host: string; refused: Extract<Refusal, { kind: "certificate" }>; onTrust: () => void; onAgain: () => void }) {
   return <div className="web-card" role="alert">
-    <strong>{refused.changed ? "The certificate of this computer changed" : "The certificate is not trusted"}</strong>
-    <p>{refused.changed
-      ? <>{host} shows another certificate than the one you trusted. Someone may be reading along. MobaRust did not send your password.</>
-      : <>{host}: {refused.reason}. This is usual for a computer that made its own certificate. Compare the fingerprint with the one shown on that computer.</>}</p>
-    <span>Fingerprint (SHA-256)</span>
+    <strong>{refused.changed ? t("The certificate of this computer changed") : t("The certificate is not trusted")}</strong>
+    <p>{refused.changed ? <>{t("{host} shows another certificate than the one you trusted. Someone may be reading along. MobaRust did not send your password.", { host })}</> : <>{t("{host}: {reason}. This is usual for a computer that made its own certificate. Compare the fingerprint with the one shown on that computer.", { host, reason: refused.reason })}</>}</p>
+    <span>{t("Fingerprint (SHA-256)")}</span>
     <code>{refused.fingerprint}</code>
-    <div>{refused.changed ? <button type="button" className="outline-button" onClick={onAgain}>Try again</button> : <button type="button" className="primary-button" onClick={onTrust}>Trust this certificate</button>}</div>
-    <p>{refused.changed ? "Did the owner replace it? Edit the saved session, open Remote desktop and press Forget it." : "MobaRust will then accept only this certificate for this session."}</p>
+    <div>{refused.changed ? <button type="button" className="outline-button" onClick={onAgain}>{t("Try again")}</button> : <button type="button" className="primary-button" onClick={onTrust}>{t("Trust this certificate")}</button>}</div>
+    <p>{refused.changed ? t("Did the owner replace it? Edit the saved session, open Remote desktop and press Forget it.") : t("MobaRust will then accept only this certificate for this session.")}</p>
   </div>;
 }
 
@@ -461,13 +457,13 @@ function Unencrypted({ host, sessions, onThrough, onAccept }: { host: string; se
   const servers = sessions.filter(({ protocol }) => protocol === "SSH");
   const [through, setThrough] = useState(servers[0]?.id ?? "");
   return <div className="web-card" role="alert">
-    <strong>{host} offers no encryption</strong>
-    <p>Anyone on the way could see the screen and everything you type. MobaRust did not send your password.</p>
+    <strong>{t("{host} offers no encryption", { host })}</strong>
+    <p>{t("Anyone on the way could see the screen and everything you type. MobaRust did not send your password.")}</p>
     {servers.length > 0 && <>
-      <label>Go through an SSH session, which encrypts the way to its server<select value={through} onChange={(event) => setThrough(event.target.value)}>{servers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
-      <div><button type="button" className="primary-button" onClick={() => onThrough(through)}>Connect through SSH</button></div>
+      <label>{t("Go through an SSH session, which encrypts the way to its server")}<select value={through} onChange={(event) => setThrough(event.target.value)}>{servers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <div><button type="button" className="primary-button" onClick={() => onThrough(through)}>{t("Connect through SSH")}</button></div>
     </>}
-    <div><button type="button" className="outline-button danger-button" onClick={onAccept}>Connect without encryption</button></div>
+    <div><button type="button" className="outline-button danger-button" onClick={onAccept}>{t("Connect without encryption")}</button></div>
   </div>;
 }
 
@@ -481,11 +477,11 @@ function SignInCard({ request, asked, canRemember, onAnswer }: { request: Remote
     onAnswer({ ...splitUserName(user), password, remember });
   };
   return <form className="web-card" onSubmit={submit}>
-    <strong>Sign in to {request.host}</strong>
-    {asked.again && <p role="alert">The computer refused the last {withName ? "name or password" : "password"}.</p>}
-    {withName && <label>User name<input autoFocus={!user} required value={user} onChange={(event) => setUser(event.target.value)} placeholder={request.protocol === "rdp" ? "name or DOMAIN\\name" : undefined} autoComplete="off" autoCapitalize="off" spellCheck={false} /></label>}
-    <label>Password<input autoFocus={!withName || !!user} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" /></label>
-    {canRemember && <label className="quick-connect-check-row"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /><span>Remember the password in the vault</span></label>}
-    <div><button type="submit" className="primary-button">Sign in</button></div>
+    <strong>{t("Sign in to {host}", { host: request.host })}</strong>
+    {asked.again && <p role="alert">{t("The computer refused the last {what}.", { what: withName ? t("name or password") : t("password") })}</p>}
+    {withName && <label>{t("User name")}<input autoFocus={!user} required value={user} onChange={(event) => setUser(event.target.value)} placeholder={request.protocol === "rdp" ? t("name or DOMAIN\\name") : undefined} autoComplete="off" autoCapitalize="off" spellCheck={false} /></label>}
+    <label>{t("Password")}<input autoFocus={!withName || !!user} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" /></label>
+    {canRemember && <label className="quick-connect-check-row"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /><span>{t("Remember the password in the vault")}</span></label>}
+    <div><button type="submit" className="primary-button">{t("Sign in")}</button></div>
   </form>;
 }

@@ -5,6 +5,7 @@ import type { FileEntry, SshTransferEvent } from "./remote-files";
 import { remoteParentPath } from "./remote-path";
 import { IS_TAURI } from "./runtime";
 import { confirmAction } from "./text-prompt";
+import { t } from "./i18n.ts";
 
 type Facts = { size: number | null; modified: number | null } | null;
 
@@ -35,7 +36,7 @@ export async function copyAndWait(command: "ssh_download" | "ssh_upload", termin
     const { transferId } = await invoke<{ transferId: string }>(command, { terminalId, request });
     while (!ended.has(transferId)) await new Promise<void>((resolve) => { notify = resolve; });
     const { state, error } = ended.get(transferId)!;
-    if (state !== "completed") throw new Error(error ?? "The copy was cancelled.");
+    if (state !== "completed") throw new Error(error ?? t("The copy was cancelled."));
   } finally {
     stop();
   }
@@ -47,7 +48,7 @@ export async function copyPrivately(terminalId: string, entries: FileEntry[]): P
   try {
     await copyAndWait("ssh_download", terminalId, { remotePath: remoteParentPath(entries[0].path), localPath: folder, sources: entries.map((entry) => entry.path), protocol: "sftp", recursive: true, conflict: "rename", keepAttributes: false });
     const { entries: arrived } = await invoke<{ entries: FileEntry[] }>("local_list_folder", { path: folder });
-    if (arrived.length === 0) throw new Error("Nothing was copied.");
+    if (arrived.length === 0) throw new Error(t("Nothing was copied."));
     return { folder, paths: arrived.map((entry) => entry.path) };
   } catch (error) {
     await invoke("private_folder_remove", { path: folder });
@@ -79,7 +80,7 @@ export function useOwnEditor({ editor, report, notify, confirmRisk }: { editor: 
       known.current.set(local, facts);
       setEdits((current) => [...current, { local, path: entry.path, name: entry.name, sessionId, state: "open", always: false }]);
     } catch (error) {
-      report(`${entry.name} could not be opened in your editor: ${error instanceof Error ? error.message : String(error)}`);
+      report(t("{name} could not be opened in your editor: {what}", { name: entry.name, what: error instanceof Error ? error.message : String(error) }));
     }
   }, [editor, report]);
 
@@ -90,19 +91,19 @@ export function useOwnEditor({ editor, report, notify, confirmRisk }: { editor: 
     try {
       const facts = await invoke<Facts>("ssh_file_facts", { terminalId: edit.sessionId, path: edit.path });
       if (!sameFacts(facts, known.current.get(local) ?? null)) {
-        const question = facts ? "Someone changed it since you opened it. Replacing it loses that change." : "It was deleted or moved since you opened it.";
-        if (!await confirmAction(`${edit.path}\n\n${question}`, facts ? "The file on the server changed" : "The file on the server is gone", facts ? "Replace it" : "Create it again")) return change(local, { state: "changed", always: false });
+        const question = facts ? t("Someone changed it since you opened it. Replacing it loses that change.") : t("It was deleted or moved since you opened it.");
+        if (!await confirmAction(`${edit.path}\n\n${question}`, facts ? t("The file on the server changed") : t("The file on the server is gone"), facts ? t("Replace it") : t("Create it again"))) return change(local, { state: "changed", always: false });
       }
-      if (!await confirmRisk(`${edit.path} is replaced on the server.`, "Upload", edit.sessionId)) return change(local, { state: "changed", always: false });
+      if (!await confirmRisk(t("{path} is replaced on the server.", { path: edit.path }), t("Upload"), edit.sessionId)) return change(local, { state: "changed", always: false });
       const hash = await invoke<string>("editor_state", { path: local });
       await copyAndWait("ssh_upload", edit.sessionId, { remotePath: edit.path, localPath: local, protocol: "sftp", recursive: false, conflict: "overwrite", keepAttributes: false });
       known.current.set(local, await invoke<Facts>("ssh_file_facts", { terminalId: edit.sessionId, path: edit.path }));
       await invoke("editor_synced", { path: local, hash });
       change(local, { state: await invoke<string>("editor_state", { path: local }) === hash ? "open" : "changed" });
-      notify(`Uploaded ${edit.name}.`);
+      notify(t("Uploaded {name}.", { name: edit.name }));
     } catch (error) {
       change(local, { state: "changed", always: false });
-      report(`${edit.name} was not uploaded: ${error instanceof Error ? error.message : String(error)} Your copy is ${local}`);
+      report(t("{name} was not uploaded: {what} Your copy is {local}", { name: edit.name, what: error instanceof Error ? error.message : String(error), local }));
     }
   }, [change, confirmRisk, notify, report]);
 
@@ -112,10 +113,10 @@ export function useOwnEditor({ editor, report, notify, confirmRisk }: { editor: 
       const edit = editsRef.current.find((item) => item.local === local);
       if (!edit) return;
       if (edit.state !== "uploading") change(local, { state: "changed" });
-      if (edit.always || await confirmAction(`You saved it in your editor. The copy on the server is replaced.\n\n${edit.path}`, `Upload ${edit.name}?`, "Upload")) await upload(local);
+      if (edit.always || await confirmAction(t("You saved it in your editor. The copy on the server is replaced.\n\n{path}", { path: edit.path }), t("Upload {name}?", { name: edit.name }), t("Upload"))) await upload(local);
     });
     void invoke<string[]>("editor_left_behind").then(async (paths) => {
-      if (paths.length > 0 && await confirmAction(`These files were saved in your editor but never uploaded. MobaRust keeps them until you delete them.\n\n${paths.slice(0, 8).join("\n")}`, "Changes from last time", "Show folder")) await invoke("editor_show_left_behind");
+      if (paths.length > 0 && await confirmAction(t("These files were saved in your editor but never uploaded. MobaRust keeps them until you delete them.\n\n{paths}", { paths: paths.slice(0, 8).join("\n") }), t("Changes from last time"), t("Show folder"))) await invoke("editor_show_left_behind");
     }).catch(() => {});
     return () => { void listening.then((stop) => stop(), () => {}); };
   }, [change, upload]);
@@ -123,7 +124,7 @@ export function useOwnEditor({ editor, report, notify, confirmRisk }: { editor: 
   const finish = useCallback(async (local: string) => {
     const edit = editsRef.current.find((item) => item.local === local);
     if (!edit) return;
-    if (edit.state === "changed" && !await confirmAction("The changes in your copy were not uploaded and are deleted with it.", `Discard your changes to ${edit.name}?`, "Discard")) return;
+    if (edit.state === "changed" && !await confirmAction(t("The changes in your copy were not uploaded and are deleted with it."), t("Discard your changes to {name}?", { name: edit.name }), t("Discard"))) return;
     await invoke("private_folder_remove", { path: local });
     known.current.delete(local);
     setEdits((current) => current.filter((item) => item.local !== local));

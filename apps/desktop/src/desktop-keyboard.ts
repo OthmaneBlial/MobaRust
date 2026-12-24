@@ -1,5 +1,6 @@
 import type { DesktopProtocol } from "./connection-requests";
 import { remoteDesktopKeyCode } from "./remote-desktop-input.ts";
+import { t } from "./i18n.ts";
 
 type KeyPress = Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "altKey" | "metaKey" | "isComposing" | "getModifierState">;
 type Send = { key: (code: number, pressed: boolean) => void; text: (text: string) => void };
@@ -194,10 +195,10 @@ export function wheelSteps(rest: number, delta: number, mode: number): { steps: 
 
 /** The keyboard layouts of Windows, and the languages that usually go with them. */
 export const KEYBOARD_LAYOUTS: [layout: number, name: string, language: string][] = [
-  [0x409, "English (US)", "en"], [0x809, "English (UK)", "en-GB"], [0x40c, "French", "fr"], [0x80c, "French (Belgium)", "fr-BE"], [0x100c, "French (Switzerland)", "fr-CH"], [0x1009, "French (Canada)", "fr-CA"],
-  [0x407, "German", "de"], [0x807, "German (Switzerland)", "de-CH"], [0x40a, "Spanish", "es-ES"], [0x80a, "Spanish (Latin America)", "es"], [0x410, "Italian", "it"], [0x816, "Portuguese", "pt"], [0x416, "Portuguese (Brazil)", "pt-BR"],
-  [0x413, "Dutch", "nl"], [0x406, "Danish", "da"], [0x41d, "Swedish", "sv"], [0x414, "Norwegian", "nb"], [0x40b, "Finnish", "fi"], [0x415, "Polish", "pl"], [0x405, "Czech", "cs"], [0x41b, "Slovak", "sk"], [0x40e, "Hungarian", "hu"], [0x418, "Romanian", "ro"], [0x41f, "Turkish", "tr"],
-  [0x419, "Russian", ""], [0x422, "Ukrainian", ""], [0x408, "Greek", ""], [0x401, "Arabic", ""], [0x40d, "Hebrew", ""], [0x411, "Japanese", ""], [0x412, "Korean", ""], [0x804, "Chinese (simplified)", ""], [0x404, "Chinese (traditional)", ""],
+  [0x409, t("English (US)"), "en"], [0x809, t("English (UK)"), "en-GB"], [0x40c, t("French"), "fr"], [0x80c, t("French (Belgium)"), "fr-BE"], [0x100c, t("French (Switzerland)"), "fr-CH"], [0x1009, t("French (Canada)"), "fr-CA"],
+  [0x407, t("German"), "de"], [0x807, t("German (Switzerland)"), "de-CH"], [0x40a, t("Spanish"), "es-ES"], [0x80a, t("Spanish (Latin America)"), "es"], [0x410, t("Italian"), "it"], [0x816, t("Portuguese"), "pt"], [0x416, t("Portuguese (Brazil)"), "pt-BR"],
+  [0x413, t("Dutch"), "nl"], [0x406, t("Danish"), "da"], [0x41d, t("Swedish"), "sv"], [0x414, t("Norwegian"), "nb"], [0x40b, t("Finnish"), "fi"], [0x415, t("Polish"), "pl"], [0x405, t("Czech"), "cs"], [0x41b, t("Slovak"), "sk"], [0x40e, t("Hungarian"), "hu"], [0x418, t("Romanian"), "ro"], [0x41f, t("Turkish"), "tr"],
+  [0x419, t("Russian"), ""], [0x422, t("Ukrainian"), ""], [0x408, t("Greek"), ""], [0x401, t("Arabic"), ""], [0x40d, t("Hebrew"), ""], [0x411, t("Japanese"), ""], [0x412, t("Korean"), ""], [0x804, t("Chinese (simplified)"), ""], [0x404, t("Chinese (traditional)"), ""],
 ];
 
 /**

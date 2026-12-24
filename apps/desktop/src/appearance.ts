@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { asLanguage } from "./languages";
 import type { AppSettings, TerminalPreferences } from "./settings-model";
 import { useFontFamily } from "./terminal-fonts";
 import { lookOf, showLook, terminalAppearanceFromPrefs } from "./theme";
@@ -20,11 +21,13 @@ export function useAppearance(theme: AppSettings["general"]["theme"]) {
   const [terminalAppearance, setTerminalAppearance] = useState<TerminalPreferences>(() => ({
     ...terminalAppearanceFromPrefs(readUiPref("terminalFont"), readUiPref("terminalPalette")),
     rightClickPaste: readUiPref("rightClickPaste") === "1",
+    language: asLanguage(readUiPref("language")),
   }));
   const updateTerminalAppearance = useCallback((appearance: TerminalPreferences) => {
     writeUiPref("terminalFont", appearance.font);
     writeUiPref("terminalPalette", appearance.palette);
     writeUiPref("rightClickPaste", appearance.rightClickPaste ? "1" : "0");
+    writeUiPref("language", appearance.language);
     setTerminalAppearance(appearance);
   }, []);
   useEffect(() => {

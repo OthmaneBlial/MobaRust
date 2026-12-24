@@ -6,6 +6,7 @@ import { MonitoringServers, type MonitoringServer } from "./MonitoringServers";
 import { Problems, SourceCounts, type MonitoringSource } from "./monitoring-results";
 import { isRemoteMonitorRefreshInterval, REMOTE_MONITOR_REFRESH_INTERVALS } from "./remote-monitor";
 import { readUiPref, runBounded, writeUiPref } from "./workspace-layout";
+import { t } from "./i18n.ts";
 
 type RemoteMonitorSnapshot = {
   hostname?: string | null;
@@ -24,7 +25,7 @@ export type MonitoredTerminal = { id: string; label: string; sessionId: string; 
 type Reading = { checks?: MonitoringSource[]; checksError?: string; snapshot?: RemoteMonitorSnapshot; error?: string; loading: boolean };
 type MonitorLayout = "table" | "gauges" | "current";
 
-const LAYOUTS: Record<MonitorLayout, string> = { table: "Table", gauges: "Gauges", current: "This server" };
+const LAYOUTS: Record<MonitorLayout, string> = { table: t("Table"), gauges: t("Gauges"), current: t("This server") };
 const MONITOR_CONCURRENCY = 4;
 const CHECKS_INTERVAL_MS = 60_000;
 const NONE = "–";
@@ -40,7 +41,7 @@ function monitorEntries(terminals: MonitoredTerminal[], readings: ReadonlyMap<st
     if (!nested) return [entry];
     return [entry, {
       key: `${terminal.id}-nested`, label: `${terminal.label} → ${nested.destination}`, nested: true, terminal,
-      reading: { loading: false, snapshot: nested.snapshot ?? undefined, error: nested.snapshot ? undefined : `${terminal.label} cannot sign in there without a password. Connect to it in its own tab to watch it.` },
+      reading: { loading: false, snapshot: nested.snapshot ?? undefined, error: nested.snapshot ? undefined : t("{label} cannot sign in there without a password. Connect to it in its own tab to watch it.", { label: terminal.label }) },
     }];
   });
 }
@@ -123,31 +124,29 @@ export function RemoteMonitorView({ terminals, servers, onServersChange, current
   const loading = shown.some(({ sessionId }) => readings.get(sessionId)?.loading);
   const chooseLayout = (next: MonitorLayout) => { setLayout(next); writeUiPref("monitorLayout", next); };
 
-  return <section className="remote-monitor" aria-label="Server monitor">
+  return <section className="remote-monitor" aria-label={t("Server monitor")}>
     <div className="remote-monitor-toolbar">
-      <div><strong>Server monitor</strong><p>Reads each open SSH connection. Click a server or a value to go to its terminal.</p></div>
+      <div><strong>{t("Server monitor")}</strong><p>{t("Reads each open SSH connection. Click a server or a value to go to its terminal.")}</p></div>
       <div className="remote-monitor-actions">
-        <div className="monitor-layouts" role="group" aria-label="Monitor view">{(Object.keys(LAYOUTS) as MonitorLayout[]).map((name) => <button key={name} type="button" aria-pressed={layout === name} onClick={() => chooseLayout(name)}>{LAYOUTS[name]}</button>)}</div>
-        <label className="remote-monitor-live"><input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)} /> Live <select value={intervalSeconds} onChange={(event) => { const next = Number(event.target.value); if (isRemoteMonitorRefreshInterval(next)) setIntervalSeconds(next); }} disabled={!live} aria-label="Live monitor interval">{REMOTE_MONITOR_REFRESH_INTERVALS.map((seconds) => <option key={seconds} value={seconds}>{seconds}s</option>)}</select></label>
-        <button type="button" className="primary-button" onClick={() => { void collect(shown); refreshServers(); }} disabled={loading}><RefreshCw className={loading ? "spin" : ""} size={14} /> {loading ? "Reading…" : "Refresh"}</button>
+        <div className="monitor-layouts" role="group" aria-label={t("Monitor view")}>{(Object.keys(LAYOUTS) as MonitorLayout[]).map((name) => <button key={name} type="button" aria-pressed={layout === name} onClick={() => chooseLayout(name)}>{LAYOUTS[name]}</button>)}</div>
+        <label className="remote-monitor-live"><input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)} /> {t("Live")} <select value={intervalSeconds} onChange={(event) => { const next = Number(event.target.value); if (isRemoteMonitorRefreshInterval(next)) setIntervalSeconds(next); }} disabled={!live} aria-label={t("Live monitor interval")}>{REMOTE_MONITOR_REFRESH_INTERVALS.map((seconds) => <option key={seconds} value={seconds}>{seconds}s</option>)}</select></label>
+        <button type="button" className="primary-button" onClick={() => { void collect(shown); refreshServers(); }} disabled={loading}><RefreshCw className={loading ? "spin" : ""} size={14} /> {loading ? t("Reading…") : t("Refresh")}</button>
       </div>
     </div>
-    {shown.length === 0 ? <div className="remote-monitor-empty"><Gauge size={21} /><strong>{terminals.length ? "The selected tab is not an SSH connection" : "No SSH connection is open"}</strong><span>{terminals.length ? "Choose Table or Gauges to see your open servers." : "Connect to a server to see its CPU, memory and disk here."}</span></div>
-      : layout === "table" ? <MonitorTable entries={entries} currentId={currentId} onOpenTerminal={onOpenTerminal} />
-        : <div className="monitor-gauges">{entries.map((entry) => <MonitorCard key={entry.key} entry={entry} detailed={layout === "current"} onOpen={() => onOpenTerminal(entry.terminal.id)} />)}</div>}
+    {shown.length === 0 ? <div className="remote-monitor-empty"><Gauge size={21} /><strong>{terminals.length ? t("The selected tab is not an SSH connection") : t("No SSH connection is open")}</strong><span>{terminals.length ? t("Choose Table or Gauges to see your open servers.") : t("Connect to a server to see its CPU, memory and disk here.")}</span></div> : layout === "table" ? <MonitorTable entries={entries} currentId={currentId} onOpenTerminal={onOpenTerminal} /> : <div className="monitor-gauges">{entries.map((entry) => <MonitorCard key={entry.key} entry={entry} detailed={layout === "current"} onOpen={() => onOpenTerminal(entry.terminal.id)} />)}</div>}
     <MonitoringServers servers={servers} refresh={serversRefresh} onChange={onServersChange} />
   </section>;
 }
 
 function MonitorTable({ entries, currentId, onOpenTerminal }: { entries: Entry[]; currentId: string; onOpenTerminal: (id: string) => void }) {
   return <div className="monitor-table-scroll"><table className="monitor-table">
-    <thead><tr><th scope="col">Server</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col">Disk /</th><th scope="col">Load 1 / 5 / 15 min</th><th scope="col">Uptime</th><th scope="col">Processes</th><th scope="col">Existing monitoring</th></tr></thead>
+    <thead><tr><th scope="col">{t("Server")}</th><th scope="col">CPU</th><th scope="col">{t("Memory")}</th><th scope="col">{t("Disk /")}</th><th scope="col">{t("Load 1 / 5 / 15 min")}</th><th scope="col">{t("Uptime")}</th><th scope="col">{t("Processes")}</th><th scope="col">{t("Existing monitoring")}</th></tr></thead>
     <tbody>{entries.map(({ key, label, nested, terminal, reading }) => {
       const { snapshot, error, checks, checksError } = reading ?? {};
       const problem = readingProblem(terminal, error);
       return <tr key={key} className={terminal.id === currentId ? "selected" : ""} onClick={() => onOpenTerminal(terminal.id)}>
-        <th scope="row"><button type="button" title={`Go to ${terminal.label}`}>{nested ? `↳ ${label.slice(terminal.label.length + 3)}` : label}</button><small>{snapshot?.hostname}</small></th>
-        {problem ? <td colSpan={7} className="monitor-problem">{problem}</td> : !snapshot ? <td colSpan={7}>Reading…</td> : <>
+        <th scope="row"><button type="button" title={t("Go to {label}", { label: terminal.label })}>{nested ? `↳ ${label.slice(terminal.label.length + 3)}` : label}</button><small>{snapshot?.hostname}</small></th>
+        {problem ? <td colSpan={7} className="monitor-problem">{problem}</td> : !snapshot ? <td colSpan={7}>{t("Reading…")}</td> : <>
           <td><Level percent={snapshot.cpuUsedPercent} /></td>
           <td><Level percent={memoryPercent(snapshot)} /></td>
           <td><Level percent={snapshot.rootDiskUsedPercent} /></td>
@@ -165,24 +164,24 @@ function MonitorCard({ entry: { label, terminal, reading }, detailed, onOpen }: 
   const snapshot = reading?.snapshot;
   const problem = readingProblem(terminal, reading?.error);
   const details: Array<[string, string]> = !snapshot ? [] : [
-    ["Load 1 / 5 / 15 min", snapshot.loadAverage?.map((value) => value.toFixed(2)).join(" / ") ?? NONE],
-    ["Uptime", snapshot.uptimeSeconds != null ? formatDuration(snapshot.uptimeSeconds) : NONE],
-    ["Processes", snapshot.processCount?.toLocaleString() ?? NONE],
+    [t("Load 1 / 5 / 15 min"), snapshot.loadAverage?.map((value) => value.toFixed(2)).join(" / ") ?? NONE],
+    [t("Uptime"), snapshot.uptimeSeconds != null ? formatDuration(snapshot.uptimeSeconds) : NONE],
+    [t("Processes"), snapshot.processCount?.toLocaleString() ?? NONE],
     ...(detailed ? [
-      ["Host", snapshot.hostname ?? NONE],
-      ["System", snapshot.kernel ?? NONE],
-      ["Memory", snapshot.memoryTotalBytes == null ? NONE : `${snapshot.memoryAvailableBytes == null ? "" : `${formatBytes(snapshot.memoryAvailableBytes)} free of `}${formatBytes(snapshot.memoryTotalBytes)}`],
+      [t("Host"), snapshot.hostname ?? NONE],
+      [t("System"), snapshot.kernel ?? NONE],
+      [t("Memory"), snapshot.memoryTotalBytes == null ? NONE : `${snapshot.memoryAvailableBytes == null ? "" : t("{memoryAvailableBytes} free of ", { memoryAvailableBytes: formatBytes(snapshot.memoryAvailableBytes) })}${formatBytes(snapshot.memoryTotalBytes)}`],
     ] as Array<[string, string]> : []),
   ];
   return <article className={`monitor-card ${detailed ? "detailed" : ""}`}>
-    <button type="button" className="monitor-card-title" title={`Go to ${terminal.label}`} onClick={onOpen}>{label}</button>
-    {problem ? <p className="monitor-problem">{problem}</p> : !snapshot ? <p>Reading…</p> : <>
+    <button type="button" className="monitor-card-title" title={t("Go to {label}", { label: terminal.label })} onClick={onOpen}>{label}</button>
+    {problem ? <p className="monitor-problem">{problem}</p> : !snapshot ? <p>{t("Reading…")}</p> : <>
       <div className="monitor-dials">
         <Dial label="CPU" percent={snapshot.cpuUsedPercent} onOpen={onOpen} />
-        <Dial label="Memory" percent={memoryPercent(snapshot)} onOpen={onOpen} />
-        <Dial label="Disk /" percent={snapshot.rootDiskUsedPercent} onOpen={onOpen} />
+        <Dial label={t("Memory")} percent={memoryPercent(snapshot)} onOpen={onOpen} />
+        <Dial label={t("Disk /")} percent={snapshot.rootDiskUsedPercent} onOpen={onOpen} />
       </div>
-      <dl>{details.map(([name, value]) => <div key={name}><dt>{name}</dt><dd title={value}>{value}</dd></div>)}<div><dt>Existing monitoring</dt><dd><Checks snapshot={snapshot} checks={reading?.checks} error={reading?.checksError} /></dd></div></dl>
+      <dl>{details.map(([name, value]) => <div key={name}><dt>{name}</dt><dd title={value}>{value}</dd></div>)}<div><dt>{t("Existing monitoring")}</dt><dd><Checks snapshot={snapshot} checks={reading?.checks} error={reading?.checksError} /></dd></div></dl>
       {detailed && reading?.checks?.map((source) => source.problems.length > 0 && <Problems key={source.tool} source={source} />)}
     </>}
   </article>;
@@ -195,13 +194,13 @@ function Checks({ snapshot, checks = [], error }: { snapshot: RemoteMonitorSnaps
   if (!checks.length && !others.length && !error) return <>{NONE}</>;
   return <span className="monitor-checks">
     {checks.map((source) => <SourceCounts key={source.tool} source={source} />)}
-    {others.length > 0 && <span title="Installed here, but MobaRust cannot read its results with this login.">{others.join(", ")}</span>}
-    {error && <span className="warm" title={error}>Checks could not be read</span>}
+    {others.length > 0 && <span title={t("Installed here, but MobaRust cannot read its results with this login.")}>{others.join(", ")}</span>}
+    {error && <span className="warm" title={error}>{t("Checks could not be read")}</span>}
   </span>;
 }
 
 function readingProblem(terminal: MonitoredTerminal, error?: string): string | null {
-  return !terminal.connected ? "Not connected" : error ? `Could not be read: ${error}` : null;
+  return !terminal.connected ? t("Not connected") : error ? t("Could not be read: {error}", { error }) : null;
 }
 
 function severity(percent: number): string {
@@ -215,7 +214,7 @@ function Level({ percent }: { percent?: number | null }) {
 
 function Dial({ label, percent, onOpen }: { label: string; percent?: number | null; onOpen: () => void }) {
   // pathLength=100 lets the dash length be the percentage itself.
-  return <button type="button" className={`monitor-dial ${percent == null ? "" : severity(percent)}`} onClick={onOpen} aria-label={`${label} ${percent == null ? "not available" : `${Math.round(percent)}%`}`}>
+  return <button type="button" className={`monitor-dial ${percent == null ? "" : severity(percent)}`} onClick={onOpen} aria-label={`${label} ${percent == null ? t("not available") : `${Math.round(percent)}%`}`}>
     <svg viewBox="0 0 100 56" aria-hidden="true"><path d="M8 50a42 42 0 0 1 84 0" pathLength={100} />{percent != null && <path className="monitor-dial-value" d="M8 50a42 42 0 0 1 84 0" pathLength={100} strokeDasharray={`${Math.min(100, percent)} 100`} />}</svg>
     <strong>{percent == null ? NONE : `${Math.round(percent)}%`}</strong><span>{label}</span>
   </button>;

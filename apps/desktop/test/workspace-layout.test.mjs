@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import console from "node:console";
 import { setTimeout } from "node:timers";
 import { terminalAppearanceFromPrefs } from "../src/theme.ts";
-import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, parseSessionAccents, preapproveStartup, pushClosed, readUiPref, resolveGroupName, startupPreapproved, writeUiPref, runBounded, sshSessionIdsByFolder, groupHue, keepPrefsInDataFolder, movedFolder, orderSessions, placeSession, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
+import { parseSessionAccents } from "../src/session-accents.ts";
+import { broadcastTargetLabels, clampSidebarWidth, clampSftpDockWidth, folderTree, inFolder, normalizeFolder, preapproveStartup, pushClosed, readUiPref, resolveGroupName, startupPreapproved, writeUiPref, runBounded, sshSessionIdsByFolder, groupHue, keepPrefsInDataFolder, movedFolder, orderSessions, placeSession, parsePinnedGroups, parseRestoredTabs } from "../src/workspace-layout.ts";
 
 assert.equal(clampSidebarWidth(50), 200);
 assert.equal(clampSidebarWidth(9999), 480);

@@ -1,9 +1,10 @@
 import type { IMarker, Terminal } from "@xterm/xterm";
 import { matchesShortcut } from "./keyboard-shortcuts.ts";
 import { terminalBufferText } from "./terminal-output.ts";
+import { t } from "./i18n.ts";
 
 const MAX_PROMPTS = 1000;
-export const NO_PROMPT_MARKS = "This shell does not mark its prompts. “Shell integration” in the MobaRust documentation shows the lines to add.";
+export const NO_PROMPT_MARKS = t("This shell does not mark its prompts. “Shell integration” in the MobaRust documentation shows the lines to add.");
 
 interface Position { marker: IMarker; column: number }
 interface PromptMarks {
@@ -39,7 +40,7 @@ export function addPromptMarks(terminal: Terminal): () => void {
       if (element.firstChild) return;
       element.classList.add("terminal-mark");
       const sign = document.createElement("span");
-      sign.title = `Exit code ${code}`;
+      sign.title = t("Exit code {code}", { code });
       element.append(sign);
     });
   };

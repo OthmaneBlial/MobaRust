@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 export function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -6,7 +8,7 @@ export function formatBytes(bytes: number) {
 }
 
 export function formatDuration(seconds?: number | null) {
-  if (seconds == null || !Number.isFinite(seconds)) return "Unavailable";
+  if (seconds == null || !Number.isFinite(seconds)) return t("Unavailable");
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);

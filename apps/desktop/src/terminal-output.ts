@@ -1,4 +1,5 @@
 import type { IBuffer } from "@xterm/xterm";
+import { t } from "./i18n.ts";
 
 const MAX_EXPORT_CHARACTERS = 16 * 1024 * 1024;
 
@@ -12,7 +13,7 @@ export function terminalBufferText(buffer: IBuffer, from = { line: 0, column: 0 
     const text = line.translateToString(true, index === from.line ? from.column : 0, index === to.line ? to.column : undefined);
     const continues = line.isWrapped && lines.length > 0;
     length += text.length + (continues ? 0 : 1);
-    if (length > MAX_EXPORT_CHARACTERS) throw new Error("The terminal buffer is too large to save. Save a smaller amount of text.");
+    if (length > MAX_EXPORT_CHARACTERS) throw new Error(t("The terminal buffer is too large to save. Save a smaller amount of text."));
     if (continues) lines[lines.length - 1] += text;
     else lines.push(text);
   }

@@ -35,6 +35,7 @@ uses synthetic state; a working preview alone does not prove native behavior.
 | `apps/desktop/src-tauri/src/web_page/` | Web pages of devices in system views without the command bridge, with their own certificate, host and download rules ([ADR 0061](adr/0061-isolated-web-pages.md)) |
 | `apps/desktop/src-tauri/src/agents/` | AI tools: `mobarust mcp` on standard input and output, the private socket or pipe, permissions, questions and their history ([ADR 0059](adr/0059-ai-tools-through-a-local-mcp-server.md)) |
 | `apps/desktop/src/App.tsx` and focused `.ts` modules | Operator UI and interaction policies, including macro targets, paste confirmation, remote paths, and saved-session requests |
+| `apps/desktop/src/{i18n,languages}.ts`, `src/locales/` | The texts of the interface in nine languages, by their English text ([ADR 0064](adr/0064-interface-languages.md)) |
 | `apps/desktop/src-tauri/src/desktop_client.rs` | Hands a remote desktop to the app of the system, without a password |
 | `tools/{rdp-helper,vnc-helper}` | The RDP and VNC engines, one process each, with loopback fixtures. Both are packaged ([ADR 0062](adr/0062-remote-desktops-in-tabs.md)) |
 | `xtask` | Sanitized developer validation, helper staging, packaging/checksum/layout audits, benchmarks |

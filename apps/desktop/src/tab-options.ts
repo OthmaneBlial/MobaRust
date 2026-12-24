@@ -1,7 +1,8 @@
 import { readUiPref, writeUiPref } from "./workspace-layout.ts";
+import { t } from "./i18n.ts";
 
-export const TAB_WIDTHS = { compact: "Compact", normal: "Normal", wide: "Wide" };
-export const NEW_TAB_CHOICES = { shell: "A new local terminal", connection: "The New connection window", same: "The same as the current tab" };
+export const TAB_WIDTHS = { compact: t("Compact"), normal: t("Normal"), wide: t("Wide") };
+export const NEW_TAB_CHOICES = { shell: t("A new local terminal"), connection: t("The New connection window"), same: t("The same as the current tab") };
 export type TabOptions = { width: keyof typeof TAB_WIDTHS; plus: keyof typeof NEW_TAB_CHOICES };
 
 export function readTabOptions(): TabOptions {

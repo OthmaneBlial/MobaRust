@@ -24,6 +24,7 @@ import { X11Fields } from "./X11Fields";
 import { type Proxy, proxyDraft, proxyFromDraft, type SshOptions, type X11Draft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { readUiPref, writeUiPref } from "./workspace-layout";
+import { t } from "./i18n.ts";
 
 const DEFAULT_PORTS = { web: "443", ssh: "22", ftp: "21", telnet: "23", rdp: "3389", vnc: "5900", serial: "0" };
 
@@ -37,7 +38,7 @@ export function QuickConnectBox({ onConnect }: { onConnect: (text: string) => Pr
     void onConnect(text).then((used) => { if (used) setText(""); }).finally(() => setBusy(false));
   }}>
     {busy ? <LoaderCircle className="spin" size={14} /> : <Network size={14} />}
-    <input value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} aria-label="Connect to user@host" placeholder="user@host, then Enter" title="Connect without saving. Also accepts host:port, telnet://, rdp://, vnc:// and ftp:// addresses." autoComplete="off" autoCapitalize="off" spellCheck={false} />
+    <input value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} aria-label={t("Connect to user@host")} placeholder={t("user@host, then Enter")} title={t("Connect without saving. Also accepts host:port, telnet://, rdp://, vnc:// and ftp:// addresses.")} autoComplete="off" autoCapitalize="off" spellCheck={false} />
   </form>;
 }
 
@@ -96,7 +97,7 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
       if (target.protocol !== protocol || String(target.port) !== DEFAULT_PORTS[target.protocol]) setPort(String(target.port));
       setValidationError(null);
     } catch (parseError) {
-      setValidationError(parseError instanceof Error ? parseError.message : "The address could not be read.");
+      setValidationError(parseError instanceof Error ? parseError.message : t("The address could not be read."));
     }
     return true;
   };
@@ -155,21 +156,21 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
     const parsedJumpPort = Number(jumpPort);
     const parsedServerAliveInterval = serverAliveInterval.trim() ? Number(serverAliveInterval) : undefined;
     if (parsedServerAliveInterval !== undefined && (!Number.isInteger(parsedServerAliveInterval) || parsedServerAliveInterval < 0 || parsedServerAliveInterval > MAX_SERVER_ALIVE_INTERVAL_SECONDS)) {
-      setValidationError(`The keepalive interval must be a whole number between 0 and ${MAX_SERVER_ALIVE_INTERVAL_SECONDS} seconds.`);
+      setValidationError(t("The keepalive interval must be a whole number between 0 and {limit} seconds.", { limit: MAX_SERVER_ALIVE_INTERVAL_SECONDS }));
       return;
     }
     let environment: Array<[string, string]>;
     try {
       environment = parseSessionEnvironment(environmentText);
     } catch (parseError) {
-      setValidationError(parseError instanceof Error ? parseError.message : "The session environment is invalid.");
+      setValidationError(parseError instanceof Error ? parseError.message : t("The session environment is invalid."));
       return;
     }
     let proxy: Proxy | undefined;
     try {
       proxy = proxyFromDraft(proxyForm);
     } catch (parseError) {
-      setValidationError(parseError instanceof Error ? parseError.message : "The proxy is invalid.");
+      setValidationError(parseError instanceof Error ? parseError.message : t("The proxy is invalid."));
       return;
     }
     const jumpHosts = jumpHost.trim() && Number.isInteger(parsedJumpPort) && parsedJumpPort > 0 && parsedJumpPort <= 65535
@@ -193,11 +194,11 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
   };
 
   return (
-    <Modal label="New connection" onClose={onClose}>
+    <Modal label={t("New connection")} onClose={onClose}>
       <form className="quick-connect quick-connect-form" onSubmit={submit}>
         <div className="quick-connect-heading">
-          <h2>New connection</h2>
-          <button type="button" className="icon-button" aria-label="Close new connection" onClick={onClose}>
+          <h2>{t("New connection")}</h2>
+          <button type="button" className="icon-button" aria-label={t("Close new connection")} onClick={onClose}>
             <X size={17} />
           </button>
         </div>
@@ -205,16 +206,16 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
         <div className="quick-connect-form-body">
           <div className="quick-connect-grid">
             <label className="quick-connect-wide">
-              <span>Name <span className="optional">optional</span></span>
-              <input value={name} data-initial-focus={preset.folder ? true : undefined} onChange={(event) => setName(event.target.value)} placeholder="Leave empty to connect without saving" autoComplete="off" />
+              <span>{t("Name")} <span className="optional">{t("optional")}</span></span>
+              <input value={name} data-initial-focus={preset.folder ? true : undefined} onChange={(event) => setName(event.target.value)} placeholder={t("Leave empty to connect without saving")} autoComplete="off" />
             </label>
             {(name.trim() || preset.folder) && <label className="quick-connect-wide">
-              <span>Folder <span className="optional">optional</span></span>
-              <input value={folder} list="quick-connect-folders" onChange={(event) => setFolder(event.target.value)} placeholder="Remote sessions" autoComplete="off" />
+              <span>{t("Folder")} <span className="optional">{t("optional")}</span></span>
+              <input value={folder} list="quick-connect-folders" onChange={(event) => setFolder(event.target.value)} placeholder={t("Remote sessions")} autoComplete="off" />
               <datalist id="quick-connect-folders">{folders.map((path) => <option key={path} value={path} />)}</datalist>
             </label>}
             <label className="quick-connect-wide">
-              Protocol
+              {t("Protocol")}
               <select
                 value={protocol}
                 onChange={(event) => {
@@ -225,179 +226,143 @@ export function QuickConnectDialog({ preset, folders, sessions, error, onClose, 
                 }}
               >
                 <option value="ssh">SSH</option>
-                <option value="ftp">FTP and FTPS · files only</option>
-                <option value="web">Web page of a device</option>
-                <option value="telnet">Telnet · unencrypted</option>
-                <option value="rdp">RDP · Windows and Linux desktops</option>
-                <option value="vnc">VNC · shared screens</option>
-                <option value="serial">Serial device</option>
+                <option value="ftp">{t("FTP and FTPS · files only")}</option>
+                <option value="web">{t("Web page of a device")}</option>
+                <option value="telnet">{t("Telnet · unencrypted")}</option>
+                <option value="rdp">{t("RDP · Windows and Linux desktops")}</option>
+                <option value="vnc">{t("VNC · shared screens")}</option>
+                <option value="serial">{t("Serial device")}</option>
               </select>
             </label>
 
-            {protocol === "serial" ? (
-              <>
+            {protocol === "serial" ? (<>
                 <SerialFields serial={serial} onChange={setSerial} focus />
-              </>
-            ) : protocol === "web" ? (
-              <WebFields web={web} sessions={sessions} onChange={setWeb} focus />
-            ) : (
-              <>
+              </>) : protocol === "web" ? (<WebFields web={web} sessions={sessions} onChange={setWeb} focus />) : (<>
                 <label>
-                  Host
+                  {t("Host")}
                   <input required data-initial-focus autoComplete="off" autoCapitalize="off" spellCheck={false} value={host} onChange={(event) => setHost(event.target.value)} onBlur={readHost} onKeyDown={(event) => {
                     // The first Enter fills in the fields; the next one connects.
                     if (event.key === "Enter" && !event.nativeEvent.isComposing && readHost()) event.preventDefault();
                   }} placeholder="bastion.example.com" />
-                  <small>A name or IP address. You can also enter user@host:port or an address such as telnet://host.</small>
+                  <small>{t("A name or IP address. You can also enter user@host:port or an address such as telnet://host.")}</small>
                 </label>
                 <label>
-                  Port
+                  {t("Port")}
                   <input required inputMode="numeric" pattern="[0-9]+" value={port} onChange={(event) => setPort(event.target.value)} />
                 </label>
 
-                {protocol === "ssh" ? (
-                  <>
+                {protocol === "ssh" ? (<>
                     <label className="quick-connect-wide">
-                      Username
+                      {t("Username")}
                       <input required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="ops" />
                     </label>
                     <label className="quick-connect-wide">
-                      Authentication
+                      {t("Authentication")}
                       <select value={method} onChange={(event) => setMethod(event.target.value as SshAuthRequest["method"])}>
-                        <option value="keyboardInteractivePrompt">Password or one-time code</option>
-                        <option value="privateKey">Private key file</option>
-                        <option value="agent">SSH agent</option>
-                        <option value="agentSocket">A specific SSH agent</option>
-                        <option value="password">Password saved in the vault</option>
-                        <option value="keyboardInteractive">One-time response saved in the vault</option>
+                        <option value="keyboardInteractivePrompt">{t("Password or one-time code")}</option>
+                        <option value="privateKey">{t("Private key file")}</option>
+                        <option value="agent">{t("SSH agent")}</option>
+                        <option value="agentSocket">{t("A specific SSH agent")}</option>
+                        <option value="password">{t("Password saved in the vault")}</option>
+                        <option value="keyboardInteractive">{t("One-time response saved in the vault")}</option>
                       </select>
                     </label>
-                    {method === "agentSocket" ? <AgentSocketFields path={agentPath} requireBinding={requireBinding} onPath={setAgentPath} onRequireBinding={setRequireBinding} /> : method === "privateKey" ? (
-                      <>
+                    {method === "agentSocket" ? <AgentSocketFields path={agentPath} requireBinding={requireBinding} onPath={setAgentPath} onRequireBinding={setRequireBinding} /> : method === "privateKey" ? (<>
                         <label className="quick-connect-wide">
-                          Private key path
-                          <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder="~/.ssh/server_key" />
-                          <small>OpenSSH, PEM and PuTTY .ppk keys. The file stays where it is.</small>
+                          {t("Private key path")}
+                          <input required value={keyPath} onChange={(event) => setKeyPath(event.target.value)} placeholder={"~/.ssh/server_key"} />
+                          <small>{t("OpenSSH, PEM and PuTTY .ppk keys. The file stays where it is.")}</small>
                           <CertificateNote path={keyPath} />
                         </label>
                         <label className="quick-connect-wide">
-                          Vault name of the passphrase <span className="optional">optional</span>
-                          <input value={passphraseCredentialId} onChange={(event) => setPassphraseCredentialId(event.target.value)} placeholder="Leave empty to be asked" />
-                          <small>If the key has a passphrase, MobaRust asks for it when you connect.</small>
+                          {t("Vault name of the passphrase")} <span className="optional">{t("optional")}</span>
+                          <input value={passphraseCredentialId} onChange={(event) => setPassphraseCredentialId(event.target.value)} placeholder={t("Leave empty to be asked")} />
+                          <small>{t("If the key has a passphrase, MobaRust asks for it when you connect.")}</small>
                         </label>
-                      </>
-                    ) : method === "password" || method === "keyboardInteractive" ? (
-                      <>
+                      </>) : method === "password" || method === "keyboardInteractive" ? (<>
                       <label className="quick-connect-wide">
-                        {method === "keyboardInteractive" ? "Keyboard-interactive response reference" : "Credential reference"}
+                        {method === "keyboardInteractive" ? t("Keyboard-interactive response reference") : t("Credential reference")}
                         <input required value={credentialId} onChange={(event) => setCredentialId(event.target.value)} placeholder="prod-bastion-password" />
-                        <small>{method === "keyboardInteractive" ? "The native layer answers non-echo prompts with this vault secret; echo prompts are refused." : "Only an opaque vault reference crosses IPC, never the password."}</small>
+                        <small>{method === "keyboardInteractive" ? t("The native layer answers non-echo prompts with this vault secret; echo prompts are refused.") : t("Only an opaque vault reference crosses IPC, never the password.")}</small>
                       </label>
                       <div className="quick-connect-wide"><PasswordPicker onPick={pickPassword} /></div>
-                      </>
-                    ) : (
-                      <div className="quick-connect-wide quick-connect-hint">
+                      </>) : (<div className="quick-connect-wide quick-connect-hint">
                         <ShieldCheck size={14} />
-                        <span>{method === "keyboardInteractivePrompt" ? "You type it when the server asks. MobaRust does not save it." : "Uses the keys already loaded in your SSH agent."}</span>
-                      </div>
-                    )}
-                    <details className="quick-connect-wide quick-connect-advanced"><summary>Advanced options</summary><div className="quick-connect-grid">
+                        <span>{method === "keyboardInteractivePrompt" ? t("You type it when the server asks. MobaRust does not save it.") : t("Uses the keys already loaded in your SSH agent.")}</span>
+                      </div>)}
+                    <details className="quick-connect-wide quick-connect-advanced"><summary>{t("Advanced options")}</summary><div className="quick-connect-grid">
                     <ProxyFields draft={proxyForm} onChange={setProxyForm} />
                     <label className="quick-connect-wide">
-                      Jump host <span className="optional">optional · SSH agent</span>
+                      {t("Jump host")} <span className="optional">{t("optional · SSH agent")}</span>
                       <input value={jumpHost} onChange={(event) => setJumpHost(event.target.value)} placeholder="bastion.internal.example" />
                     </label>
-                    {jumpHost.trim() && (
-                      <>
+                    {jumpHost.trim() && (<>
                         <label>
-                          Jump port
+                          {t("Jump port")}
                           <input required inputMode="numeric" pattern="[0-9]+" value={jumpPort} onChange={(event) => setJumpPort(event.target.value)} />
                         </label>
                         <label>
-                          Jump username
+                          {t("Jump username")}
                           <input required value={jumpUsername} onChange={(event) => setJumpUsername(event.target.value)} placeholder={username || "ops"} />
                         </label>
-                      </>
-                    )}
+                      </>)}
                     <SshSwitches options={sshOptions} onChange={setSshOptions} />
                     <label className="quick-connect-wide">
-                      Known hosts file <span className="optional">optional</span>
-                      <input value={knownHostsPath} onChange={(event) => setKnownHostsPath(event.target.value)} placeholder="/path/to/known_hosts" />
-                      <small>Leave empty to review the server's key yourself the first time.</small>
+                      {t("Known hosts file")} <span className="optional">{t("optional")}</span>
+                      <input value={knownHostsPath} onChange={(event) => setKnownHostsPath(event.target.value)} placeholder={t("/path/to/known_hosts")} />
+                      <small>{t("Leave empty to review the server's key yourself the first time.")}</small>
                     </label>
                     <label className="quick-connect-wide">
-                      Pinned SHA-256 fingerprint <span className="optional">optional</span>
-                      <input value={pinnedFingerprint} onChange={(event) => setPinnedFingerprint(event.target.value)} placeholder="SHA256:... (for deliberate first trust)" />
+                      {t("Pinned SHA-256 fingerprint")} <span className="optional">{t("optional")}</span>
+                      <input value={pinnedFingerprint} onChange={(event) => setPinnedFingerprint(event.target.value)} placeholder={t("SHA256:... (for deliberate first trust)")} />
                     </label>
                     <label className="quick-connect-wide">
-                      Keepalive interval <span className="optional">optional · seconds</span>
+                      {t("Keepalive interval")} <span className="optional">{t("optional · seconds")}</span>
                       <input type="number" min="0" max={MAX_SERVER_ALIVE_INTERVAL_SECONDS} step="1" value={serverAliveInterval} placeholder="15" onChange={(event) => setServerAliveInterval(event.target.value)} />
-                      <small>Leave blank for the 15-second default. Enter 0 to disable keepalives.</small>
+                      <small>{t("Leave blank for the 15-second default. Enter 0 to disable keepalives.")}</small>
                     </label>
                     <label className="quick-connect-wide">
-                      Remote environment <span className="optional">optional · NAME=value per line</span>
+                      {t("Remote environment")} <span className="optional">{t("optional · NAME=value per line")}</span>
                       <textarea value={environmentText} onChange={(event) => setEnvironmentText(event.target.value)} placeholder={'LANG=C.UTF-8\nLC_TIME=C.UTF-8'} rows={4} />
-                      <small>Applied only to this SSH shell. These values are session configuration, not vault secrets; do not put passwords or tokens here.</small>
+                      <small>{t("Applied only to this SSH shell. These values are session configuration, not vault secrets; do not put passwords or tokens here.")}</small>
                     </label>
                     <TerminalTypeField className="quick-connect-wide" value={terminalTypeOf(environmentText)} onChange={(type) => setEnvironmentText(withTerminalType(environmentText, type))} />
                     <X11Fields value={x11} onChange={setX11} />
                     </div></details>
-                  </>
-                ) : protocol === "ftp" ? (
-                  <FtpFields form={ftp} onChange={setFtp} onPort={(next) => setPort(String(next))} />
-                ) : protocol === "rdp" || protocol === "vnc" ? (
-                  <DesktopFields protocol={protocol} form={{ ...desktop, username, credentialId }} sessions={sessions} onChange={(form) => { setDesktop(form); setUsername(form.username); setCredentialId(form.credentialId); }} />
-                ) : (
-                  <>
+                  </>) : protocol === "ftp" ? (<FtpFields form={ftp} onChange={setFtp} onPort={(next) => setPort(String(next))} />) : protocol === "rdp" || protocol === "vnc" ? (<DesktopFields protocol={protocol} form={{ ...desktop, username, credentialId }} sessions={sessions} onChange={(form) => { setDesktop(form); setUsername(form.username); setCredentialId(form.credentialId); }} />) : (<>
                     <TerminalTypeField className="quick-connect-wide" value={terminal} onChange={setTerminal} />
                     <label className="quick-connect-wide">
-                      Encoding
+                      {t("Encoding")}
                       <select value={encoding} onChange={(event) => setEncoding(event.target.value as "utf-8" | "windows-1252")}>
                         <option value="utf-8">UTF-8</option>
-                        <option value="windows-1252">Windows-1252</option>
+                        <option value="windows-1252">{"Windows-1252"}</option>
                       </select>
                     </label>
-                  </>
-                )}
-              </>
-            )}
+                  </>)}
+              </>)}
           </div>
         </div>
 
-        {(validationError || error) && (
-          <div className="connect-error" role="alert">
-            <strong>{validationError ? "Connection blocked" : "Connection failed"}</strong>
+        {(validationError || error) && (<div className="connect-error" role="alert">
+            <strong>{validationError ? t("Connection blocked") : t("Connection failed")}</strong>
             <span>{validationError || error}</span>
-          </div>
-        )}
+          </div>)}
 
         <div className="quick-connect-footer">
           <span>
             <ShieldCheck size={14} />
-            {protocol === "ssh"
-              ? "New servers ask for your approval first."
-              : protocol === "ftp"
-                ? ftp.security === "none" ? "FTP sends everything in readable form." : "Encrypted. An unknown certificate asks for your approval first."
-              : protocol === "web"
-                ? "The page cannot use MobaRust. It forgets everything when you close it."
-              : protocol === "telnet"
-                ? "Telnet traffic is plaintext and unauthenticated."
-                : protocol === "rdp"
-                  ? "Encrypted. An unknown certificate asks for your approval before the password goes out."
-                  : protocol === "vnc"
-                    ? "A server without encryption asks for your approval first."
-                : "Serial device traffic is not encrypted by MobaRust."}
+            {protocol === "ssh" ? t("New servers ask for your approval first.") : protocol === "ftp" ? ftp.security === "none" ? t("FTP sends everything in readable form.") : t("Encrypted. An unknown certificate asks for your approval first.") : protocol === "web" ? t("The page cannot use MobaRust. It forgets everything when you close it.") : protocol === "telnet" ? t("Telnet traffic is plaintext and unauthenticated.") : protocol === "rdp" ? t("Encrypted. An unknown certificate asks for your approval before the password goes out.") : protocol === "vnc" ? t("A server without encryption asks for your approval first.") : t("Serial device traffic is not encrypted by MobaRust.")}
           </span>
           <div>
-            <button type="button" className="outline-button" onClick={onClose}>Cancel</button>
+            <button type="button" className="outline-button" onClick={onClose}>{t("Cancel")}</button>
             {name.trim() && <button type="button" className="outline-button" onClick={(event) => {
               saveOnlyRef.current = true;
               event.currentTarget.form?.requestSubmit();
               saveOnlyRef.current = false;
-            }}>Save only</button>}
+            }}>{t("Save only")}</button>}
             <button className="primary-button" type="submit">
               <Network size={14} />
-              {name.trim() ? "Save and connect" : protocol === "web" ? "Open the page" : `Connect ${protocol === "ssh" ? "SSH" : protocol === "ftp" ? "FTP" : protocol === "telnet" ? "Telnet" : protocol === "rdp" ? "RDP" : protocol === "vnc" ? "VNC" : "Serial"}`}
+              {name.trim() ? t("Save and connect") : protocol === "web" ? t("Open the page") : t("Connect {what}", { what: protocol === "ssh" ? "SSH" : protocol === "ftp" ? "FTP" : protocol === "telnet" ? "Telnet" : protocol === "rdp" ? "RDP" : protocol === "vnc" ? "VNC" : t("Serial") })}
             </button>
           </div>
         </div>

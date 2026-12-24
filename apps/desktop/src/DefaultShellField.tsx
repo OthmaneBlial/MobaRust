@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { shellName, useInstalledShells } from "./local-shells";
 import type { LocalShellChoice } from "./workspace-terminal";
 import { Usual } from "./UsualSetting";
+import { t } from "./i18n.ts";
 
 /** What a new local terminal runs. */
 export function DefaultShellField({ value, onChange }: { value: string | undefined; onChange: (shell: string | undefined) => void }) {
@@ -20,12 +21,12 @@ export function DefaultShellField({ value, onChange }: { value: string | undefin
   ];
   const known = !value || choices.some(([id]) => id === value);
   const path = shells.find(({ shell }) => shell === value)?.path;
-  return <label>Shell of new terminals
+  return <label>{t("Shell of new terminals")}
     <select value={value ?? ""} onChange={(event) => onChange(event.target.value || undefined)}>
-      <option value="">Shell of the system</option>
+      <option value="">{t("Shell of the system")}</option>
       {choices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-      {!known && <option value={value}>{value.startsWith("wsl:") ? `WSL · ${value.slice(4)}` : shellName(value as LocalShellChoice)} (not found here)</option>}
+      {!known && <option value={value}>{t("{what} (not found here)", { what: value.startsWith("wsl:") ? `WSL · ${value.slice(4)}` : shellName(value as LocalShellChoice) })}</option>}
     </select>
-    <small>{path ?? (known ? "Also for saved local sessions." : "Until it is installed, the shell of the system runs.")}</small>
+    <small>{path ?? (known ? t("Also for saved local sessions.") : t("Until it is installed, the shell of the system runs."))}</small>
   <Usual of="terminal.defaultShell" value={""} /></label>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from "r
 import { Search, X } from "lucide-react";
 import { commandHistory } from "./command-history";
 import { Modal } from "./Modal";
+import { t } from "./i18n.ts";
 
 /** The commands typed in all tabs. Choosing one puts it at the prompt; the user runs it. */
 export function CommandHistory({ onPaste, onClose }: { onPaste: (text: string) => void; onClose: () => void }) {
@@ -25,20 +26,20 @@ export function CommandHistory({ onPaste, onClose }: { onPaste: (text: string) =
     event.preventDefault();
   };
 
-  return <Modal label="Command history" onClose={onClose}><section className="command-palette command-history">
-    <div className="palette-search"><Search size={17} /><input data-initial-focus value={query} onChange={(event) => { setQuery(event.target.value); setActive(0); }} onKeyDown={onKeyDown} placeholder="Search commands you typed" aria-label="Search commands you typed" role="combobox" aria-expanded="true" aria-controls="past-commands" aria-activedescendant={shown.length ? `past-command-${current}` : undefined} spellCheck={false} /><kbd>ESC</kbd></div>
-    <div className="command-history-list" id="past-commands" role="listbox" aria-label="Commands, newest first">
+  return <Modal label={t("Command history")} onClose={onClose}><section className="command-palette command-history">
+    <div className="palette-search"><Search size={17} /><input data-initial-focus value={query} onChange={(event) => { setQuery(event.target.value); setActive(0); }} onKeyDown={onKeyDown} placeholder={t("Search commands you typed")} aria-label={t("Search commands you typed")} role="combobox" aria-expanded="true" aria-controls="past-commands" aria-activedescendant={shown.length ? `past-command-${current}` : undefined} spellCheck={false} /><kbd>ESC</kbd></div>
+    <div className="command-history-list" id="past-commands" role="listbox" aria-label={t("Commands, newest first")}>
       {shown.map(({ text, where, at }, index) => <div key={text} id={`past-command-${index}`} role="option" aria-selected={index === current} className={`palette-item${index === current ? " active" : ""}`} onMouseDown={(event) => event.preventDefault()} onClick={() => setActive(index)} onDoubleClick={() => choose(index)}>
         <code title={text}>{text}</code>
         <span title={new Date(at).toLocaleString()}>{where}</span>
-        <button type="button" className="icon-button" tabIndex={-1} aria-label={`Forget ${text}`} title="Forget this command (Shift+Delete)" onClick={(event) => { event.stopPropagation(); commandHistory.remove(text); }}><X size={13} /></button>
+        <button type="button" className="icon-button" tabIndex={-1} aria-label={t("Forget {text}", { text })} title={t("Forget this command (Shift+Delete)")} onClick={(event) => { event.stopPropagation(); commandHistory.remove(text); }}><X size={13} /></button>
       </div>)}
     </div>
-    {shown.length === 0 && <div className="palette-empty">{commands.length ? "No command matches." : enabled ? "Commands you type in a terminal appear here. They are forgotten when you quit MobaRust." : "MobaRust does not remember commands."}</div>}
+    {shown.length === 0 && <div className="palette-empty">{commands.length ? t("No command matches.") : enabled ? t("Commands you type in a terminal appear here. They are forgotten when you quit MobaRust.") : t("MobaRust does not remember commands.")}</div>}
     <div className="palette-footer command-history-footer">
-      <span>Put at the prompt <b>↵</b></span>
-      <label><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); commandHistory.enable(event.target.checked); }} /> Remember commands</label>
-      <button type="button" className="outline-button" disabled={commands.length === 0} onClick={() => commandHistory.clear()}>Clear all</button>
+      <span>{t("Put at the prompt")} <b>↵</b></span>
+      <label><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); commandHistory.enable(event.target.checked); }} /> {t("Remember commands")}</label>
+      <button type="button" className="outline-button" disabled={commands.length === 0} onClick={() => commandHistory.clear()}>{t("Clear all")}</button>
     </div>
   </section></Modal>;
 }

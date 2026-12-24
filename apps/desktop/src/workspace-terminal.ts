@@ -2,6 +2,7 @@ import type { DesktopOptions } from "./desktop-session";
 import type { WebOptions } from "./web-session";
 import type { HighlightSet } from "./terminal-highlight";
 import type { ConnectionTarget, DesktopProtocol, FtpConnectRequest, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
+import { t } from "./i18n.ts";
 
 export type TerminalStatus = "starting" | "connected" | "reconnecting" | "closed" | "error";
 
@@ -77,7 +78,7 @@ export function nativeTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): "
 
 /** The name of the connection. The tab may show the title that the shell sets instead. */
 export function connectionName({ pinnedLabel, label, reopen, remoteHost, localTarget }: WorkspaceTerminal): string {
-  return pinnedLabel ? label : reopen?.label ?? remoteHost ?? localShellLabel(localTarget) ?? "local shell";
+  return pinnedLabel ? label : reopen?.label ?? remoteHost ?? localShellLabel(localTarget) ?? t("local shell");
 }
 
 let terminalInstanceCounter = 0;
@@ -87,7 +88,7 @@ export function createWorkspaceTerminal(config: Partial<Omit<WorkspaceTerminal, 
   return {
     id: crypto.randomUUID(),
     instanceKey: terminalInstanceCounter,
-    label: "local shell",
+    label: t("local shell"),
     remoteSessionId: null,
     remoteProtocol: null,
     localTarget: { type: "default" },

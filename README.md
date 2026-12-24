@@ -51,6 +51,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **See errors at once** | Color errors, warnings and addresses in the output, with sets for Linux logs and network devices and your own rules. Off until you turn it on. |
 | **Reuse a command** | `Mod+Shift+H` lists what you typed in every tab. Choosing one puts it at the prompt without running it. The list is only in memory and never holds hidden input. |
 | **Choose fonts and colors** | Any installed fixed-width font, or font files in the `fonts` folder of a portable copy. Built-in color schemes, your own, and imports from iTerm2 and Windows Terminal, also for one session. Two high-contrast themes for the whole window. |
+| **Work in your language** | English, French, German, Spanish, Brazilian Portuguese, Russian, Ukrainian, Simplified Chinese and Arabic, which runs from right to left. The translations are new: [corrections are welcome](CONTRIBUTING.md#correct-a-translation). |
 | **Copy from a server** | Let vim or tmux on a server copy to your clipboard. Off until you allow it, and no program can read your clipboard. |
 | **Find your commands** | Jump from prompt to prompt, see which command failed and copy the output of the last one. Needs a few lines in your [shell setup](docs/shell-integration.md). |
 | **See new output** | A tab that printed something while you were elsewhere gets a ring around its lamp and a brighter title until you open it. |

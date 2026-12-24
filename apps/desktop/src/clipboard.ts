@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "./i18n.ts";
 
 const native = () => "__TAURI_INTERNALS__" in window;
 
@@ -7,7 +8,7 @@ export async function readClipboardText(selection = false): Promise<string> {
   try {
     return native() ? await invoke<string>("clipboard_read_text", { selection }) : await navigator.clipboard.readText();
   } catch {
-    throw new Error("Clipboard text is unavailable. Use the keyboard paste shortcut.");
+    throw new Error(t("Clipboard text is unavailable. Use the keyboard paste shortcut."));
   }
 }
 

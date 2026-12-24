@@ -1,6 +1,7 @@
 import type { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "./i18n.ts";
 
 type FolderReport = { host: string; folder: string };
 type TerminalFolder = { host: string | null; folder: string | null; elsewhere: boolean };
@@ -130,7 +131,7 @@ export function useTerminalFolder({ sessionId, terminalOf, ready, follow, path, 
     if (!terminalId) return;
     const folder = await find(terminalId).catch(() => null);
     if (latest.current.sessionId !== terminalId) return;
-    if (!folder) return notify("The folder of this terminal is not known. It may be on another host, or its shell does not report the folder.");
+    if (!folder) return notify(t("The folder of this terminal is not known. It may be on another host, or its shell does not report the folder."));
     last.current.set(terminalId, folder);
     latest.current.navigate(folder);
   }, [find, notify]);
