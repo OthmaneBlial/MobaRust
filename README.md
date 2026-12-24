@@ -37,6 +37,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Your own editor** | Open a server file in the editor you know. MobaRust asks before it uploads a save, and warns when the server copy changed. |
 | **Drag files out** | Drop server files on the desktop or in another program. |
 | **FTP and FTPS** | Servers that offer nothing else open in the same file manager. FTPS is the default, unknown certificates are shown before you type a password, and plain FTP is marked "Not encrypted". |
+| **Use a serial console** | Presets for Cisco, Juniper, Arista and FortiGate, BREAK, local echo and line endings. Clear messages when the port is busy or unplugged. |
 | **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
 | **Broadcast a command** | Pick several terminals and type once. Escape stops it. Each pane says whether it receives. |
 | **Know where you are** | Mark sessions or folders as Production, Staging, Lab or your own name. The name is on the pane, the tab and the list. Production asks before you paste, broadcast, close, reconnect, delete or replace a file. |
@@ -67,6 +68,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **SSH certificates and agent** | Uses `<key>-cert.pub` next to a key and shows who it is for and until when. Can forward the agent to a server, off by default. |
 | **Old devices and slow lines** | Five switches for old SSH algorithms, off by default and shown in the tab. Compression per session. |
 | **X11 forwarding** | Finds XQuartz, Xorg, XWayland, WSLg or VcXsrv. Programs on the server get limited access unless you allow more. Off by default. |
+| **Stay connected on the move** | Run the terminal of a session over Mosh, which survives a change of network. Uses the Mosh you installed. |
 | **After the sign-in** | Run a command instead of the shell, open a root shell, or answer the questions of a router step by step with saved secrets (SSH, Telnet, serial). |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |

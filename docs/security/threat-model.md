@@ -102,6 +102,12 @@ kept only until the dialog closes. An export is a file the user chooses to write
 The certificate viewer accepts every certificate to be able to show it. It uses its own
 connection, which carries no data. No other part of the program uses that check.
 
+## Mosh
+
+SSH checks the host key and signs in before Mosh starts. The one-time key of Mosh goes to the
+client through its environment. Programs of the same user can read it there while the client
+runs. It is not logged, saved or shown. The server opens a UDP port of the range in the session.
+
 ## AI tools
 
 An AI tool runs as the user and can read what it is given: web pages, files, logs. Text in

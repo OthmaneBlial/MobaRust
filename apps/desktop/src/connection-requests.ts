@@ -88,6 +88,7 @@ export type SerialConnectRequest = {
   parity: "none" | "odd" | "even";
   flowControl: "none" | "software" | "hardware";
   lineEnding: "none" | "cr-lf" | "cr" | "lf";
+  localEcho?: boolean;
   signIn?: SignInStep[];
 };
 

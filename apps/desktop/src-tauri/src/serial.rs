@@ -2,11 +2,12 @@ use mobarust_core::{
     ConnectionState, SignInStep, TerminalInputError, Utf8OutputDecoder, validate_terminal_input,
 };
 use mobarust_serial::{
-    SerialConnection, SerialDataBits, SerialFlowControl, SerialOptions, SerialParity,
+    SerialConnection, SerialDataBits, SerialError, SerialFlowControl, SerialOptions, SerialParity,
     SerialStopBits,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -35,6 +36,8 @@ pub struct SerialConnectRequest {
     pub flow_control: SerialFlowControl,
     #[serde(default)]
     pub line_ending: mobarust_serial::LineEnding,
+    #[serde(default)]
+    pub local_echo: bool,
     #[serde(default)]
     pub sign_in: Vec<SignInStep>,
 }
@@ -77,8 +80,11 @@ struct SerialClosedEvent {
     reason: String,
 }
 
+type Work<'a> = Pin<Box<dyn Future<Output = Result<(), SerialError>> + Send + 'a>>;
+
 enum SerialCommand {
     Write(Vec<u8>),
+    Break,
     Reconnect,
     Close,
 }
@@ -141,6 +147,7 @@ impl SerialManager {
     ) -> Result<SerialConnectResponse, SerialManagerError> {
         let device = request.device.clone();
         let steps = request.sign_in;
+        let local_echo = request.local_echo;
         let options = SerialOptions {
             device: request.device,
             baud_rate: request.baud_rate,
@@ -172,7 +179,16 @@ impl SerialManager {
         let manager = self.clone();
         let id_for_task = terminal_id.clone();
         tauri::async_runtime::spawn(async move {
-            run_serial_session(manager, app, id_for_task, connection, receiver, steps).await;
+            run_serial_session(
+                manager,
+                app,
+                id_for_task,
+                connection,
+                receiver,
+                steps,
+                local_echo,
+            )
+            .await;
         });
 
         Ok(SerialConnectResponse {
@@ -192,6 +208,13 @@ impl SerialManager {
     pub async fn close(&self, terminal_id: &str) -> Result<(), SerialManagerError> {
         self.sender(terminal_id)?
             .send(SerialCommand::Close)
+            .await
+            .map_err(|_| SerialManagerError::Closed)
+    }
+
+    pub async fn send_break(&self, terminal_id: &str) -> Result<(), SerialManagerError> {
+        self.sender(terminal_id)?
+            .send(SerialCommand::Break)
             .await
             .map_err(|_| SerialManagerError::Closed)
     }
@@ -310,6 +333,28 @@ where
         .map_err(SerialManagerError::Transport)
 }
 
+/// What was typed, as a device that sends it back would show it. Keys such as
+/// arrows show nothing.
+fn echo(data: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(data).ok()?;
+    let text = text.replace("\x1b[200~", "").replace("\x1b[201~", "");
+    if text.contains('\x1b') {
+        return None;
+    }
+    let mut shown = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '\r' => shown.push_str("\r\n"),
+            '\x08' | '\x7f' => shown.push_str("\x08 \x08"),
+            '\t' => shown.push('\t'),
+            _ if character.is_control() => {}
+            _ => shown.push(character),
+        }
+    }
+    (!shown.is_empty()).then_some(shown)
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_serial_session(
     manager: SerialManager,
     app: AppHandle,
@@ -317,6 +362,7 @@ async fn run_serial_session(
     connection: SerialConnection,
     mut commands: mpsc::Receiver<SerialCommand>,
     steps: Vec<SignInStep>,
+    local_echo: bool,
 ) {
     manager.emit_state(&app, &terminal_id, SerialSessionState::Connected, None);
     let mut output_decoder = Utf8OutputDecoder::default();
@@ -338,16 +384,22 @@ async fn run_serial_session(
     let link = Arc::clone(&tap.link);
     // A line can be slow. Output is read and commands are taken meanwhile.
     let mut waiting = Vec::new();
-    let mut writing = None;
+    let mut wants_break = false;
+    let mut writing: Option<Work<'_>> = None;
     let reason = 'session: loop {
         if connection.state() != ConnectionState::Connected {
             tap.interrupt();
             waiting.clear();
+            wants_break = false;
         }
         if writing.is_none() && !waiting.is_empty() {
             let data = std::mem::take(&mut waiting);
             let connection = &connection;
-            writing = Some(Box::pin(async move { connection.write(&data).await }));
+            writing = Some(Box::pin(
+                async move { connection.write(&data).await.map(drop) },
+            ));
+        } else if writing.is_none() && std::mem::take(&mut wants_break) {
+            writing = Some(Box::pin(connection.send_break()));
         }
         let failure = tokio::select! {
             read = async { link.ready().await; connection.read(16 * 1024).await }, if connection.state() == ConnectionState::Connected => {
@@ -383,7 +435,11 @@ async fn run_serial_session(
             }
             command = commands.recv(), if waiting.len() < MAX_WAITING_INPUT => {
                 match command {
+                    Some(SerialCommand::Break) => wants_break = true,
                     Some(SerialCommand::Write(data)) => {
+                        if local_echo && let Some(shown) = echo(&data) {
+                            manager.publish_output(&app, &terminal_id, shown);
+                        }
                         waiting.extend(connection.options().frame_terminal_input(&data));
                     }
                     Some(SerialCommand::Reconnect) => {
@@ -410,10 +466,7 @@ async fn run_serial_session(
             }
         };
         let reason = failure.to_string();
-        if matches!(
-            failure,
-            mobarust_serial::SerialError::DeviceDisconnected { .. }
-        ) {
+        if matches!(failure, SerialError::DeviceDisconnected { .. }) {
             manager.emit_state(
                 &app,
                 &terminal_id,
@@ -454,6 +507,18 @@ async fn run_serial_session(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_echo_shows_text_and_never_a_control_sequence() {
+        assert_eq!(super::echo(b"show ip\r").as_deref(), Some("show ip\r\n"));
+        assert_eq!(super::echo(b"\x7f").as_deref(), Some("\x08 \x08"));
+        assert_eq!(
+            super::echo(b"\x1b[200~a\rb\x1b[201~").as_deref(),
+            Some("a\r\nb")
+        );
+        assert_eq!(super::echo(b"\x1b[A"), None);
+        assert_eq!(super::echo(b"\x03"), None);
+    }
+
     use super::{SerialManager, SerialManagerError, enumerate_with_worker_slot};
     use std::sync::{Arc, mpsc};
     use std::time::Duration;

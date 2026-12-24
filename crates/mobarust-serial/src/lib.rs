@@ -19,19 +19,30 @@ const MAX_READ_BYTES: usize = 64 * 1024;
 const WRITE_PIECE_BYTES: usize = 64;
 /// A device that takes nothing for this long will not go on by itself.
 const WRITE_STALL: Duration = Duration::from_secs(10);
+/// Consoles want between a quarter and half a second.
+const BREAK_LENGTH: Duration = Duration::from_millis(350);
+const BREAK_FAILED: SerialError = SerialError::Io { operation: "BREAK" };
 const MAX_DEVICE_PATH_BYTES: usize = 4096;
 
 #[derive(Debug, Error)]
 pub enum SerialError {
     #[error("serial device and baud rate are required")]
     InvalidOptions,
-    #[error("serial device could not be found")]
+    #[error(
+        "There is no such serial device. Check the cable, then press Refresh to see the devices of this computer."
+    )]
     DeviceNotFound,
-    #[error("serial device permission was denied")]
+    #[error("Another program uses this serial device. Close it there, then connect again.")]
+    Busy,
+    #[error(
+        "You may not use this serial device. On Linux, add your user to the group that owns it, often dialout or uucp, and sign in again."
+    )]
     PermissionDenied,
-    #[error("serial device could not be opened")]
+    #[error(
+        "The serial device could not be opened. It may not support this speed or these settings."
+    )]
     OpenFailed,
-    #[error("serial device disconnected during {operation}")]
+    #[error("The serial device is gone. Plug it in again, then reconnect.")]
     DeviceDisconnected { operation: &'static str },
     #[error("serial I/O failed during {operation}")]
     Io { operation: &'static str },
@@ -201,15 +212,26 @@ impl SerialOptions {
         bytes
     }
 
-    /// Applies the configured line ending only to an isolated terminal Enter.
-    /// Other input remains byte-for-byte unchanged so pasted text and control
-    /// sequences are not unexpectedly rewritten.
+    /// The terminal sends a return for Enter and between pasted lines. The device
+    /// gets its own line ending for each. Everything else stays as it is.
     pub fn frame_terminal_input(&self, input: &[u8]) -> Vec<u8> {
         if matches!(input, b"\r" | b"\n") {
-            self.line_ending.suffix().to_vec()
-        } else {
-            input.to_vec()
+            return self.line_ending.suffix().to_vec();
         }
+        if self.line_ending == LineEnding::None {
+            return input.to_vec();
+        }
+        let mut framed = Vec::with_capacity(input.len());
+        let mut bytes = input.iter().peekable();
+        while let Some(&byte) = bytes.next() {
+            if byte == b'\r' {
+                bytes.next_if(|next| **next == b'\n');
+                framed.extend_from_slice(self.line_ending.suffix());
+            } else {
+                framed.push(byte);
+            }
+        }
+        framed
     }
 }
 
@@ -373,6 +395,20 @@ impl SerialConnection {
         Ok(bytes.len())
     }
 
+    /// Holds the line down, which stops a booting device or wakes its console.
+    pub async fn send_break(&self) -> Result<(), SerialError> {
+        let writer = self.connected_port()?.writer;
+        let result = tokio::task::spawn_blocking(move || {
+            let port = writer.lock().map_err(|_| SerialError::Worker)?;
+            port.set_break().map_err(|_| BREAK_FAILED)?;
+            std::thread::sleep(BREAK_LENGTH);
+            port.clear_break().map_err(|_| BREAK_FAILED)
+        })
+        .await
+        .map_err(|_| SerialError::Worker)?;
+        self.noting_loss(result)
+    }
+
     fn connected_port(&self) -> Result<Port, SerialError> {
         if self.state() != ConnectionState::Connected {
             return Err(SerialError::Closed);
@@ -485,7 +521,22 @@ fn open_port(options: &SerialOptions) -> Result<Box<dyn serialport::SerialPort>,
         .parity(options.parity.into())
         .flow_control(options.flow_control.into())
         .timeout(options.io_timeout);
-    builder.open().map_err(map_open_error)
+    builder.open().map_err(|error| {
+        // The library calls a port that another program holds a missing device. On
+        // Windows it says so of both, there the list of devices tells them apart.
+        let held = error.kind() == serialport::ErrorKind::NoDevice
+            && (cfg!(unix)
+                || serialport::available_ports().is_ok_and(|ports| {
+                    ports
+                        .iter()
+                        .any(|port| port.port_name.eq_ignore_ascii_case(&options.device))
+                }));
+        if held {
+            SerialError::Busy
+        } else {
+            map_open_error(error)
+        }
+    })
 }
 
 fn write_piece(port: &mut dyn serialport::SerialPort, piece: &[u8]) -> Result<(), SerialError> {
@@ -515,6 +566,7 @@ fn is_not_ready(error: &io::Error) -> bool {
 
 fn map_open_error(error: serialport::Error) -> SerialError {
     match error.kind() {
+        serialport::ErrorKind::Io(io::ErrorKind::ResourceBusy) => SerialError::Busy,
         serialport::ErrorKind::NoDevice | serialport::ErrorKind::Io(io::ErrorKind::NotFound) => {
             SerialError::DeviceNotFound
         }
@@ -525,8 +577,16 @@ fn map_open_error(error: serialport::Error) -> SerialError {
 }
 
 fn classify_io_error(operation: &'static str, error: io::Error) -> SerialError {
+    // What the systems say when the cable of an open port is pulled.
     #[cfg(unix)]
-    if error.raw_os_error() == Some(libc::EIO) {
+    const GONE: [i32; 3] = [libc::EIO, libc::ENXIO, libc::ENODEV];
+    // Access denied, bad command, not functioning, no such device, not connected.
+    #[cfg(windows)]
+    const GONE: [i32; 5] = [5, 22, 31, 433, 1167];
+    if error
+        .raw_os_error()
+        .is_some_and(|code| GONE.contains(&code))
+    {
         return SerialError::DeviceDisconnected { operation };
     }
     if matches!(
@@ -606,6 +666,11 @@ mod tests {
         assert_eq!(options.frame_text("status"), b"status\n");
         assert_eq!(options.frame_terminal_input(b"\r"), b"\n");
         assert_eq!(options.frame_terminal_input(b"status"), b"status");
+        assert_eq!(options.frame_terminal_input(b"a\rb\r\nc"), b"a\nb\nc");
+        options.line_ending = LineEnding::CrLf;
+        assert_eq!(options.frame_terminal_input(b"a\rb\r\n"), b"a\r\nb\r\n");
+        options.line_ending = LineEnding::None;
+        assert_eq!(options.frame_terminal_input(b"a\rb"), b"a\rb");
     }
 
     #[test]
@@ -662,14 +727,19 @@ mod tests {
             serialport::ErrorKind::NoDevice,
             "/private/device/path disappeared",
         ));
-        assert_eq!(missing.to_string(), "serial device could not be found");
+        assert!(matches!(missing, SerialError::DeviceNotFound));
         assert!(!missing.to_string().contains("/private/device/path"));
 
         let denied = map_open_error(serialport::Error::new(
             serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied),
             "permission details",
         ));
-        assert_eq!(denied.to_string(), "serial device permission was denied");
+        assert!(matches!(denied, SerialError::PermissionDenied));
+        let busy = map_open_error(serialport::Error::new(
+            serialport::ErrorKind::Io(io::ErrorKind::ResourceBusy),
+            "busy",
+        ));
+        assert!(matches!(busy, SerialError::Busy));
     }
 
     #[test]
@@ -684,6 +754,22 @@ mod tests {
             .unwrap();
         lifecycle.apply(ConnectionEvent::Cancel).unwrap();
         assert_eq!(lifecycle.state(), ConnectionState::Cancelled);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_port_in_use_and_a_missing_one_are_told_apart() {
+        use serialport::{SerialPort, TTYPort};
+
+        let (_master, mut device) = TTYPort::pair().unwrap();
+        device.set_exclusive(true).unwrap();
+        let options = SerialOptions::new(device.name().unwrap(), 9_600);
+        assert!(matches!(open_port(&options), Err(SerialError::Busy)));
+        let options = SerialOptions::new("/dev/mobarust-no-such-device", 9_600);
+        assert!(matches!(
+            open_port(&options),
+            Err(SerialError::DeviceNotFound)
+        ));
     }
 
     #[cfg(unix)]

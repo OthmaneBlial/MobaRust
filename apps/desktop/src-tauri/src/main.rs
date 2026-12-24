@@ -1748,6 +1748,7 @@ fn session_save_serial(
                 mobarust_serial::LineEnding::Lf => "lf",
             }
             .into(),
+            local_echo: request.local_echo,
         }),
         telnet_profile: None,
         remote_desktop_profile: None,
@@ -2807,6 +2808,17 @@ async fn serial_close(
 }
 
 #[tauri::command]
+async fn serial_break(
+    manager: State<'_, SerialManager>,
+    terminal_id: String,
+) -> Result<(), String> {
+    manager
+        .send_break(&terminal_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn serial_reconnect(
     manager: State<'_, SerialManager>,
     terminal_id: String,
@@ -3457,6 +3469,8 @@ fn main() {
             terminal_transfer::terminal_transfer_cancel,
             terminal_transfer::terminal_transfer_open_folder,
             serial_reconnect,
+            serial_break,
+            ssh::mosh::mosh_connect,
             terminal_spawn,
             terminal_attach,
             terminal_list_shells,

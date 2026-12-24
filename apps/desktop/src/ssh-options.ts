@@ -10,6 +10,7 @@ export type SshOptions = {
   start?: ShellStart;
   files?: "always" | "never";
   forwards?: PortForward[];
+  mosh?: { ports?: [number, number] };
 };
 
 export const SHELL_STARTS = {
@@ -23,6 +24,12 @@ export const SHELL_STARTS = {
 export type ShellStart = keyof typeof SHELL_STARTS;
 
 export const startsAsRoot = (options: SshOptions | undefined) => options?.start === "su" || options?.start === "sudo";
+
+/** "60000-60010" or a single port. */
+export function moshPorts(text: string): [number, number] | undefined {
+  const [first, last = first] = text.split("-").map((part) => Number(part.trim()));
+  return text.trim() ? [first, last] : undefined;
+}
 
 export type X11Draft = { display: string; singleConnection: boolean; limited: boolean };
 

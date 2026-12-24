@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
-import type { DesktopProtocol, RemoteDesktopConnectRequest } from "./connection-requests";
+import type { RemoteDesktopConnectRequest } from "./connection-requests";
 import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
 import { matchHighlights, type TerminalBehavior } from "./terminal-behavior";
@@ -13,7 +13,7 @@ import { createHighlighter, type Highlighter } from "./terminal-highlight";
 import { listenTerminalInput } from "./terminal-input";
 import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
 import { createWheelZoom } from "./terminal-zoom";
-import type { DetachedSize, LocalTerminalTarget, TerminalStatus } from "./workspace-terminal";
+import { nativeTerminal, type DetachedSize, type LocalTerminalTarget, type TerminalStatus, type WorkspaceTerminal } from "./workspace-terminal";
 
 type TerminalOutputEvent = {
   terminalId: string;
@@ -57,7 +57,7 @@ type TerminalViewportProps = {
   workspaceId: string;
   instanceKey: number;
   remoteSessionId: string | null;
-  remoteProtocol: "ssh" | "telnet" | "serial" | "ftp" | DesktopProtocol | null;
+  remoteProtocol: WorkspaceTerminal["remoteProtocol"];
   localTarget: LocalTerminalTarget;
   remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   fontSize: number;
@@ -167,7 +167,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       else if (host.clientWidth > 0 && host.clientHeight > 0) fitAddon.fit();
       const terminalId = terminalIdRef.current;
       if (IS_TAURI && terminalId && remoteProtocol !== "serial") {
-        const resizeCommand = remoteProtocol === "ssh" ? "ssh_resize" : remoteProtocol === "telnet" ? "telnet_resize" : "terminal_resize";
+        const resizeCommand = `${nativeTerminal(remoteProtocol)}_resize`;
         void invoke(resizeCommand, {
           terminalId,
           cols: terminal.cols,
@@ -237,8 +237,8 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
             onStatusChange(workspaceId, "error");
           } else if (state === "disconnected") onStatusChange(workspaceId, remoteSessionCloseStatus(remoteProtocol, error));
         };
-        const outputEvent = remoteProtocol === "ssh" ? "ssh://output" : remoteProtocol === "telnet" ? "telnet://output" : remoteProtocol === "serial" ? "serial://output" : "terminal://output";
-        const closedEvent = remoteProtocol === "ssh" ? "ssh://closed" : remoteProtocol === "telnet" ? "telnet://closed" : remoteProtocol === "serial" ? "serial://closed" : "terminal://closed";
+        const outputEvent = `${nativeTerminal(remoteProtocol)}://output`;
+        const closedEvent = `${nativeTerminal(remoteProtocol)}://closed`;
         unlistenOutput = await listen<TerminalOutputEvent>(outputEvent, (event) => {
           if (event.payload.terminalId !== terminalIdRef.current) return;
           terminal.write(event.payload.data);
@@ -287,8 +287,8 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         if (remoteSessionId) {
           terminalIdRef.current = remoteSessionId;
           onNativeTerminalId(workspaceId, remoteSessionId);
-          const attachCommand = remoteProtocol === "ssh" ? "ssh_attach" : remoteProtocol === "telnet" ? "telnet_attach" : "serial_attach";
-          const closeCommand = remoteProtocol === "ssh" ? "ssh_close" : remoteProtocol === "telnet" ? "telnet_close" : "serial_close";
+          const attachCommand = `${nativeTerminal(remoteProtocol)}_attach`;
+          const closeCommand = `${nativeTerminal(remoteProtocol)}_close`;
           await onBeforeOutput(workspaceId, remoteSessionId, { cols: terminal.cols, rows: terminal.rows });
           await invoke(attachCommand, { terminalId: remoteSessionId });
           if (disposed) {
@@ -352,7 +352,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
       const terminalId = terminalIdRef.current;
       onNativeTerminalId(workspaceId, null);
       if (IS_TAURI && terminalId) {
-        const closeCommand = remoteProtocol === "ssh" ? "ssh_close" : remoteProtocol === "telnet" ? "telnet_close" : remoteProtocol === "serial" ? "serial_close" : "terminal_close";
+        const closeCommand = `${nativeTerminal(remoteProtocol)}_close`;
         void invoke(closeCommand, { terminalId }).catch(() => undefined);
       }
       terminalIdRef.current = null;

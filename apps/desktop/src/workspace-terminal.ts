@@ -40,7 +40,7 @@ export type WorkspaceTerminal = {
   instanceKey: number;
   label: string;
   remoteSessionId: string | null;
-  remoteProtocol: "ssh" | "telnet" | "serial" | "ftp" | DesktopProtocol | null;
+  remoteProtocol: "ssh" | "mosh" | "telnet" | "serial" | "ftp" | DesktopProtocol | null;
   localTarget: LocalTerminalTarget;
   remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   remoteHost: string | null;
@@ -67,6 +67,11 @@ export type WorkspaceTerminal = {
 /** Remote desktops and FTP sessions have no text to type into. */
 export function hasTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): boolean {
   return protocol !== "rdp" && protocol !== "vnc" && protocol !== "ftp";
+}
+
+/** The part of the native side that runs a terminal: the start of its commands and events. */
+export function nativeTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): "ssh" | "telnet" | "serial" | "terminal" {
+  return protocol === "ssh" || protocol === "telnet" || protocol === "serial" ? protocol : "terminal";
 }
 
 /** The name of the connection. The tab may show the title that the shell sets instead. */

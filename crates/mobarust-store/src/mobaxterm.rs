@@ -573,6 +573,7 @@ fn import_serial_profile(fields: &[&str]) -> Option<SerialProfile> {
         parity: "none".into(),
         flow_control: "none".into(),
         line_ending: "cr-lf".into(),
+        local_echo: false,
     })
 }
 

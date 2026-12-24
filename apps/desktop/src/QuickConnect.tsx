@@ -1,9 +1,8 @@
 import { useRef, useState, type FormEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { LoaderCircle, Network, ShieldCheck, X } from "lucide-react";
 import type { ManagedItem } from "./ManagedItems";
 import { PasswordPicker } from "./PasswordPicker";
-import type { ConnectionTarget, DesktopProtocol, QuickConnectPreset, RemoteDesktopConnectRequest, SaveAs, SerialConnectRequest, SshAuthRequest } from "./connection-requests";
+import type { ConnectionTarget, DesktopProtocol, QuickConnectPreset, RemoteDesktopConnectRequest, SaveAs, SshAuthRequest } from "./connection-requests";
 import { experimentalDesktopTargetError } from "./connection-safety";
 import { parseQuickConnectUri } from "./connection-uri";
 import { type FtpForm, NEW_FTP } from "./ftp-session";
@@ -11,21 +10,17 @@ import { FtpFields } from "./FtpSession";
 import { Modal } from "./Modal";
 import { ProxyFields } from "./ProxyFields";
 import { supportsNativeRdpClipboard } from "./remote-desktop-profile";
-import { IS_TAURI } from "./runtime";
 import { MAX_SERVER_ALIVE_INTERVAL_SECONDS } from "./saved-session";
 import { AgentSocketFields } from "./SessionEditor";
 import { parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
 import { CertificateNote } from "./CertificateNote";
+import { SerialFields } from "./SerialFields";
+import { newSerial } from "./serial";
 import { SshSwitches } from "./SshSwitches";
 import { X11Fields } from "./X11Fields";
 import { type Proxy, proxyDraft, proxyFromDraft, type SshOptions, type X11Draft } from "./ssh-options";
 import { TerminalTypeField } from "./TerminalTypeField";
 import { readUiPref, writeUiPref } from "./workspace-layout";
-
-type SerialDeviceInfo = {
-  device: string;
-  kind: string;
-};
 
 const DEFAULT_PORTS = { ssh: "22", ftp: "21", telnet: "23", rdp: "3389", vnc: "5900", serial: "0" };
 
@@ -87,16 +82,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
   const [jumpUsername, setJumpUsername] = useState("");
   const [terminal, setTerminal] = useState("");
   const [encoding, setEncoding] = useState<"utf-8" | "windows-1252">("utf-8");
-  const [serialDevice, setSerialDevice] = useState("");
-  const [serialDevices, setSerialDevices] = useState<SerialDeviceInfo[]>([]);
-  const [serialDevicesLoading, setSerialDevicesLoading] = useState(false);
-  const [serialDevicesError, setSerialDevicesError] = useState<string | null>(null);
-  const [baudRate, setBaudRate] = useState("115200");
-  const [dataBits, setDataBits] = useState<SerialConnectRequest["dataBits"]>("eight");
-  const [stopBits, setStopBits] = useState<SerialConnectRequest["stopBits"]>("one");
-  const [parity, setParity] = useState<SerialConnectRequest["parity"]>("none");
-  const [flowControl, setFlowControl] = useState<SerialConnectRequest["flowControl"]>("none");
-  const [lineEnding, setLineEnding] = useState<SerialConnectRequest["lineEnding"]>("cr-lf");
+  const [serial, setSerial] = useState(newSerial);
   const nativeRdpClipboardAvailable = supportsNativeRdpClipboard();
 
   /** The host field also takes user@host:port and full addresses, and fills in the rest. */
@@ -117,21 +103,6 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
     return true;
   };
 
-  const refreshSerialDevices = async () => {
-    if (!IS_TAURI) {
-      setSerialDevicesError("Device refresh requires the desktop runtime.");
-      return;
-    }
-    setSerialDevicesLoading(true);
-    setSerialDevicesError(null);
-    try {
-      setSerialDevices(await invoke<SerialDeviceInfo[]>("serial_list_devices"));
-    } catch (refreshError) {
-      setSerialDevicesError(String(refreshError));
-    } finally {
-      setSerialDevicesLoading(false);
-    }
-  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -159,15 +130,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
       return;
     }
     if (protocol === "serial") {
-      send({ kind: "serial", request: {
-        device: serialDevice.trim(),
-        baudRate: Number(baudRate),
-        dataBits,
-        stopBits,
-        parity,
-        flowControl,
-        lineEnding,
-      } });
+      send({ kind: "serial", request: { ...serial, device: serial.device.trim() } });
       return;
     }
     if (protocol === "rdp" || protocol === "vnc") {
@@ -294,58 +257,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
 
             {protocol === "serial" ? (
               <>
-                <label className="quick-connect-wide">
-                  Device path
-                  <div className="serial-device-input"><input autoFocus required list="serial-device-options" value={serialDevice} onChange={(event) => setSerialDevice(event.target.value)} placeholder="/dev/tty.usbserial-… or COM3" /><button type="button" className="outline-button" onClick={() => void refreshSerialDevices()} disabled={serialDevicesLoading}>{serialDevicesLoading ? "Refreshing" : "Refresh"}</button></div>
-                  <datalist id="serial-device-options">{serialDevices.map((item) => <option key={item.device} value={item.device}>{item.kind}</option>)}</datalist>
-                  <small>Refresh is explicit and reads port metadata only; manual entry remains available.</small>
-                  {serialDevicesError && <small className="connect-error-inline" role="alert">{serialDevicesError}</small>}
-                </label>
-                <label>
-                  Baud rate
-                  <input required inputMode="numeric" pattern="[0-9]+" value={baudRate} onChange={(event) => setBaudRate(event.target.value)} />
-                </label>
-                <label>
-                  Data bits
-                  <select value={dataBits} onChange={(event) => setDataBits(event.target.value as SerialConnectRequest["dataBits"])}>
-                    <option value="five">5</option>
-                    <option value="six">6</option>
-                    <option value="seven">7</option>
-                    <option value="eight">8</option>
-                  </select>
-                </label>
-                <label>
-                  Stop bits
-                  <select value={stopBits} onChange={(event) => setStopBits(event.target.value as SerialConnectRequest["stopBits"])}>
-                    <option value="one">1</option>
-                    <option value="two">2</option>
-                  </select>
-                </label>
-                <label>
-                  Parity
-                  <select value={parity} onChange={(event) => setParity(event.target.value as SerialConnectRequest["parity"])}>
-                    <option value="none">None</option>
-                    <option value="odd">Odd</option>
-                    <option value="even">Even</option>
-                  </select>
-                </label>
-                <label>
-                  Flow control
-                  <select value={flowControl} onChange={(event) => setFlowControl(event.target.value as SerialConnectRequest["flowControl"])}>
-                    <option value="none">None</option>
-                    <option value="software">Software</option>
-                    <option value="hardware">Hardware</option>
-                  </select>
-                </label>
-                <label className="quick-connect-wide">
-                  Line ending
-                  <select value={lineEnding} onChange={(event) => setLineEnding(event.target.value as SerialConnectRequest["lineEnding"])}>
-                    <option value="cr-lf">CRLF</option>
-                    <option value="cr">CR</option>
-                    <option value="lf">LF</option>
-                    <option value="none">None</option>
-                  </select>
-                </label>
+                <SerialFields serial={serial} onChange={setSerial} focus />
               </>
             ) : (
               <>

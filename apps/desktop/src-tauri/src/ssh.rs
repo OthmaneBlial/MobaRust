@@ -488,6 +488,8 @@ pub enum SshManagerError {
     MissingSession(String),
     #[error("SSH session command queue is closed")]
     Closed,
+    #[error("{0}")]
+    Mosh(String),
     #[error("invalid SSH request: {0}")]
     InvalidRequest(String),
     #[error("{0}")]
@@ -2863,6 +2865,8 @@ async fn run_shell_operation(
     }
 }
 
+#[path = "mosh.rs"]
+pub mod mosh;
 #[path = "run_command.rs"]
 pub mod run_command;
 

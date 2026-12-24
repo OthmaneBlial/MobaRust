@@ -380,6 +380,7 @@ fn serial_profile(device: &str, speed: u32) -> SerialProfile {
         parity: "none".into(),
         flow_control: "none".into(),
         line_ending: "cr".into(),
+        local_echo: false,
     }
 }
 

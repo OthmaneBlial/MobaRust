@@ -14,6 +14,8 @@ export function remoteSessionStateError(
   reason: string | null | undefined,
 ): string | null {
   const detail = sanitizeTerminalErrorDetail(reason);
+  // Nothing tries again by itself on a serial line.
+  if (protocol === "serial" && state === "reconnecting") return detail && `SERIAL: ${detail}`;
   return isRemoteProtocol(protocol) && detail ? `${protocol.toUpperCase()} ${state}: ${detail}` : null;
 }
 

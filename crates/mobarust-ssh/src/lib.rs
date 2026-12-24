@@ -38,6 +38,7 @@ mod certificates;
 mod checksum;
 mod key_files;
 mod known_hosts;
+mod mosh;
 mod proxy;
 mod rsa;
 mod shell_files;
@@ -53,6 +54,7 @@ pub use key_files::{
 pub use known_hosts::{
     KnownHost, KnownHostsError, KnownHostsPage, list_known_hosts, remove_known_hosts,
 };
+pub use mosh::MoshServer;
 pub use proxy::{ProxyError, SshProxy, SshProxyServer};
 pub use shell_files::ShellFiles;
 pub use terminal_folder::TerminalFolder;
@@ -122,6 +124,8 @@ pub enum SshError {
     OldAlgorithms(&'static str),
     #[error("MobaRust and the server have no {0} in common. The server offers: {1}")]
     NoCommonAlgorithm(&'static str, String),
+    #[error("{0}")]
+    Mosh(String),
     #[error("the server does not run single commands")]
     CommandRefused,
     #[error(
@@ -1096,6 +1100,7 @@ pub struct SshConnection {
     startup_command: Option<String>,
     start: ShellStart,
     agent_forwarding: bool,
+    peer: Option<std::net::IpAddr>,
     /// Learned once: asking again would delay every copy.
     no_hasher: std::sync::atomic::AtomicBool,
 }
@@ -1134,7 +1139,13 @@ pub async fn inspect_host_key(
     } = inspection_connection_parts(&options);
     let connect = tokio::time::timeout(
         options.timeout,
-        connect_to_host(config, &options.host, options.port, handler),
+        connect_to_host(
+            config,
+            &options.host,
+            options.port,
+            handler,
+            &Default::default(),
+        ),
     )
     .await;
     let handle = map_connect_result(connect, Arc::clone(&observed_fingerprint))?;
@@ -1442,6 +1453,7 @@ impl SshConnection {
             x11_channels,
             session_binding,
         } = connection_parts(&options);
+        let peer = std::sync::OnceLock::new();
         let handle = if let Some(proxy) = options.extras.proxy.take() {
             let complaint = proxy::Complaint::default();
             let (host, port) = (options.host.clone(), options.port);
@@ -1458,12 +1470,12 @@ impl SshConnection {
         } else {
             let connect = tokio::time::timeout(
                 options.timeout,
-                connect_to_host(config, &options.host, options.port, handler),
+                connect_to_host(config, &options.host, options.port, handler, &peer),
             )
             .await;
             map_connect_result(connect, observed_fingerprint)?
         };
-        Self::finish_authenticated(
+        let mut connection = Self::finish_authenticated(
             options,
             handle,
             None,
@@ -1471,7 +1483,14 @@ impl SshConnection {
             forwarded_channels,
             x11_channels,
         )
-        .await
+        .await?;
+        connection.peer = peer.into_inner();
+        Ok(connection)
+    }
+
+    /// The address this connection goes to, unless a proxy or jump host is between.
+    pub fn peer(&self) -> Option<std::net::IpAddr> {
+        self.peer
     }
 
     /// Connects through one or more already described jump hosts. Every hop
@@ -1618,6 +1637,7 @@ impl SshConnection {
             startup_directory,
             startup_command,
             agent_forwarding: options.extras.agent_forwarding,
+            peer: None,
             no_hasher: false.into(),
             start: options.extras.start,
         })
@@ -2783,6 +2803,7 @@ async fn connect_to_host(
     host: &str,
     port: u16,
     handler: ClientHandler,
+    peer: &std::sync::OnceLock<std::net::IpAddr>,
 ) -> anyhow::Result<client::Handle<ClientHandler>> {
     let addresses: Vec<_> = tokio::net::lookup_host((host, port))
         .await
@@ -2791,7 +2812,16 @@ async fn connect_to_host(
     if addresses.is_empty() {
         return Err(SshError::DnsFailure.into());
     }
-    client::connect(config, addresses.as_slice(), handler).await
+    let stream = TcpStream::connect(addresses.as_slice())
+        .await
+        .map_err(russh::Error::IO)?;
+    if config.nodelay {
+        let _ = stream.set_nodelay(true);
+    }
+    if let Ok(address) = stream.peer_addr() {
+        let _ = peer.set(address.ip());
+    }
+    client::connect_stream(config, stream, handler).await
 }
 
 fn map_connect_result(

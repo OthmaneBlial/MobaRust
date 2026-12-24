@@ -33,6 +33,7 @@ export type SavedSession = {
     parity: "none" | "odd" | "even";
     flow_control: "none" | "software" | "hardware";
     line_ending: "none" | "cr-lf" | "cr" | "lf";
+    local_echo?: boolean;
   } | null;
   telnet_profile?: {
     terminal: string;

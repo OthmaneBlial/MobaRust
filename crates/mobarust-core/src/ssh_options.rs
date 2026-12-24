@@ -34,6 +34,17 @@ pub struct SshOptions {
     /// Port forwards of the session.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub forwards: Vec<PortForward>,
+    /// The terminal runs over Mosh, which SSH only starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mosh: Option<Mosh>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mosh {
+    /// The first and last UDP port the server may take.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ports: Option<(u16, u16)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +129,13 @@ impl SshOptions {
             return Err("a session can have up to 32 port forwards");
         }
         self.forwards.iter().try_for_each(PortForward::validate)?;
+        if self
+            .mosh
+            .and_then(|mosh| mosh.ports)
+            .is_some_and(|(first, last)| first == 0 || first > last)
+        {
+            return Err("the UDP ports of Mosh are invalid");
+        }
         self.proxy.as_ref().map_or(Ok(()), Proxy::validate)
     }
 }

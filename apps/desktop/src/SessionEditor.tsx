@@ -17,6 +17,8 @@ import { MAX_SERVER_ALIVE_INTERVAL_SECONDS, type SavedAuth, type SavedSession, t
 import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, withTerminalType } from "./session-environment";
 import { CertificateNote } from "./CertificateNote";
 import { SignInSteps } from "./SignInSteps";
+import { SerialFields } from "./SerialFields";
+import { serialFrom, serialProfile } from "./serial";
 import { SshSwitches } from "./SshSwitches";
 import { X11Fields } from "./X11Fields";
 import { proxyDraft, proxyFromDraft, SHELL_STARTS, type ShellStart, startsAsRoot, x11Draft } from "./ssh-options";
@@ -87,6 +89,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
   const [options, setOptions] = useState<SessionOptions>(session.options ?? {});
   const changeOptions = (change: Partial<SessionOptions>) => setOptions((current) => ({ ...current, ...change }));
   const [proxy, setProxy] = useState(() => proxyDraft(session.options?.ssh?.proxy));
+  const [serial, setSerial] = useState(() => session.serial_profile && serialFrom(session.serial_profile));
   const [x11, setX11] = useState(() => x11Draft(session));
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -181,6 +184,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
       auth,
       username: isFtp ? username.trim() || "anonymous" : isSsh || isRemoteDesktop ? username.trim() || null : session.username,
       remote_desktop_profile: remoteDesktopProfile,
+      ...(serial ? { hostname: serial.device.trim(), serial_profile: serialProfile(serial) } : {}),
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
       ...(isSsh ? { x11_display: x11?.display.trim() || null, x11_single_connection: x11?.singleConnection ?? false } : {}),
       options: { ...options, ssh },
@@ -195,7 +199,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
     }
   };
 
-  const endpoint = session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
+  const endpoint = serial ? session.hostname : session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
   const usesTerminal = !isRemoteDesktop && !isFtp;
 
   const general = <div className="session-editor-grid">
@@ -413,6 +417,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
           ...(usesTerminal ? [{ id: "terminal", label: "Terminal", content: terminal }] : []),
           ...(isSsh ? [{ id: "connection", label: "Connection", content: connection }] : []),
           ...(isSsh ? [{ id: "tunnels", label: "Tunnels", content: <ForwardList forwards={options.ssh?.forwards ?? []} onChange={(forwards) => changeOptions({ ssh: { ...options.ssh, forwards: forwards.length ? forwards : undefined } })} /> }] : []),
+          ...(serial ? [{ id: "connection", label: "Connection", content: <div className="quick-connect-grid session-editor-grid"><SerialFields serial={serial} onChange={setSerial} /></div> }] : []),
           ...(isFtp ? [{ id: "connection", label: "Connection", content: ftp }] : []),
           ...(isRemoteDesktop ? [{ id: "desktop", label: "Remote desktop", content: desktop }] : []),
         ]} />

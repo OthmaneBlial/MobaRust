@@ -1,4 +1,4 @@
-import { OLD_ALGORITHMS, type SshOptions } from "./ssh-options";
+import { OLD_ALGORITHMS, moshPorts, type SshOptions } from "./ssh-options";
 
 /** Choices that change what an SSH server may do or how it is reached. */
 export function SshSwitches({ options, onChange }: { options: SshOptions; onChange: (options: SshOptions) => void }) {
@@ -15,6 +15,13 @@ export function SshSwitches({ options, onChange }: { options: SshOptions; onChan
       <input type="checkbox" checked={options.compression ?? false} onChange={(event) => onChange({ ...options, compression: event.target.checked || undefined })} />
       <span>Compress the connection <small>Helps with text on slow lines. On a fast network it is slower.</small></span>
     </label>
+    <label className="quick-connect-wide quick-connect-check-row">
+      <input type="checkbox" checked={Boolean(options.mosh)} onChange={(event) => onChange({ ...options, mosh: event.target.checked ? {} : undefined })} />
+      <span>Use Mosh for the terminal <small>{options.mosh
+        ? "Keeps going when the network changes. Needs Mosh on both sides and a direct way over UDP. Files, tunnels, monitoring, X11, agent forwarding and sign-in steps need a tab without Mosh."
+        : "For Wi-Fi and mobile networks that come and go"}</small></span>
+    </label>
+    {options.mosh && <label className="quick-connect-wide">UDP ports of Mosh<input inputMode="numeric" pattern="\s*[0-9]{1,5}\s*(-\s*[0-9]{1,5}\s*)?" title="One port, or the first and last one: 60000-60010" placeholder="60000-61000" defaultValue={options.mosh.ports?.join("-") ?? ""} onChange={(event) => onChange({ ...options, mosh: { ports: moshPorts(event.target.value) } })} /><small>The firewall of the server must let them in.</small></label>}
     <label className="quick-connect-wide">Files beside the terminal<select value={options.files ?? ""} onChange={(event) => onChange({ ...options, files: (event.target.value || undefined) as SshOptions["files"] })}>
       <option value="">As in the settings</option>
       <option value="always">Open with this session</option>

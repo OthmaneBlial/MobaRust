@@ -201,18 +201,7 @@ impl TerminalManager {
         rows: u16,
         target: LocalTerminalTarget,
     ) -> Result<String, TerminalError> {
-        self.ensure_open()?;
         target.validate()?;
-        let pty_system = portable_pty::native_pty_system();
-        let pair = pty_system
-            .openpty(portable_pty::PtySize {
-                rows: rows.max(1),
-                cols: cols.max(1),
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|error| TerminalError::Open(anyhow::anyhow!(error)))?;
-
         let (mut command, environment, startup_command) = match target {
             LocalTerminalTarget::Default {
                 shell,
@@ -274,7 +263,27 @@ impl TerminalManager {
         for (name, value) in environment {
             command.env(name, value);
         }
+        self.start(app, cols, rows, command, startup_command)
+    }
 
+    /// Runs a program in a new terminal. `startup_command` is typed into it.
+    pub fn start(
+        &self,
+        app: AppHandle,
+        cols: u16,
+        rows: u16,
+        command: portable_pty::CommandBuilder,
+        startup_command: Option<String>,
+    ) -> Result<String, TerminalError> {
+        self.ensure_open()?;
+        let pair = portable_pty::native_pty_system()
+            .openpty(portable_pty::PtySize {
+                rows: rows.max(1),
+                cols: cols.max(1),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|error| TerminalError::Open(anyhow::anyhow!(error)))?;
         let mut child = pair
             .slave
             .spawn_command(command)

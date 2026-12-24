@@ -113,7 +113,8 @@ import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, d
 import { type ConnectionTarget, type DesktopProtocol, type FtpConnectRequest, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
-import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { serialFrom } from "./serial";
+import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, nativeTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -379,7 +380,8 @@ function quickActions(keyboard: AppSettings["keyboard"], shells: InstalledShell[
 }
 
 function auditProtocol(protocol: string | null | undefined): AuditProtocol | null {
-  const normalized = protocol?.toUpperCase();
+  // SSH signs in for Mosh.
+  const normalized = protocol === "mosh" ? "SSH" : protocol?.toUpperCase();
   return normalized === "SSH" || normalized === "FTP" || normalized === "SFTP" || normalized === "SCP" || normalized === "RDP" || normalized === "VNC" || normalized === "TELNET" || normalized === "SERIAL" || normalized === "LOCAL"
     ? normalized
     : null;
@@ -1383,6 +1385,13 @@ function App() {
     else nativeTerminalIdsRef.current.delete(workspaceId);
   }, []);
 
+  const sendBreak = useCallback((id: string) => {
+    const terminal = terminalTabsRef.current.find((tab) => tab.id === id);
+    if (terminal?.remoteProtocol !== "serial" || terminal.status !== "connected") return setSessionNotice("BREAK needs a connected serial tab.");
+    void invoke("serial_break", { terminalId: terminal.remoteSessionId }).then(() => setSessionNotice(`BREAK sent to ${terminal.remoteHost}.`), (error) => setConnectionError(String(error)));
+    requestTerminalFocus(id);
+  }, [requestTerminalFocus]);
+
   const reconnectSerial = useCallback(async () => {
     if (remoteProtocol !== "serial" || !remoteSessionId) return;
     if (!await confirmServerRisk("The connection ends and starts again.", "Reconnect", remoteSessionId)) return;
@@ -1427,7 +1436,7 @@ function App() {
     if (!hasTerminal(terminal.remoteProtocol)) {
       return Promise.reject(new Error("text input is not available for this kind of session"));
     }
-    const command = terminal.remoteProtocol === "ssh" ? "ssh_write" : terminal.remoteProtocol === "telnet" ? "telnet_write" : terminal.remoteProtocol === "serial" ? "serial_write" : "terminal_write";
+    const command = `${nativeTerminal(terminal.remoteProtocol)}_write`;
     const lifecycle = pinMacroTargets([workspaceId], nativeTerminalIdsRef.current, terminalGenerationsRef.current);
     const scope = !beforeSend && lifecycle ? { workspaceId, generation: lifecycle[0].generation, broadcast } : undefined;
     const write = terminalInputQueueRef.current.enqueue(terminalId, data, (queuedData) => {
@@ -1649,6 +1658,7 @@ function App() {
     const tab = terminalTabs.find((item) => item.id === id);
     const colored = tab !== undefined && behaviorOf(tab).highlighting.set !== "off";
     return [
+      ...(tab?.remoteProtocol === "serial" ? [{ label: "Send BREAK", separated: true, disabled: tab.status !== "connected", onSelect: () => sendBreak(id) }] : []),
       { label: "Color words in the output", checked: colored, separated: true, disabled: !terminal, onSelect: () => {
         // Turning it on brings back the usual set, or the generic one if there is none.
         const usual = tab && behaviorOf({ ...tab, highlight: undefined }).highlighting.set;
@@ -2279,7 +2289,8 @@ function App() {
         if (!await confirmSessionStartup(program, "", stillAllowed, `Run this program on your computer to connect to ${request.host}?`, "Review proxy command")) return { message: "The proxy command was not approved." };
         preapproveStartup(proxyApproval(origin.savedId), program);
       }
-      if (!await approveSignIn(origin?.savedId, request.signIn, request.host, stillAllowed)) return { message: "The sign-in steps were not approved." };
+      const overMosh = Boolean(request.ssh?.mosh) && !shareFrom;
+      if (!overMosh && !await approveSignIn(origin?.savedId, request.signIn, request.host, stillAllowed)) return { message: "The sign-in steps were not approved." };
       const authEvents = new Channel<SshAuthEvent>();
       // Installed before IPC; this channel also owns this session's reconnect
       // prompts. A closed request cannot deliver answers to another attempt.
@@ -2291,13 +2302,13 @@ function App() {
       };
       const response = shareFrom
         ? await invoke<SshConnectResponse>("ssh_open_shared", { authEvents, sourceTerminalId: shareFrom, request: connectRequest, inStartupDirectory })
-        : await invoke<SshConnectResponse>("ssh_connect", { authEvents, request: connectRequest });
+        : await invoke<SshConnectResponse>(overMosh ? "mosh_connect" : "ssh_connect", { authEvents, request: connectRequest });
       recordAudit("sessionOpened", "SSH");
       const terminalLabel = save?.name ?? label ?? `${request.username}@${response.host}`;
       const terminal = createWorkspaceTerminal({
         label: terminalLabel,
         remoteSessionId: response.terminalId,
-        remoteProtocol: "ssh",
+        remoteProtocol: overMosh ? "mosh" : "ssh",
         remoteHost: response.host,
         reopen: { kind: "ssh", request: reopenRequest, label: terminalLabel, origin: origin && { hue: origin.hue, savedId: origin.savedId } },
         hue: origin?.hue,
@@ -2728,13 +2739,7 @@ function App() {
         return;
       }
       return connectSerial({
-        device: profile.device,
-        baudRate: profile.baud_rate,
-        dataBits: profile.data_bits,
-        stopBits: profile.stop_bits,
-        parity: profile.parity,
-        flowControl: profile.flow_control,
-        lineEnding: profile.line_ending,
+        ...serialFrom(profile),
         signIn: session.options?.sign_in,
       }, null, session.id);
     }
@@ -4708,12 +4713,12 @@ function App() {
               <div className="rail-heading"><span>Session brief</span><button aria-label="Close session brief" title="Close" onClick={() => { setRailOpen(false); writeUiPref("railOpen", "0"); }}><X size={15} /></button></div>
                 <div className="machine-card">
                 <div className="machine-icon"><Server size={18} /></div>
-                <div><div className="machine-name">{remoteHost ?? "This computer"}</div><div className="machine-detail">{remoteHost ? (remoteProtocol === "telnet" ? "Telnet · unencrypted" : remoteProtocol === "ftp" ? "FTP · files only" : remoteProtocol === "serial" ? "Serial · device" : remoteProtocol === "rdp" ? "RDP · isolated helper" : remoteProtocol === "vnc" ? "VNC · isolated helper" : "SSH · verified transport") : "Local terminal"}</div></div>
+                <div><div className="machine-name">{remoteHost ?? "This computer"}</div><div className="machine-detail">{remoteHost ? (remoteProtocol === "telnet" ? "Telnet · unencrypted" : remoteProtocol === "ftp" ? "FTP · files only" : remoteProtocol === "serial" ? "Serial · device" : remoteProtocol === "mosh" ? "Mosh · started over SSH" : remoteProtocol === "rdp" ? "RDP · isolated helper" : remoteProtocol === "vnc" ? "VNC · isolated helper" : "SSH · verified transport") : "Local terminal"}</div></div>
                 <span className={`machine-live machine-state-${terminalStatus}`}>{terminalStatus === "connected" ? "LIVE" : terminalStatus.toUpperCase()}</span>
               </div>
               <div className="rail-group"><div className="rail-label">Runtime</div><Metric label="Surface" value={remoteProtocol === "ftp" ? "file manager" : remoteProtocol === "rdp" || remoteProtocol === "vnc" ? "remote desktop" : remoteHost ? "remote shell" : localShellLabel(activeTerminal?.localTarget) ?? "Local shell"} /><Metric label="Renderer" value={remoteProtocol === "rdp" || remoteProtocol === "vnc" ? "RGBA framebuffer" : "xterm-256color"} /><Metric label="Process" value={terminalStatus === "connected" ? "running" : "idle"} /></div>
 
-              <div className="rail-callout"><div className="callout-icon"><Network size={15} /></div><div><strong>{remoteHost && terminalStatus !== "connected" ? `${remoteProtocol?.toUpperCase()} ${terminalStatus}` : remoteProtocol === "telnet" ? "Telnet transport active" : remoteProtocol === "ftp" ? "FTP session open" : remoteProtocol === "serial" ? "Serial transport active" : remoteProtocol === "rdp" ? "RDP helper active" : remoteProtocol === "vnc" ? "VNC helper active" : remoteHost ? "SSH transport active" : "Connect securely"}</strong><p>{remoteHost && terminalStatus !== "connected" ? "Transport is not connected. Reopen the saved session or use New connection to try again." : remoteProtocol === "telnet" ? "This legacy terminal is unencrypted; use SSH for protected administration." : remoteProtocol === "ftp" ? "The file manager says whether this connection is encrypted." : remoteProtocol === "serial" ? "Serial traffic depends on the connected hardware; MobaRust does not add encryption." : remoteProtocol === "rdp" ? "The remote desktop is isolated behind the native helper boundary; certificate and gateway options remain explicit." : remoteProtocol === "vnc" ? "The VNC framebuffer and input stay in the native helper boundary; legacy VNC transport is not SSH-level encryption." : remoteHost ? "Host-key verification and native PTY negotiation are active for this shell." : "Known-host verification and PTY negotiation are ready for a real SSH connection."}</p><button onClick={() => setQuickConnect({})}>{remoteHost ? "Open another session" : "New connection"} <ExternalLink size={12} /></button></div></div>
+              <div className="rail-callout"><div className="callout-icon"><Network size={15} /></div><div><strong>{remoteHost && terminalStatus !== "connected" ? `${remoteProtocol?.toUpperCase()} ${terminalStatus}` : remoteProtocol === "telnet" ? "Telnet transport active" : remoteProtocol === "ftp" ? "FTP session open" : remoteProtocol === "serial" ? "Serial transport active" : remoteProtocol === "mosh" ? "Mosh active" : remoteProtocol === "rdp" ? "RDP helper active" : remoteProtocol === "vnc" ? "VNC helper active" : remoteHost ? "SSH transport active" : "Connect securely"}</strong><p>{remoteHost && terminalStatus !== "connected" ? "Transport is not connected. Reopen the saved session or use New connection to try again." : remoteProtocol === "telnet" ? "This legacy terminal is unencrypted; use SSH for protected administration." : remoteProtocol === "ftp" ? "The file manager says whether this connection is encrypted." : remoteProtocol === "serial" ? "Serial traffic depends on the connected hardware; MobaRust does not add encryption." : remoteProtocol === "mosh" ? "The terminal goes on when the network changes. Open the session without Mosh for files and tunnels." : remoteProtocol === "rdp" ? "The remote desktop is isolated behind the native helper boundary; certificate and gateway options remain explicit." : remoteProtocol === "vnc" ? "The VNC framebuffer and input stay in the native helper boundary; legacy VNC transport is not SSH-level encryption." : remoteHost ? "Host-key verification and native PTY negotiation are active for this shell." : "Known-host verification and PTY negotiation are ready for a real SSH connection."}</p><button onClick={() => setQuickConnect({})}>{remoteHost ? "Open another session" : "New connection"} <ExternalLink size={12} /></button></div></div>
             </aside>}
           </div>
 

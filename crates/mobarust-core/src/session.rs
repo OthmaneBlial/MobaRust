@@ -109,6 +109,9 @@ pub struct SerialProfile {
     pub parity: String,
     pub flow_control: String,
     pub line_ending: String,
+    /// Shows what is typed, for devices that do not send it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_echo: bool,
 }
 
 impl SerialProfile {
@@ -756,6 +759,7 @@ mod tests {
             parity: "none".into(),
             flow_control: "none".into(),
             line_ending: "cr-lf".into(),
+            local_echo: false,
         };
         profile.validate().unwrap();
         let mut invalid = profile;
