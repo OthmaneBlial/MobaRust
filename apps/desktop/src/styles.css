@@ -1172,7 +1172,7 @@ label small { font-size: 11px; }
 .web-card > div { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Environments: the name is always written, the color only helps. */
-.environment-label { flex: none; max-width: 12ch; overflow: hidden; padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--environment) 60%, transparent); border-radius: 5px; background: color-mix(in srgb, var(--environment) 16%, transparent); color: var(--text); font-size: 10.5px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.environment-label { flex: none; max-width: 15ch; overflow: hidden; padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--environment) 60%, transparent); border-radius: 5px; background: color-mix(in srgb, var(--environment) 16%, transparent); color: var(--text); font-size: 10.5px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .pane-strip { order: -2; display: flex; flex: 0 0 auto; align-items: center; gap: 7px; min-width: 0; padding: 3px 10px; border-bottom: 1px solid color-mix(in srgb, var(--environment) 55%, var(--line)); background: color-mix(in srgb, var(--environment) 24%, var(--panel-raised)); color: var(--text); font-size: 11.5px; line-height: 1.5; }
 .pane-strip > svg { flex: none; }
 .pane-strip > strong { flex: none; font-weight: 650; }
@@ -1256,7 +1256,7 @@ label small { font-size: 11px; }
 .close-question-always { padding: 0 18px 12px; }
 :is(.workspace-new, .import-path, .folder-marks, .group-picker) :is(input:not([type="checkbox"], [type="radio"]), select) { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--term-bg); color: var(--text); font: inherit; font-size: 12px; }
 .run-dialog { width: min(820px, calc(100vw - 40px)); }
-.run-dialog .group-picker-filter { width: 100%; height: 34px; margin-top: 12px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--term-bg); color: var(--text); font: inherit; }
+.run-dialog .group-picker-filter { flex: none; width: 100%; height: 34px; margin-top: 12px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--term-bg); color: var(--text); font: inherit; }
 .run-differences input { accent-color: var(--amber); }
 .run-output + .run-note { display: block; margin-top: 10px; }
 .run-command { display: grid; grid-template-columns: 1fr minmax(120px, 190px); gap: 12px; margin-top: 14px; }
