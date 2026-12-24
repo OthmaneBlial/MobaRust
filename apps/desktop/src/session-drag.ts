@@ -3,7 +3,10 @@ import { followPointer } from "./pointer-drag.ts";
 
 export type SessionDrop = { kind: "folder"; path: string } | { kind: "session"; id: string; after: boolean };
 
-export type FolderDrop = { kind: "folder"; path: string } | { kind: "root" };
+export type FolderDrop =
+  | { kind: "folder"; path: string }
+  | { kind: "reorder"; target: string; after: boolean }
+  | { kind: "root" };
 
 const CONFIG_GROUP = "/ssh-config";
 const UNFILED_FOLDER = "Unfiled";
@@ -14,6 +17,20 @@ function isInFolder(folder: string, parent: string): boolean {
 
 function isMovableFolder(path: string): boolean {
   return Boolean(path) && path !== CONFIG_GROUP && path !== UNFILED_FOLDER;
+}
+
+export function folderParent(path: string): string | null {
+  const slash = path.lastIndexOf("/");
+  return slash >= 0 ? path.slice(0, slash) : null;
+}
+
+/**
+ * Returns whether folder `from` can be reordered immediately before/after `target`.
+ */
+export function canReorderFolder(from: string, target: string): boolean {
+  if (!isMovableFolder(from)) return false;
+  if (!target || target === CONFIG_GROUP) return false;
+  return !isInFolder(target, from);
 }
 
 /**
@@ -116,6 +133,17 @@ export function startFolderDrag(
       const overFolder = over.closest<HTMLElement>("[data-folder]");
       if (overFolder && list.contains(overFolder)) {
         const dest = overFolder.dataset.folder ?? "";
+        const bounds = overFolder.getBoundingClientRect();
+        const relY = bounds.height > 0 ? (clientY - bounds.top) / bounds.height : 0.5;
+        if (relY < 0.3 || relY > 0.7) {
+          if (canReorderFolder(from, dest)) {
+            const after = relY > 0.7;
+            mark(overFolder, after ? "after" : "before");
+            return { kind: "reorder", target: dest, after };
+          }
+          mark(null);
+          return null;
+        }
         if (folderDropPath(from, dest)) {
           mark(overFolder, "into");
           return { kind: "folder", path: dest };

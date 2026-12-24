@@ -42,7 +42,7 @@ import { layoutTerminalIds, neighborPane, paneBounds, resizePane, swapWithNextPa
 import { confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
 import { useAppearance } from "./appearance";
 import { cachedTheme, lookClass, oppositeTheme, terminalAppearanceFromPrefs, terminalPaneStyle, terminalTheme } from "./theme";
-import { folderDropPath, startFolderDrag, startSessionDrag, type FolderDrop, type SessionDrop } from "./session-drag";
+import { folderDropPath, folderParent, startFolderDrag, startSessionDrag, type FolderDrop, type SessionDrop } from "./session-drag";
 import { TipsDialog } from "./TipsDialog";
 import { TransferBar } from "./TransferBar";
 import { PasswordSources } from "./PasswordPicker";
@@ -529,6 +529,8 @@ function App() {
   useEffect(() => writeUiPref("folders", JSON.stringify(createdFolders)), [createdFolders]);
   const [sessionOrder, setSessionOrder] = useState<string[]>(() => parsePinnedGroups(readUiPref("sessionOrder"), 10_000));
   useEffect(() => writeUiPref("sessionOrder", JSON.stringify(sessionOrder)), [sessionOrder]);
+  const [folderOrder, setFolderOrder] = useState<string[]>(() => parsePinnedGroups(readUiPref("folderOrder"), 10_000));
+  useEffect(() => writeUiPref("folderOrder", JSON.stringify(folderOrder)), [folderOrder]);
   const [treeMenu, setTreeMenu] = useState<TreeMenu | null>(null);
   const [pinnedGroups, setPinnedGroups] = useState<string[]>(() => parsePinnedGroups(readUiPref("pinnedGroups")));
   const togglePinnedGroup = useCallback((path: string) => setPinnedGroups((current) => {
@@ -3789,7 +3791,7 @@ function App() {
   }, [setTerminalLayout, changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestClose, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
 
   const rowFolder = (row: SessionListItem) => normalizeFolder(row.folder, "Unfiled");
-  const remoteFolders = useMemo(() => folderTree(sessionRows.filter((row) => row.type !== "LOCAL").map((row) => normalizeFolder(row.folder, "Unfiled")), createdFolders), [createdFolders, sessionRows]);
+  const remoteFolders = useMemo(() => folderTree(sessionRows.filter((row) => row.type !== "LOCAL").map((row) => normalizeFolder(row.folder, "Unfiled")), createdFolders, folderOrder), [createdFolders, folderOrder, sessionRows]);
   const siblingIds = (row: SessionListItem) => orderSessions(sessionRows.filter((other) => row.type === "LOCAL" ? other.type === "LOCAL" : other.type !== "LOCAL" && rowFolder(other) === rowFolder(row)), sessionOrder).flatMap(({ id }) => id ?? []);
 
   const moveSessions = async (ids: string[], folder: string) => {
@@ -3847,6 +3849,7 @@ function App() {
       const marks = settingsRef.current.folderMarks;
       if (marks && Object.keys(marks).some((folder) => inFolder(folder, from))) await saveSettingsPart({ folderMarks: movedMarks(marks, from, keepMarks ? place : () => "") });
       setCreatedFolders(renamed);
+      setFolderOrder(renamed);
       setCollapsedFolders((current) => new Set(renamed(current)));
       const pinned = renamed(pinnedGroups);
       writeUiPref("pinnedGroups", JSON.stringify(pinned));
@@ -3859,6 +3862,25 @@ function App() {
   };
 
   const dropFolder = async (from: string, drop: FolderDrop) => {
+    if (drop.kind === "reorder") {
+      const targetParent = folderParent(drop.target);
+      const fromParent = folderParent(from);
+      const siblingsAt = (parent: string | null) =>
+        remoteFolders.filter((folder) => folderParent(folder.path) === parent).map((folder) => folder.path);
+      if (targetParent === fromParent) {
+        const siblings = siblingsAt(targetParent);
+        setFolderOrder((order) => placeSession(order, siblings, from, drop.target, drop.after));
+        return;
+      }
+      const next = folderDropPath(from, targetParent);
+      if (!next) return;
+      if (remoteFolders.some((folder) => folder.path === next) && !await confirmAction(t("“{next}” already exists. Move everything from “{path}” into it?", { next, path: from }))) return;
+      await relocateFolder(from, (folder) => movedFolder(folder, from, next));
+      if (targetParent) setCollapsedFolders((current) => new Set([...current].filter((folder) => !inFolder(targetParent, folder))));
+      const siblings = [...siblingsAt(targetParent).filter((path) => path !== next), next];
+      setFolderOrder((order) => placeSession(order, siblings, next, drop.target, drop.after));
+      return;
+    }
     const target = drop.kind === "folder" ? drop.path : null;
     const next = folderDropPath(from, target);
     if (!next) return;
@@ -4013,7 +4035,7 @@ function App() {
             {(() => {
               const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "FTP" || session.type === "WEB" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
               const grouped = new Map(groupSessionsByFolder(remoteRows).map(([folder, sessions]) => [normalizeFolder(folder, "Unfiled"), sessions] as const));
-              const nodes = folderTree(remoteRows.map((session) => normalizeFolder(session.folder, "Unfiled")), shownFolders);
+              const nodes = folderTree(remoteRows.map((session) => normalizeFolder(session.folder, "Unfiled")), shownFolders, folderOrder);
               const sshIdsByFolder = sshSessionIdsByFolder(remoteRows);
               const folded = search ? new Set<string>() : collapsedFolders;
               const hidden = (path: string) => [...folded].some((collapsed) => path !== collapsed && inFolder(path, collapsed));
@@ -4067,7 +4089,7 @@ function App() {
               </>;
             })()}
     </>;
-  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
+  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, folderOrder, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const tunnelTab = activeTerminal?.remoteProtocol === "ssh" && remoteSessionId ? { terminalId: remoteSessionId, label: activeTerminal.label, connected: terminalStatus === "connected", session: savedSessions.find(({ id }) => id === activeTerminal.savedId) } : null;
   // The proxy of a web page belongs to its tab.
