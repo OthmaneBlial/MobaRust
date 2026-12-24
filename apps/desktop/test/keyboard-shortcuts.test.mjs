@@ -22,5 +22,11 @@ for (const [platform, expected, other] of [
   for (const stored of ["Mod+N", "Mod+Shift+ArrowRight", "Escape", "Mod"]) assert.equal(shortcutFromText(shortcutToText(stored)), stored);
   // In a terminal on Windows and Linux, Mod+K is reached as Ctrl+Shift+K.
   const fixed = fixedShortcuts().map(([, keys]) => keys);
-  for (const shortcut of Object.values(defaultSettings.keyboard)) assert.ok(!fixed.includes(formatShortcut(terminalShortcut(shortcut))), `${platform}: ${shortcut} is taken twice`);
+  const seen = new Map();
+  for (const [name, shortcut] of Object.entries(defaultSettings.keyboard)) {
+    const formatted = formatShortcut(terminalShortcut(shortcut));
+    assert.ok(!fixed.includes(formatted), `${platform}: ${shortcut} is taken twice`);
+    assert.ok(!seen.has(formatted), `${platform}: ${name} (${shortcut}) collides with ${seen.get(formatted)} as ${formatted}`);
+    seen.set(formatted, name);
+  }
 }

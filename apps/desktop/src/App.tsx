@@ -519,6 +519,7 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 720px)").matches);
   const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(Number(readUiPref("sidebarWidth") ?? 260)));
   const sftpDockRef = useRef<HTMLDivElement>(null);
+  const sessionSearchRef = useRef<HTMLInputElement>(null);
   const [railOpen, setRailOpen] = useState(() => readUiPref("railOpen") === "1");
   const [focusMode, setFocusMode] = useState(false);
   const [closedTabs, setClosedTabs] = useState<ReopenSpec[]>([]);
@@ -3768,6 +3769,16 @@ function App() {
         setTerminalSearchOpen(true);
         document.querySelector<HTMLInputElement>(".terminal-search-bar input")?.focus();
       }
+      if (matches(settings.keyboard.searchSessions)) {
+        event.preventDefault();
+        setFocusMode(false);
+        setSidebarOpen(true);
+        window.requestAnimationFrame(() => {
+          sessionSearchRef.current?.focus();
+          sessionSearchRef.current?.select();
+        });
+        return;
+      }
     };
     // xterm swallows the keys it knows, so inside a terminal the app looks first.
     const onTerminalKeyDown = (event: KeyboardEvent) => {
@@ -4252,7 +4263,7 @@ function App() {
 
           <label className="search-box">
             <Search size={15} />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} />
+            <input ref={sessionSearchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} />
           </label>
 
           <div className="session-filter" role="group" aria-label={t("Filter sessions")}>
