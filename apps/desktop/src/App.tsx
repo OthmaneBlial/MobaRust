@@ -42,7 +42,7 @@ import { layoutTerminalIds, neighborPane, paneBounds, resizePane, swapWithNextPa
 import { confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
 import { useAppearance } from "./appearance";
 import { cachedTheme, lookClass, oppositeTheme, terminalAppearanceFromPrefs, terminalPaneStyle, terminalTheme } from "./theme";
-import { startSessionDrag, type SessionDrop } from "./session-drag";
+import { folderDropPath, startFolderDrag, startSessionDrag, type FolderDrop, type SessionDrop } from "./session-drag";
 import { TipsDialog } from "./TipsDialog";
 import { TransferBar } from "./TransferBar";
 import { PasswordSources } from "./PasswordPicker";
@@ -3858,6 +3858,15 @@ function App() {
     }
   };
 
+  const dropFolder = async (from: string, drop: FolderDrop) => {
+    const target = drop.kind === "folder" ? drop.path : null;
+    const next = folderDropPath(from, target);
+    if (!next) return;
+    if (remoteFolders.some((folder) => folder.path === next) && !await confirmAction(t("“{next}” already exists. Move everything from “{path}” into it?", { next, path: from }))) return;
+    await relocateFolder(from, (folder) => movedFolder(folder, from, next));
+    if (target) setCollapsedFolders((current) => new Set([...current].filter((folder) => !inFolder(target, folder))));
+  };
+
   const renameFolder = async (path: string) => {
     const next = await askFolder(t("New folder name. Use / to put it inside another folder."), path);
     if (!next || next === path) return;
@@ -4261,7 +4270,14 @@ function App() {
             <button type="button" aria-pressed={recentOnly} onClick={() => { setFavoritesOnly(false); setRecentOnly(true); }}>{t("Recent")}</button>
           </div>
 
-          <div className="session-list" onContextMenu={openTreeMenu} onPointerDown={(event) => { if (!recentOnly) startSessionDrag(event, (id, drop) => void dropSession(id, drop)); }}>
+          <div className="session-list" onContextMenu={openTreeMenu} onPointerDown={(event) => {
+            if (recentOnly) return;
+            startSessionDrag(event, (id, drop) => void dropSession(id, drop));
+            startFolderDrag(event, (id) => {
+              const row = sessionRows.find((item) => item.id === id);
+              return row && row.type !== "LOCAL" ? rowFolder(row) : undefined;
+            }, (from, drop) => void dropFolder(from, drop));
+          }}>
             <div className="list-heading"><span>{recentOnly ? t("Recent sessions") : favoritesOnly ? t("Favorite sessions") : t("Sessions")}</span><MenuButton buttonRef={batchEditorButtonRef} className="session-menu-button" label={t("Add, import and manage sessions")} items={[
               { label: t("New session…"), onSelect: () => setQuickConnect({}) },
               { label: t("New folder…"), onSelect: () => void createFolder() },
