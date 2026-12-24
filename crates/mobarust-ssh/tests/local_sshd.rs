@@ -3917,6 +3917,18 @@ impl LocalSshd {
         rsa_bits: Option<&str>,
         extra: &str,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        // Another program can take the port in the moment before sshd binds it.
+        (0..2)
+            .find_map(|_| Self::start_once(x11, ipv6, rsa_bits, extra).ok())
+            .map_or_else(|| Self::start_once(x11, ipv6, rsa_bits, extra), Ok)
+    }
+
+    fn start_once(
+        x11: bool,
+        ipv6: bool,
+        rsa_bits: Option<&str>,
+        extra: &str,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let directory = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()?;

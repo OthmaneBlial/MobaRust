@@ -154,6 +154,19 @@ there can tell it to do harm. MobaRust therefore treats each request as one of a
 
 Windows named pipes were compiled but not tried yet.
 
+## New versions and problem reports
+
+- The update check reads one file from GitHub, at most once a day, without an identifier. It can
+  be turned off. The information and each package carry a signature of the project, and the signed
+  information contains the version, so a replaced file, a forged note and an old package with a
+  new number are refused.
+- Nothing is downloaded before the user asks, and nothing is replaced while MobaRust runs. A
+  portable folder and an installation of a package manager are never changed.
+- Whoever has the private update key can publish code to all users. It is in one Keychain and in
+  no repository, log or workflow.
+- A problem report stays in the data folder. It leaves out the text of errors, because that can
+  hold hosts, paths or passwords. MobaRust has no code that sends it.
+
 ## Backup and recovery boundary
 
 MobaRust does not silently synchronize its session store or vault to a cloud

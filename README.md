@@ -41,6 +41,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
 | **Broadcast a command** | Pick several terminals and type once. Escape stops it. Each pane says whether it receives. |
 | **Know where you are** | Mark sessions or folders as Production, Staging, Lab or your own name. The name is on the pane, the tab and the list. Production asks before you paste, broadcast, close, reconnect, delete or replace a file. |
+| **Who and where** | The status bar names the user, the server and the folder of the pane you type in. `Mod+Shift+K` shows it large, with jump hosts and the proxy. |
 | **Keep a set of tabs** | Save tabs, splits and names as a workspace. Open it later with every tab connected, or waiting until you need it. |
 | **Arrange tabs** | Drag a tab beside another one and back. Splits stay together. Pin and color tabs, or open up to nine sessions as one grid. |
 | **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |
@@ -73,6 +74,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Remote desktops** | Windows, Linux and VNC screens in a tab, also through an SSH session. The screen follows the size of the tab, with text and files over the clipboard when you allow it, and full screen. MobaRust checks the certificate before it sends your password. |
 | **After the sign-in** | Run a command instead of the shell, open a root shell, or answer the questions of a router step by step with saved secrets (SSH, Telnet, serial). |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
+| **Hear about new versions** | MobaRust looks once a day in one small signed file on GitHub and sends nothing about you. Install it when you close the app, skip it, or turn the check off. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |
 
 <img src="site/media/broadcast.webp" alt="Four terminals in a grid, each showing the result of the same command" width="100%" />
@@ -109,6 +111,10 @@ After version 0.3.0, MobaRust can keep its sessions and settings in a folder you
 3. The usual place on your system
 
 Saved passwords stay on each computer. To take them along, turn on **Encrypted password vault** in Settings.
+
+### What leaves your computer
+
+Only the connections you open, and once a day the request for the file with the newest version. That request has no identifier, and you can turn it off in Settings. When MobaRust breaks, it writes a short report on your computer and offers it at the next start. It is never sent.
 
 ## Build from source
 

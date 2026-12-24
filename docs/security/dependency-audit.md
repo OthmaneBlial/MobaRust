@@ -1,5 +1,14 @@
 # Dependency audit record
 
+## Update check — 2026-12-24
+
+`tauri-plugin-updater` 2.14.1 (MIT or Apache-2.0, maintained by the Tauri project) downloads,
+checks and installs a new version. It brings `tar`, `zip`, `filetime` and `xattr` for the
+packages, `osakit` for the password question of macOS, and `minisign-verify` for the signatures,
+which MobaRust also uses directly. All have a permissive license. `reqwest` and `rustls` were
+already in the program. `cargo audit` names no vulnerability and no new package among its
+warnings ([ADR 0063](../adr/0063-update-check.md)).
+
 ## Remote desktops and fresh advisories — 2026-12-24
 
 The RustSec database at `b935532369496f94343cd356147c9516516e0f42` (1,691 advisories) reported

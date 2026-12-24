@@ -5,6 +5,7 @@ mod agents;
 mod appearance;
 mod bitwarden;
 mod clipboard;
+mod crash_report;
 mod desktop_client;
 mod external;
 mod file_copy;
@@ -31,6 +32,7 @@ mod ssh_keys;
 mod telnet;
 mod terminal;
 mod terminal_transfer;
+mod updates;
 mod web_page;
 mod window;
 mod zmodem;
@@ -3302,6 +3304,7 @@ fn main() {
         .manage(SerialManager::default())
         .manage(NetworkManager::default())
         .manage(TelnetManager::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(highlight::Highlighter::default())
         .manage(Transfers::default())
         .on_page_load(|webview, _| window::size_new_window(webview))
@@ -3321,6 +3324,7 @@ fn main() {
             let appimage = None;
             let named_data_dir = data_dir_argument.is_some();
             let portable_dir = data_dir_argument.or_else(|| detect_portable_data_dir(appimage));
+            let is_portable = portable_dir.is_some();
             app.manage(
                 portable_dir
                     .as_ref()
@@ -3385,6 +3389,8 @@ fn main() {
             app.manage(Mutex::new(macros));
             app.manage(Mutex::new(audit));
             app.manage(RemoteDesktopManager::default());
+            app.manage(crash_report::watch(&data_dir));
+            app.manage(updates::Updates::new(&data_dir, is_portable));
             app.manage(agents::Agents::new(app.handle(), data_dir, named_data_dir));
             Ok(())
         })
@@ -3488,6 +3494,12 @@ fn main() {
             network_diagnostic_cancel,
             network_scan_start,
             network_scan_cancel,
+            crash_report::crash_report_interface,
+            crash_report::crash_report_read,
+            crash_report::crash_report_delete,
+            updates::updates_look,
+            updates::updates_prepare,
+            updates::updates_forget,
             agents::agents_overview,
             agents::agents_sync,
             agents::agents_setup,
@@ -3633,6 +3645,7 @@ fn main() {
                     finish_native_shutdown(manager, transfers, local_cleanup, logs, private_files)
                         .await;
                     exit_ready.store(true, Ordering::Release);
+                    app.state::<updates::Updates>().install_waiting();
                     app.exit(code.unwrap_or(0));
                 });
             }
@@ -3652,6 +3665,7 @@ fn main() {
                 logs,
                 private_files,
             ));
+            app.state::<updates::Updates>().install_waiting();
         }
         _ => {}
     });

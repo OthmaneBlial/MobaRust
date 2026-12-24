@@ -1,0 +1,13 @@
+{
+  "version": "0.3.0",
+  "notes": "A small **test** release.\n\n- One change",
+  "pub_date": "2026-12-24T06:02:54.418Z",
+  "platforms": {
+    "linux-aarch64": {
+      "url": "https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-arm64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUT0dnUk1FYVdxTFVTcHV0OEdoeHBXVnlTek82cVcvdm5mMXpxK3VqYXd1VStSdys5TUtoTlo5bEFtaWpraU9pRVkzMjhmaWdJN0RPdEdlTjlpcUszb3JRemo3Z3RwTHdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkyMTc0CWZpbGU6TW9iYVJ1c3QtMC4zLjAtbGludXgtYXJtNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMuMAp2aHE4cUJiT3ozQStlbXl2VEZ3VUwzellvSlNCN1BHcHhUU0t1bXlha25nVUxuUWpCaEpqeENKcUh5UWVNcHExSlQ5STJORlZINlhJMXgzSkVhTVZCUT09Cg=="
+    }
+  },
+  "information": "{\"version\":\"0.3.0\",\"notes\":\"A small **test** release.\\n\\n- One change\",\"pub_date\":\"2026-12-24T06:02:54.418Z\",\"platforms\":{\"linux-aarch64\":{\"url\":\"https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-arm64.AppImage\",\"signature\":\"dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUT0dnUk1FYVdxTFVTcHV0OEdoeHBXVnlTek82cVcvdm5mMXpxK3VqYXd1VStSdys5TUtoTlo5bEFtaWpraU9pRVkzMjhmaWdJN0RPdEdlTjlpcUszb3JRemo3Z3RwTHdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkyMTc0CWZpbGU6TW9iYVJ1c3QtMC4zLjAtbGludXgtYXJtNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMuMAp2aHE4cUJiT3ozQStlbXl2VEZ3VUwzellvSlNCN1BHcHhUU0t1bXlha25nVUxuUWpCaEpqeENKcUh5UWVNcHExSlQ5STJORlZINlhJMXgzSkVhTVZCUT09Cg==\"}}}",
+  "proof": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUT0dnUk1FYVdxTFFGWHpaTDRKWk0zME1ReEhpc3hFaitSUFZRU2RpaEVKOGRudUo1NENlQTdDMU1GT3doUzFSbkJZZFJhaU9XK1d0WmVLdURjN1pLYnlPdTFlSlVidVE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkyMTc1CWZpbGU6aW5mb3JtYXRpb24uanNvbgl2ZXJzaW9uOjAuMy4wCjlOSUozSysvT2hTS0dkYTl6MEl0ZlY2NDZ3b2dDUGVTVFVOTUVnRGdqYjJJcndmOE9TbmxHcEo4K2JwcVdWeDZCQ3NFbnA0UVllbFVKM1drNXhGVURBPT0K"
+}

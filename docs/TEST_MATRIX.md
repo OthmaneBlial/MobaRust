@@ -783,3 +783,20 @@ followed a change and stayed unwritten. Looked at in dark, light, 700 pixels wid
 
 Not tested: Windows, including the administrator window, which was only compiled; real
 exports of PuTTY and SecureCRT; several monitors; the same screens on macOS.
+
+### New versions, messages, settings and problem reports (2026-12-24)
+
+Debug build on Ubuntu 24.04 arm64 in a container, with a web server on loopback and a key made
+only for this test. A file whose note was changed after signing was refused, and a missing file
+gave a plain sentence. A signed version was shown with its notes, skipped, and shown again from
+the settings. Markup in the notes stayed text. The package was downloaded after a click, the old
+AppImage stayed until the window closed and was replaced then. The request carried `accept`,
+`host` and `user-agent` and nothing else. An error in the interface left a report without the
+text of the error, readable only by the user, which the next start offered and deleted.
+
+The status bar and **Show who and where** named the user, server, port and folder of the pane,
+and the keyboard was back in the terminal afterwards. The search in the settings found fields by
+name, page and explanation, and each changed setting went back to its usual value alone. Looked
+at in dark, light and 640 pixels wide.
+
+Not tested: updates on macOS and Windows, a real release, and a screen reader.

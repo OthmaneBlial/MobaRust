@@ -49,6 +49,17 @@ export function localFolder(terminal: Terminal | undefined): string | undefined 
   return report && report.host === firstHosts.get(terminal) && !navigator.platform.includes("Win") ? report.folder : undefined;
 }
 
+/** The folder a terminal reported last, with its computer when that is not the first one. */
+export function shownFolder(terminal: Terminal | undefined): string | undefined {
+  const report = terminal && reports.get(terminal);
+  return report && (report.host === firstHosts.get(terminal) ? report.folder : `${report.host}:${report.folder}`);
+}
+
+export function watchFolders(notify: () => void): () => void {
+  listeners.add(notify);
+  return () => { listeners.delete(notify); };
+}
+
 /** Keeps the file list in the folder of the terminal, as long as the terminal is on this server. */
 export function useTerminalFolder({ sessionId, terminalOf, ready, follow, path, navigate, notify }: {
   sessionId: string | null;

@@ -28,5 +28,12 @@
     "active": true,
     "resources": ["helpers/*"],
     "icon": ["icons/icon.png", "icons/icon.icns"]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/OthmaneBlial/MobaRust/releases/latest/download/update.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlBMkRCMURCOUJEMjU1NUIKUldSYlZkS2IyN0V0bXYyaUJrMlpPV2tDR1RMMUVPeW44cW9Ib0ZldUtlNEwrQmNWYW4rSVRoaDMK",
+      "requireSignedVersion": true
+    }
   }
 }

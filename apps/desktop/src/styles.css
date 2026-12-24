@@ -359,6 +359,7 @@ button:not(:disabled) { cursor: pointer; }
 @media (max-width: 720px) {
   .dialog-sections { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; }
   .dialog-sections-list { flex-direction: row; overflow-x: auto; }
+  .dialog-found { max-height: 180px; }
 }
 .credential-modal { width: min(610px, calc(100vw - 40px)); padding: 22px; border: 1px solid var(--line-strong); background: var(--panel-raised); box-shadow: 0 25px 80px rgba(0, 0, 0, .45); }
 .credential-modal-body { display: grid; gap: 15px; padding: 20px 0; }
@@ -760,7 +761,7 @@ label small { font-size: 11px; }
 .connect-error { border-radius: 8px; font-size: 12px; }
 .connect-error span { font-family: inherit; font-size: 12px; color: var(--text); }
 .connect-error > button { align-self: flex-start; width: auto; }
-.workspace-messages > :is(.connect-error, .workspace-notice) { flex-direction: row; align-items: center; justify-content: space-between; }
+.workspace-messages :is(.connect-error, .workspace-notice) { flex-direction: row; align-items: center; justify-content: space-between; }
 .group-run-panel ul { gap: 6px 16px; }
 .search-box input { background: transparent !important; border: 0 !important; }
 .sidebar .session-list { position: relative; }
@@ -809,8 +810,8 @@ label small { font-size: 11px; }
 
 .sidebar .search-box { flex: none; }
 .session-copy strong { min-width: 0; }
-.workspace-messages > .workspace-notice { justify-content: flex-start; font-family: inherit; font-size: 12px; }
-.workspace-messages > .workspace-notice svg { flex: none; }
+.workspace-messages .workspace-notice { justify-content: flex-start; font-family: inherit; font-size: 12px; }
+.workspace-messages .workspace-notice svg { flex: none; }
 
 /* Docked files: one compact line each, actions on hover or keyboard focus. */
 .remote-files-docked .remote-files-toolbar strong { font-family: inherit; font-weight: 600; }
@@ -840,8 +841,8 @@ label small { font-size: 11px; }
 .terminal-empty > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .terminal-empty button { display: inline-flex; align-items: center; gap: 8px; }
 .terminal-workspace-content { position: relative; }
-.workspace-messages > .workspace-notice { margin: 0; padding: 10px 14px; border-color: var(--line-strong); border-radius: 10px; background: var(--panel-raised); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
-.workspace-messages > .workspace-notice > svg { color: var(--mint); }
+.workspace-messages .workspace-notice { margin: 0; padding: 10px 14px; border-color: var(--line-strong); border-radius: 10px; background: var(--panel-raised); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
+.workspace-messages .workspace-notice > svg { color: var(--mint); }
 
 /* One-line connect in the top bar. */
 .topbar-command, .quick-connect-footer button { white-space: nowrap; }
@@ -1346,3 +1347,67 @@ label small { font-size: 11px; }
 .desktop-screen > .web-waiting { z-index: 1; padding: 6px 12px; border-radius: 6px; background: var(--panel-raised); }
 .desktop-typing { position: absolute; bottom: 8px; left: 8px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; }
 .desktop-screen:has(> .desktop-typing:focus)::after { position: absolute; inset: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 60%, transparent); content: ""; pointer-events: none; }
+
+/* A new version of MobaRust. */
+.workspace-messages .update-notice { align-items: flex-start; }
+.update-notice > div { display: grid; flex: 1; gap: 6px; min-width: 0; justify-items: start; }
+.update-notice code { padding: 4px 8px; background: var(--panel-soft); overflow-wrap: anywhere; user-select: text; }
+.update-notice details { max-width: 100%; }
+.update-notice summary { cursor: pointer; }
+.update-notice p { max-height: 220px; margin: 6px 0 0; overflow: auto; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.update-actions, .update-look { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.update-notice .text-button, .update-skipped .text-button { margin-top: 0; }
+.update-error { color: var(--coral); }
+.update-skipped { margin: 10px 0 0; font-size: 12px; }
+
+/* Problem reports. */
+.crash-report { display: flex; flex-direction: column; gap: 14px; width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 64px); padding: 20px; }
+.crash-report p { margin: 0; color: var(--muted); }
+.crash-report pre { flex: 1; min-height: 120px; margin: 0; padding: 12px; overflow: auto; background: var(--panel-soft); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.crash-screen { display: grid; place-content: center; justify-items: start; gap: 14px; min-height: 100vh; padding: 24px; }
+.crash-screen h1 { margin: 0; font-size: 20px; }
+.crash-screen p { max-width: 52ch; margin: 0; color: var(--muted); line-height: 1.55; }
+
+/* Who and where, recent messages. */
+.where-dialog { display: flex; flex-direction: column; gap: 14px; width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 64px); padding: 20px; overflow-y: auto; }
+.where-who { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; font-family: var(--mono); font-size: 22px; overflow-wrap: anywhere; user-select: text; }
+.where-dialog dl { display: grid; gap: 8px; margin: 0; }
+.where-dialog dl > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; }
+.where-dialog dt { color: var(--muted); }
+.where-dialog dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; user-select: text; }
+.where-dialog dd.unsafe { color: var(--coral); }
+.where-dialog .session-editor-footer button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.past-messages ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.past-messages li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; user-select: text; }
+.past-messages li svg { margin-top: 2px; color: var(--mint); }
+.past-messages li.failed svg { color: var(--coral); }
+.past-messages time { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+
+/* Status bar. */
+.terminal-statusbar { min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); }
+.terminal-statusbar > :not(.terminal-status-spacer) { flex: none; }
+.where-dialog, .crash-report { border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-raised); box-shadow: 0 24px 64px rgba(0, 0, 0, .35); }
+.status-square { border-radius: 50%; background: var(--faint); }
+.status-square.status-connected { background: var(--mint); }
+.status-square:is(.status-starting, .status-reconnecting) { background: var(--amber); }
+.status-square.status-error { background: var(--coral); }
+.status-where, .status-messages { display: inline-flex; align-items: center; gap: 5px; min-height: 20px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.terminal-statusbar > button.status-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status-where:hover, .status-messages:hover { background: var(--panel-soft); }
+.terminal-statusbar > span.status-folder { display: block; flex: 0 2 auto; min-width: 0; overflow: hidden; direction: rtl; text-overflow: ellipsis; }
+
+/* Search in settings, and the way back to the usual value. */
+.dialog-sections-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.dialog-sections-side .dialog-sections-list { min-height: 0; }
+.dialog-sections-list[hidden] { display: none; }
+.dialog-search { position: relative; flex: none; }
+.dialog-search svg { position: absolute; top: 9px; left: 9px; color: var(--muted); pointer-events: none; }
+.dialog-search input { width: 100%; height: 32px; padding: 0 8px 0 29px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-soft); color: var(--text); font-size: 12px; }
+.dialog-found { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.dialog-found button { display: grid; gap: 2px; flex: none; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 12px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.dialog-found button:is(:hover, :focus-visible) { background: var(--panel-soft); }
+.dialog-found small, .dialog-found p { margin: 0; color: var(--muted); font-size: 11px; }
+.settings-grid label:has(> .setting-usual) { position: relative; }
+.setting-usual { position: absolute; top: -5px; right: 0; display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.settings-check > .setting-usual { position: static; }
+.setting-usual:is(:hover, :focus-visible) { background: var(--panel-soft); color: var(--text); }

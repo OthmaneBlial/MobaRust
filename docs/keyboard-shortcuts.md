@@ -36,6 +36,7 @@ These work everywhere, including at a terminal prompt, and are fixed:
 | Swap with next pane | `Cmd+Shift+X` | `Ctrl+Shift+X` |
 | Broadcast input | `Cmd+Shift+D` | `Ctrl+Shift+D` |
 | Command history | `Cmd+Shift+H` | `Ctrl+Shift+H` |
+| Show who and where | `Cmd+Shift+K` | `Ctrl+Shift+K` |
 | Focus mode | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
 | Full screen | `Ctrl+Cmd+F` | `F11` |
 | Two-panel file manager | `Cmd+Shift+E` | `Ctrl+Shift+E` |

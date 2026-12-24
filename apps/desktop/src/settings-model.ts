@@ -1,4 +1,5 @@
 import type { AgentSettings } from "./agents";
+import type { UpdateSettings } from "./updates";
 import type { SavedTunnel } from "./forwards.ts";
 import { invoke } from "@tauri-apps/api/core";
 import type { SavedLogin } from "./saved-logins";
@@ -59,6 +60,7 @@ export type AppSettings = {
   monitoringServers?: MonitoringServer[];
   tunnels?: SavedTunnel[];
   agents?: AgentSettings;
+  updates?: UpdateSettings;
   savedLogins?: SavedLogin[];
   logging: LoggingSettings;
   files: FileSettings;

@@ -10,7 +10,12 @@ import { Modal } from "./Modal";
 import { defaultSettings, type AppSettings, type PortableVaultStatus, type TerminalPreferences } from "./settings-model";
 import { DefaultShellField } from "./DefaultShellField";
 import { middleClickPastes } from "./terminal-behavior";
-import { terminalTheme, themeLabels, type Look, type ThemePreference } from "./theme";
+import { UpdateSettingsFields } from "./UpdateNotice";
+import { USUAL_UPDATES, type Updates } from "./updates";
+import { terminalAppearanceFromPrefs, terminalTheme, themeLabels, type Look, type ThemePreference } from "./theme";
+import { SettingsDraft } from "./settings-draft";
+import { Usual } from "./UsualSetting";
+import { withUsual, type Draft, type SettingPath } from "./usual-settings";
 
 const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["newTerminal", "New terminal"],
@@ -28,14 +33,16 @@ const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["emergencyBroadcastDisable", "Disable broadcast"],
 ];
 
+const DEFAULTS: Draft = { settings: { ...defaultSettings, updates: USUAL_UPDATES }, look: { ...terminalAppearanceFromPrefs(null, null), rightClickPaste: false } };
 const INTERFACE_SIZES = [100, 110, 125, 150, 175, 200];
 
-export function SettingsDialog({ settings, look, terminalAppearance, error, initialSection, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
+export function SettingsDialog({ settings, look, terminalAppearance, error, initialSection, updates, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
   settings: AppSettings;
   look: Look;
   terminalAppearance: TerminalPreferences;
   error: string | null;
   initialSection?: string;
+  updates: Updates;
   portableVaultStatus: PortableVaultStatus | null;
   onClose: () => void;
   onSave: (settings: AppSettings, appearance: TerminalPreferences) => void;
@@ -81,29 +88,29 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
 
   const general = <div className="settings-section">
     <div className="settings-grid">
-      <label>Theme<select value={draft.general.theme} onChange={(event) => update("general", { theme: event.target.value as ThemePreference })}>{Object.entries(themeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><small>System also follows the contrast setting of your computer.</small></label>
-      <label>Size of the interface<select value={draft.appearance.interfaceSize ?? 100} onChange={(event) => update("appearance", { interfaceSize: Number(event.target.value) })}>{INTERFACE_SIZES.map((size) => <option key={size} value={size}>{size} %</option>)}</select><small>Text, buttons and terminals of every window.</small></label>
-      <label className="settings-check"><input type="checkbox" checked={!draft.general.closeWithoutAsking} onChange={(event) => update("general", { closeWithoutAsking: !event.target.checked })} /> Ask before closing connected sessions</label>
+      <label>Theme<select value={draft.general.theme} onChange={(event) => update("general", { theme: event.target.value as ThemePreference })}>{Object.entries(themeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><small>System also follows the contrast setting of your computer.</small><Usual of="general.theme" /></label>
+      <label>Size of the interface<select value={draft.appearance.interfaceSize ?? 100} onChange={(event) => update("appearance", { interfaceSize: Number(event.target.value) })}>{INTERFACE_SIZES.map((size) => <option key={size} value={size}>{size} %</option>)}</select><small>Text, buttons and terminals of every window.</small><Usual of="appearance.interfaceSize" value={100} /></label>
+      <label className="settings-check"><input type="checkbox" checked={!draft.general.closeWithoutAsking} onChange={(event) => update("general", { closeWithoutAsking: !event.target.checked })} /> Ask before closing connected sessions<Usual of="general.closeWithoutAsking" value={false} /></label>
     </div>
   </div>;
 
   const terminal = <>
     <div className="settings-section">
       <div className="settings-grid">
-        <label>Scrollback lines<NumberInput min={100} max={100000} value={draft.terminal.scrollbackLines} onChange={(scrollbackLines) => update("terminal", { scrollbackLines })} /><small>100–100,000 lines.</small></label>
-        <label className="settings-check"><input type="checkbox" checked={draft.terminal.cursorBlink} onChange={(event) => update("terminal", { cursorBlink: event.target.checked })} /> Cursor blink</label>
+        <label>Scrollback lines<NumberInput min={100} max={100000} value={draft.terminal.scrollbackLines} onChange={(scrollbackLines) => update("terminal", { scrollbackLines })} /><small>100–100,000 lines.</small><Usual of="terminal.scrollbackLines" /></label>
+        <label className="settings-check"><input type="checkbox" checked={draft.terminal.cursorBlink} onChange={(event) => update("terminal", { cursorBlink: event.target.checked })} /> Cursor blink<Usual of="terminal.cursorBlink" /></label>
         <DefaultShellField value={draft.terminal.defaultShell} onChange={(defaultShell) => update("terminal", { defaultShell })} />
       </div>
     </div>
     <div className="settings-section">
       <span className="settings-section-label">Copy and paste</span>
       <div className="settings-grid">
-        <label className="settings-check"><input type="checkbox" checked={draft.terminal.copyOnSelect} onChange={(event) => update("terminal", { copyOnSelect: event.target.checked })} /> Copy on select</label>
-        <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste</label>
-        <label className="settings-check"><input type="checkbox" checked={middleClickPastes(draft.terminal.middleClickPaste)} onChange={(event) => update("terminal", { middleClickPaste: event.target.checked })} /> Middle-click paste</label>
-        {!usesMacShortcuts() && <label className="settings-check"><input type="checkbox" checked={draft.terminal.ctrlCopyPaste ?? false} onChange={(event) => update("terminal", { ctrlCopyPaste: event.target.checked })} /> Ctrl+C copies, Ctrl+V pastes</label>}
-        <label className="settings-check"><input type="checkbox" checked={draft.general.confirmMultilinePaste} onChange={(event) => update("general", { confirmMultilinePaste: event.target.checked })} /> Check pasted text first</label>
-        <label className="settings-check"><input type="checkbox" checked={draft.terminal.remoteCopy ?? false} onChange={(event) => update("terminal", { remoteCopy: event.target.checked })} /> Let programs copy to the clipboard</label>
+        <label className="settings-check"><input type="checkbox" checked={draft.terminal.copyOnSelect} onChange={(event) => update("terminal", { copyOnSelect: event.target.checked })} /> Copy on select<Usual of="terminal.copyOnSelect" /></label>
+        <label className="settings-check"><input type="checkbox" checked={appearance.rightClickPaste} onChange={(event) => setAppearance((current) => ({ ...current, rightClickPaste: event.target.checked }))} /> Right-click paste<Usual of="look.rightClickPaste" /></label>
+        <label className="settings-check"><input type="checkbox" checked={middleClickPastes(draft.terminal.middleClickPaste)} onChange={(event) => update("terminal", { middleClickPaste: event.target.checked })} /> Middle-click paste<Usual of="terminal.middleClickPaste" value={middleClickPastes(undefined)} /></label>
+        {!usesMacShortcuts() && <label className="settings-check"><input type="checkbox" checked={draft.terminal.ctrlCopyPaste ?? false} onChange={(event) => update("terminal", { ctrlCopyPaste: event.target.checked })} /> Ctrl+C copies, Ctrl+V pastes<Usual of="terminal.ctrlCopyPaste" value={false} /></label>}
+        <label className="settings-check"><input type="checkbox" checked={draft.general.confirmMultilinePaste} onChange={(event) => update("general", { confirmMultilinePaste: event.target.checked })} /> Check pasted text first<Usual of="general.confirmMultilinePaste" /></label>
+        <label className="settings-check"><input type="checkbox" checked={draft.terminal.remoteCopy ?? false} onChange={(event) => update("terminal", { remoteCopy: event.target.checked })} /> Let programs copy to the clipboard<Usual of="terminal.remoteCopy" value={false} /></label>
       </div>
       <small className="settings-section-note">A right click opens the menu. With right-click paste it pastes, or copies the selected text unless copy on select did that already. Programs that use the mouse, such as vim or tmux, get these clicks. Hold Shift to paste there.{!usesMacShortcuts() && " Ctrl+C still stops a program when no text is selected."}</small>
       <small className="settings-section-note">The check shows pasted text that has several lines or hidden characters before it is sent.</small>
@@ -113,7 +120,7 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
 
   const keyboard = <div className="settings-section">
     <div className="settings-grid">
-      {shortcutLabels.map(([action, label]) => <label key={action}>{label}<input value={shortcutToText(draft.keyboard[action])} onChange={(event) => update("keyboard", { [action]: shortcutFromText(event.target.value) })} placeholder={shortcutToText(defaultSettings.keyboard[action])} spellCheck={false} />{action === "emergencyBroadcastDisable" && <small>Escape always stops a broadcast too.</small>}</label>)}
+      {shortcutLabels.map(([action, label]) => <label key={action}>{label}<input value={shortcutToText(draft.keyboard[action])} onChange={(event) => update("keyboard", { [action]: shortcutFromText(event.target.value) })} placeholder={shortcutToText(defaultSettings.keyboard[action])} spellCheck={false} />{action === "emergencyBroadcastDisable" && <small>Escape always stops a broadcast too.</small>}<Usual of={`keyboard.${action}`} /></label>)}
     </div>
     <small className="settings-section-note">Join keys with +, for example {shortcutToText("Mod+Shift+P")}. You can use {usesMacShortcuts() ? "Cmd, " : ""}Ctrl, Alt, Shift, letters, Tab, PageUp, PageDown and the arrow keys (ArrowUp, ArrowLeft…). Two actions cannot share the same keys.{usesMacShortcuts() ? " Changing tabs uses Ctrl+Tab here because Cmd+Tab switches apps on a Mac." : ""}</small>
   </div>;
@@ -122,16 +129,16 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
     <div className="settings-section">
       <span className="settings-section-label">SSH</span>
       <div className="settings-grid">
-        <label className="settings-check"><input type="checkbox" checked={draft.ssh.reconnectEnabled} onChange={(event) => update("ssh", { reconnectEnabled: event.target.checked })} /> Enable bounded reconnect</label>
-        <label>Reconnect attempts<NumberInput min={0} max={10} value={draft.ssh.reconnectAttempts} onChange={(reconnectAttempts) => update("ssh", { reconnectAttempts })} /><small>0–10 attempts.</small></label>
-        <label>Connect timeout ms<NumberInput min={100} max={60000} value={draft.ssh.connectTimeoutMs} onChange={(connectTimeoutMs) => update("ssh", { connectTimeoutMs })} /></label>
+        <label className="settings-check"><input type="checkbox" checked={draft.ssh.reconnectEnabled} onChange={(event) => update("ssh", { reconnectEnabled: event.target.checked })} /> Enable bounded reconnect<Usual of="ssh.reconnectEnabled" /></label>
+        <label>Reconnect attempts<NumberInput min={0} max={10} value={draft.ssh.reconnectAttempts} onChange={(reconnectAttempts) => update("ssh", { reconnectAttempts })} /><small>0–10 attempts.</small><Usual of="ssh.reconnectAttempts" /></label>
+        <label>Connect timeout ms<NumberInput min={100} max={60000} value={draft.ssh.connectTimeoutMs} onChange={(connectTimeoutMs) => update("ssh", { connectTimeoutMs })} /><Usual of="ssh.connectTimeoutMs" /></label>
       </div>
     </div>
     <div className="settings-section">
       <span className="settings-section-label">Network diagnostics</span>
       <div className="settings-grid">
-        <label>Default timeout ms<NumberInput min={50} max={60000} value={draft.network.diagnosticTimeoutMs} onChange={(diagnosticTimeoutMs) => update("network", { diagnosticTimeoutMs })} /></label>
-        <label>Default scan concurrency<NumberInput min={1} max={128} value={draft.network.scanConcurrency} onChange={(scanConcurrency) => update("network", { scanConcurrency })} /><small>1–128 bounded checks.</small></label>
+        <label>Default timeout ms<NumberInput min={50} max={60000} value={draft.network.diagnosticTimeoutMs} onChange={(diagnosticTimeoutMs) => update("network", { diagnosticTimeoutMs })} /><Usual of="network.diagnosticTimeoutMs" /></label>
+        <label>Default scan concurrency<NumberInput min={1} max={128} value={draft.network.scanConcurrency} onChange={(scanConcurrency) => update("network", { scanConcurrency })} /><small>1–128 bounded checks.</small><Usual of="network.scanConcurrency" /></label>
       </div>
     </div>
   </>;
@@ -149,14 +156,21 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
     <button type="button" className="outline-button" onClick={() => void onExportDiagnostics()}><Download size={14} /> Export sanitized diagnostics</button>
   </div>;
 
+  const onUsual = (path: SettingPath) => {
+    const next = withUsual({ settings: draft, look: appearance }, DEFAULTS, path);
+    setDraft(next.settings);
+    setAppearance(next.look);
+  };
+
   return (
     <Modal label="Settings" onClose={close}>
+      <SettingsDraft value={{ draft: { settings: draft, look: appearance }, defaults: DEFAULTS, onUsual }}>
       <form className="settings-modal" onSubmit={submit}>
         <div className="session-editor-heading">
           <h2>Settings</h2>
           <button type="button" className="icon-button" aria-label="Close settings" onClick={close}><X size={17} /></button>
         </div>
-        <DialogSections label="Settings pages" initial={initialSection} sections={[
+        <DialogSections label="Settings pages" search="Search" initial={initialSection} sections={[
           { id: "general", label: "General", content: general },
           { id: "terminal", label: "Terminal", content: terminal },
           { id: "appearance", label: "Fonts and colors", content: <AppearanceSettingsFields settings={draft} look={look} appearance={appearance} onSettings={(change) => setDraft((current) => ({ ...current, ...change }))} onAppearance={(change) => setAppearance((current) => ({ ...current, ...change }))} /> },
@@ -166,6 +180,7 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
           { id: "keyboard", label: "Keyboard", content: keyboard },
           { id: "connections", label: "Connections", content: connections },
           { id: "vault", label: "Password vault", content: vault },
+          { id: "updates", label: "Updates", content: <UpdateSettingsFields value={draft.updates ?? USUAL_UPDATES} updates={updates} onChange={(next) => setDraft((current) => ({ ...current, updates: next }))} /> },
           { id: "support", label: "Support", content: support },
         ]} />
         {error && <div ref={errorRef} className="connect-error-inline" role="alert" tabIndex={-1}>{error}</div>}
@@ -174,6 +189,7 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
           <div><button type="button" className="outline-button" onClick={close}>Cancel</button><button type="submit" className="primary-button"><CheckCircle2 size={14} /> Save settings</button></div>
         </div>
       </form>
+      </SettingsDraft>
     </Modal>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { shellName, useInstalledShells } from "./local-shells";
 import type { LocalShellChoice } from "./workspace-terminal";
+import { Usual } from "./UsualSetting";
 
 /** What a new local terminal runs. */
 export function DefaultShellField({ value, onChange }: { value: string | undefined; onChange: (shell: string | undefined) => void }) {
@@ -26,5 +27,5 @@ export function DefaultShellField({ value, onChange }: { value: string | undefin
       {!known && <option value={value}>{value.startsWith("wsl:") ? `WSL · ${value.slice(4)}` : shellName(value as LocalShellChoice)} (not found here)</option>}
     </select>
     <small>{path ?? (known ? "Also for saved local sessions." : "Until it is installed, the shell of the system runs.")}</small>
-  </label>;
+  <Usual of="terminal.defaultShell" value={""} /></label>;
 }

@@ -4,6 +4,7 @@ import type { ITheme } from "@xterm/xterm";
 import { IS_TAURI } from "./runtime";
 import { matchHighlights } from "./terminal-behavior";
 import { highlightColor, type Highlighting, type HighlightSet, type HighlightSpan } from "./terminal-highlight";
+import { Usual } from "./UsualSetting";
 
 const setLabels: Record<HighlightSet, string> = {
   off: "Off",
@@ -47,10 +48,10 @@ export function HighlightSettingsFields({ value, theme, onChange }: { value: Hig
   return <div className="settings-section">
     <div className="settings-grid">
       <label className="settings-wide">Color words in the output<select value={value.set} onChange={(event) => onChange({ ...value, set: event.target.value as HighlightSet })}>{Object.entries(setLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-        <small>Colors text that a program printed without a color of its own. Copies and logs keep the plain text.</small></label>
+        <small>Colors text that a program printed without a color of its own. Copies and logs keep the plain text.</small><Usual of="highlight.set" /></label>
       <pre className="highlight-preview settings-wide" aria-label="Example" style={{ background: theme.background, color: theme.foreground }}>{(preview.lines.length ? preview.lines : samples[value.set]).map((line, index) => <HighlightedLine key={`${index}-${line}`} text={line} spans={preview.spans[index] ?? []} theme={theme} />)}</pre>
       <label className="settings-wide">Your rules<textarea ref={rulesRef} rows={5} maxLength={20000} spellCheck={false} value={value.rules} placeholder={"red \\bdenied\\b\n#ff8800 JIRA-\\d+"} aria-describedby="highlight-help" onChange={(event) => onChange({ ...value, rules: event.target.value })} />
-        <small id="highlight-help">One rule on each line: a color, a space and a regular expression. Colors are red, yellow, green, cyan, blue, magenta, gray or #rrggbb. Your rules win over the set above. Upper and lower case are the same unless a rule starts with (?-i).</small></label>
+        <small id="highlight-help">One rule on each line: a color, a space and a regular expression. Colors are red, yellow, green, cyan, blue, magenta, gray or #rrggbb. Your rules win over the set above. Upper and lower case are the same unless a rule starts with (?-i).</small><Usual of="highlight.rules" /></label>
       {problems.length > 0 && <ul className="highlight-problems settings-wide" role="alert">{problems.slice(0, 5).map(({ line, message }) => <li key={line}>Line {line}: {message}</li>)}</ul>}
     </div>
   </div>;

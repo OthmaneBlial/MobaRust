@@ -1,13 +1,27 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { Search } from "lucide-react";
+import { findInPages, showFound, type Found } from "./settings-search";
 
 export type DialogSection = { id: string; label: string; content: ReactNode };
 
 /** A long form split into named pages, with the page list on the side. */
-export function DialogSections({ label, sections, initial }: { label: string; sections: DialogSection[]; initial?: string }) {
+export function DialogSections({ label, sections, initial, search }: { label: string; sections: DialogSection[]; initial?: string; /** Adds a search field with this name. */ search?: string }) {
   const [current, setCurrent] = useState(initial ?? sections[0].id);
   const shown = sections.some((section) => section.id === current) ? current : sections[0].id;
   const showingInvalid = useRef(false);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Found[]>([]);
+  const pagesRef = useRef<HTMLDivElement>(null);
+
+  const look = (text: string) => {
+    setQuery(text);
+    setFound(text.trim() && pagesRef.current ? findInPages(pagesRef.current, text) : []);
+  };
+  const choose = ({ page, element }: Found) => {
+    flushSync(() => { setCurrent(page); look(""); });
+    showFound(element);
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
@@ -27,10 +41,25 @@ export function DialogSections({ label, sections, initial }: { label: string; se
     window.setTimeout(() => { showingInvalid.current = false; });
     if (page !== shown) flushSync(() => setCurrent(page));
   }}>
-    <div className="dialog-sections-list" role="tablist" aria-label={label} aria-orientation="vertical" onKeyDown={onKeyDown}>
+    <div className="dialog-sections-side">
+    {search && <div className="dialog-search"><Search size={14} aria-hidden="true" /><input type="search" value={query} placeholder={search} aria-label={search} spellCheck={false} onChange={(event) => look(event.target.value)} onKeyDown={(event) => {
+      if (event.key === "Escape" && query) look("");
+      else if (event.key === "Enter") { if (found[0]) choose(found[0]); }
+      else if (event.key === "ArrowDown" && found[0]) event.currentTarget.closest(".dialog-sections-side")?.querySelector<HTMLElement>(".dialog-found button")?.focus();
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    }} /></div>}
+    {search && <div className="visually-hidden" role="status">{query.trim() ? `${found.length} found` : ""}</div>}
+    {query.trim() && <div className="dialog-found">
+      {found.map((item, index) => <button key={`${item.page}-${index}`} type="button" onClick={() => choose(item)}><span>{item.text}</span>{!item.element.dataset.section && <small>{sections.find(({ id }) => id === item.page)?.label}</small>}</button>)}
+      {found.length === 0 && <p>Nothing found.</p>}
+    </div>}
+    <div className="dialog-sections-list" hidden={!!query.trim()} role="tablist" aria-label={label} aria-orientation="vertical" onKeyDown={onKeyDown}>
       {sections.map((section) => <button key={section.id} type="button" role="tab" id={`section-tab-${section.id}`} aria-controls={`section-${section.id}`} aria-selected={section.id === shown} tabIndex={section.id === shown ? 0 : -1} onClick={() => setCurrent(section.id)}>{section.label}</button>)}
     </div>
-    <div className="dialog-sections-pages">
+    </div>
+    <div ref={pagesRef} className="dialog-sections-pages">
       {sections.map((section) => <div key={section.id} id={`section-${section.id}`} data-section={section.id} role="tabpanel" aria-labelledby={`section-tab-${section.id}`} hidden={section.id !== shown}>{section.content}</div>)}
     </div>
   </div>;

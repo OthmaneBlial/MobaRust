@@ -30,6 +30,10 @@ serde.workspace = true
 sha2.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.12.1", features = [] }
+tauri-plugin-updater = "2.14.1"
+# The version the updater already links. It checks the text about a new version.
+minisign-verify = "0.3"
+base64 = "0.22"
 tempfile = "3.23.0"
 thiserror.workspace = true
 tokio.workspace = true
@@ -67,7 +71,6 @@ gtk = "0.18"
 webkit2gtk = "2.0.2"
 
 [target.'cfg(windows)'.dependencies]
-base64 = "0.22"
 webview2-com = "0.39"
 windows = "0.62"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

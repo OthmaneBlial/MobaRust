@@ -4,9 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import "./styles.css";
 import App from "./App";
+import { CrashGuard } from "./CrashNotice";
+import { watchInterface } from "./crash-report";
 import { DetachedTerminal } from "./DetachedTerminal";
 import { addPasswordHints } from "./password-hints";
 import { keepPrefsInDataFolder } from "./workspace-layout";
+
+watchInterface();
 
 // Only a portable copy answers with preferences. They must be there before the first render.
 const prefs = "__TAURI_INTERNALS__" in window ? await invoke<Record<string, string> | null>("ui_prefs_load").catch(() => ({})) : null;
@@ -20,6 +24,6 @@ const detachedId = new URLSearchParams(window.location.search).get("detached");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {detachedId ? <DetachedTerminal id={detachedId} /> : <App />}
+    <CrashGuard>{detachedId ? <DetachedTerminal id={detachedId} /> : <App />}</CrashGuard>
   </StrictMode>,
 );

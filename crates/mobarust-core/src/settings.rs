@@ -236,6 +236,28 @@ pub struct AppSettings {
     /// AI tools on this computer. Off by default.
     #[serde(default, skip_serializing_if = "is_default")]
     pub agents: AgentSettings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub updates: UpdateSettings,
+}
+
+/// The look for a new version of MobaRust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateSettings {
+    /// Look by itself, at most once a day.
+    pub check: bool,
+    /// The user does not want to hear of this version again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            check: true,
+            skipped: None,
+        }
+    }
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -317,6 +339,8 @@ pub enum SettingsValidationError {
     InvalidInterfaceSize,
     #[error("a folder has marks that are not valid")]
     InvalidFolderMarks,
+    #[error("the skipped version is not valid")]
+    InvalidSkippedVersion,
     #[error("the list of AI tools is not valid")]
     InvalidAgentTool,
     #[error("a workspace needs a name and between 1 and 100 tabs")]
@@ -354,6 +378,14 @@ impl AppSettings {
             })
         {
             return Err(SettingsValidationError::InvalidFolderMarks);
+        }
+        if self
+            .updates
+            .skipped
+            .as_ref()
+            .is_some_and(|version| version.len() > 64)
+        {
+            return Err(SettingsValidationError::InvalidSkippedVersion);
         }
         if !self.agents.is_valid() {
             return Err(SettingsValidationError::InvalidAgentTool);

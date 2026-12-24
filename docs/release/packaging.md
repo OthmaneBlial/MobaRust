@@ -129,6 +129,31 @@ Unsigned local smoke artifacts are expected to fail this release-gate check.
 Signing and notarization therefore remain external release evidence, and no
 certificate or private signing key belongs in this repository.
 
+## Update information
+
+MobaRust looks for `update.json` in the latest release
+([ADR 0063](../adr/0063-update-check.md)). Make it last, when all packages are in one folder
+under the names of `tools/release-assets.mjs`:
+
+```bash
+node tools/update-info.mjs release-assets docs/release/vX.Y.Z.md
+```
+
+The command signs each package that MobaRust can replace by itself and the information as a
+whole. It reads the private key from the Keychain entry `mobarust-update-key` of the person who
+releases. It prints no key. On another system, set `TAURI_SIGNING_PRIVATE_KEY` for this one
+command. Keep a copy of the key in a password manager: without it, installed versions accept no
+further update.
+
+The Mac update is a compressed copy of the app. Pack it from the app that is in the DMG:
+
+```bash
+COPYFILE_DISABLE=1 tar -czf release-assets/MobaRust-vX.Y.Z-macos-arm64.app.tar.gz -C target/release/bundle/macos MobaRust.app
+```
+
+Upload `update.json` with the packages. Until a release has it, installed versions find nothing
+new and say nothing.
+
 ## Cross-platform package layout contract
 
 `cargo xtask package-layout-check` validates the runtime shape expected by the

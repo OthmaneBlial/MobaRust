@@ -8,6 +8,7 @@ import { IS_TAURI } from "./runtime";
 import type { AppSettings, TerminalPreferences } from "./settings-model";
 import { fontFamily, fontLabel, loadFont, type FontList } from "./terminal-fonts";
 import { terminalFonts, terminalTheme, type Look } from "./theme";
+import { Usual } from "./UsualSetting";
 
 function SchemeOptions({ own }: { own: OwnColorScheme[] }) {
   const group = (label: string, wanted: boolean) => <optgroup label={label}>
@@ -72,8 +73,8 @@ export function AppearanceSettingsFields({ settings, look, appearance, onSetting
         <optgroup label="Standard">{Object.entries(terminalFonts).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}</optgroup>
         {folder.length > 0 && <optgroup label="Fonts folder">{folder.map((name) => <option key={name} value={`folder:${name}`}>{name}</option>)}</optgroup>}
         {!!fonts?.installed.length && <optgroup label="Installed">{fonts.installed.map((name) => <option key={name} value={`installed:${name}`}>{name}</option>)}</optgroup>}
-      </select></label>
-      <label>Font size<NumberInput min={8} max={32} value={settings.appearance.fontSize} onChange={(fontSize) => onSettings({ appearance: { ...settings.appearance, fontSize } })} /></label>
+      </select><Usual of="look.font" /></label>
+      <label>Font size<NumberInput min={8} max={32} value={settings.appearance.fontSize} onChange={(fontSize) => onSettings({ appearance: { ...settings.appearance, fontSize } })} /><Usual of="appearance.fontSize" /></label>
       {IS_TAURI && <div className="settings-wide appearance-row">
         <button type="button" className="outline-button" onClick={() => void invoke("terminal_fonts_open_folder").catch(report)}><FolderOpen size={14} /> Open the fonts folder</button>
         <small>Put .ttf or .otf files there to use a font without installing it.</small>
@@ -82,7 +83,7 @@ export function AppearanceSettingsFields({ settings, look, appearance, onSetting
       <label className="settings-wide">Terminal colors<select value={scheme ? appearance.palette : "follow"} onChange={(event) => { setMessage(null); onAppearance({ palette: event.target.value }); }}>
         <option value="follow">Same as the theme</option>
         <SchemeOptions own={own} />
-      </select></label>
+      </select><Usual of="look.palette" /></label>
       <div className="settings-wide appearance-row">
         <button type="button" className="outline-button" onClick={() => { setMessage(null); addSchemes([copyOf(theme, scheme?.name ?? "My colors")]); }}><Palette size={14} /> {edited ? "Duplicate" : "Change these colors"}</button>
         {IS_TAURI && <button type="button" className="outline-button" title="From iTerm2 or Windows Terminal" onClick={() => void importFile()}><Import size={14} /> Import…</button>}

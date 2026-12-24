@@ -52,6 +52,7 @@ export function terminalShortcut(shortcut: string): string {
 export const matchesTerminalShortcut = (event: KeyboardEvent, shortcut: string) => matchesShortcut(event, terminalShortcut(shortcut));
 
 export const TWO_PANELS_SHORTCUT = "Mod+Shift+E";
+export const WHERE_SHORTCUT = "Mod+Shift+K";
 
 /** On a Mac the menu of the app has this one. */
 export const fullScreenShortcut = () => usesMacShortcuts() ? "Ctrl+Mod+F" : "F11";
@@ -69,6 +70,7 @@ export function fixedShortcuts(): Array<[string, string]> {
     ["Swap with next pane", formatShortcut("Mod+Shift+X")],
     ["Broadcast input", formatShortcut("Mod+Shift+D")],
     ["Command history", formatShortcut("Mod+Shift+H")],
+    ["Show who and where", formatShortcut(WHERE_SHORTCUT)],
     ["Focus mode", formatShortcut("Mod+Shift+Enter")],
     ["Full screen", formatShortcut(fullScreenShortcut())],
     ["Two-panel file manager", formatShortcut(TWO_PANELS_SHORTCUT)],

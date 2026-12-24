@@ -26,7 +26,7 @@ import { terminalBufferText } from "./terminal-output";
 import { transferItems } from "./terminal-transfer";
 import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
-import { clipboardShortcut, formatShortcut, fullScreenShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut, TWO_PANELS_SHORTCUT } from "./keyboard-shortcuts";
+import { clipboardShortcut, formatShortcut, fullScreenShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut, TWO_PANELS_SHORTCUT, WHERE_SHORTCUT } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
 import { NetworkTools } from "./NetworkTools";
 import { RunOnHosts } from "./RunOnHosts";
@@ -114,6 +114,15 @@ import type { SavedAuth, SavedSession } from "./saved-session";
 import { SessionEditor } from "./SessionEditor";
 import { allowsOldAlgorithms, proxyProgram, sshNotes } from "./ssh-options";
 import { SettingsDialog } from "./SettingsDialog";
+import { CrashNotice } from "./CrashNotice";
+import { Messages, PastMessages } from "./Messages";
+import { useMessages, type Notice } from "./past-messages";
+import { StatusBar } from "./StatusBar";
+import { WhereDialog } from "./WhereDialog";
+import { whereOf } from "./where";
+import { shownFolder } from "./terminal-folder";
+import { UpdateNotice } from "./UpdateNotice";
+import { USUAL_UPDATES, useUpdates } from "./updates";
 import { TerminalViewport } from "./TerminalView";
 import { middleClickPastes, type TerminalBehavior } from "./terminal-behavior";
 import type { TerminalPasteSource } from "./terminal-copy-paste";
@@ -123,6 +132,7 @@ import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
 import { useSessionLogs } from "./session-logs";
 import {
+  Download,
   Bot,
   Activity,
   ArrowDownToLine,
@@ -222,7 +232,6 @@ type SessionImportReport = {
 type SessionListProblem = { message: string; canRestore: boolean };
 type SessionListResponse = { sessions: SavedSession[]; problem: SessionListProblem | null };
 
-type SessionNotice = string | { message: string; details: string[]; total: number };
 
 type SnippetRecord = {
   id: string;
@@ -471,7 +480,8 @@ function App() {
   const [tipsOpen, setTipsOpen] = useState(() => readUiPref("tipsSeen") !== "1" || readUiPref("tipsEveryStart") === "1");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const openSettings = () => { setSettingsError(null); setSettingsOpen(true); };
+  const [settingsPage, setSettingsPage] = useState<string>();
+  const openSettings = (page?: string) => { setSettingsError(null); setSettingsPage(page); setSettingsOpen(true); };
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
@@ -496,7 +506,12 @@ function App() {
   const [portableVaultStatus, setPortableVaultStatus] = useState<PortableVaultStatus | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [sessionListError, setSessionListError] = useState<SessionListProblem | null>(null);
-  const [sessionNotice, setSessionNotice] = useState<SessionNotice | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<Notice | null>(null);
+  const pastMessages = useMessages(connectionError, sessionNotice);
+  const clearError = useCallback(() => setConnectionError(null), []);
+  const clearNotice = useCallback(() => setSessionNotice(null), []);
+  const [messagesOpen, setMessagesOpen] = useState(false);
+  const [whereOpen, setWhereOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 720px)").matches);
   const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(Number(readUiPref("sidebarWidth") ?? 260)));
@@ -506,11 +521,6 @@ function App() {
   const [closedTabs, setClosedTabs] = useState<ReopenSpec[]>([]);
   const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number; inTerminal?: boolean; choose?: "beside" | "color" } | null>(null);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set(parsePinnedGroups(readUiPref("collapsedFolders"), 1000)));
-  useEffect(() => {
-    if (typeof sessionNotice !== "string") return;
-    const timer = window.setTimeout(() => setSessionNotice(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [sessionNotice]);
   useEffect(() => writeUiPref("collapsedFolders", JSON.stringify([...collapsedFolders])), [collapsedFolders]);
   const [createdFolders, setCreatedFolders] = useState<string[]>(() => parsePinnedGroups(readUiPref("folders"), 1000));
   useEffect(() => writeUiPref("folders", JSON.stringify(createdFolders)), [createdFolders]);
@@ -750,8 +760,10 @@ function App() {
   const remoteProtocol = activeTerminal?.remoteProtocol ?? null;
   const remoteHost = activeTerminal?.remoteHost ?? null;
   const terminalStatus = activeTerminal?.status ?? "closed";
+  const savedOfTab = savedSessions.find((session) => session.id === (activeTerminal?.savedId ?? activeTerminal?.profileId));
+  const where = activeTerminal && whereOf(activeTerminal, savedOfTab);
   const hasSshSession = remoteProtocol === "ssh" && !!remoteSessionId;
-  const savedFilesChoice = savedSessions.find((session) => session.id === (activeTerminal?.savedId ?? activeTerminal?.profileId))?.options?.ssh?.files;
+  const savedFilesChoice = savedOfTab?.options?.ssh?.files;
   const activeTerminalInstance = useCallback(() => terminalInstancesRef.current.get(selectedTerminalId)?.terminal, [selectedTerminalId]);
   const [sftpDockOpen, toggleSftpDock] = useFilesDock(selectedTerminalId, savedFilesChoice ?? settings.files.panel ?? undefined, activeTerminalInstance);
   const sftpDockVisible = hasSshSession && sftpDockOpen && activeView === "terminal" && !focusMode && !broadcastEnabled;
@@ -2479,6 +2491,8 @@ function App() {
   }, [askRefusedPassword, connectFtp, connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, connectWeb, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
 
   const agentSettings = settings.agents ?? NO_AGENTS;
+  const updateSettings = settings.updates ?? USUAL_UPDATES;
+  const updates = useUpdates(updateSettings);
   const agents = useAgents({ settings: settings.agents, sessions: savedSessions, connectTimeoutMs: settings.ssh.connectTimeoutMs, onError: setConnectionError });
   const tunnels = useTunnels({ sessions: savedSessions, tabs: terminalTabs, connectTimeoutMs: settings.ssh.connectTimeoutMs, trustKeys: reviewSavedHostKeys, askRefusedPassword, onError: setConnectionError, onWaiting: setSessionNotice });
   const savedTunnels = settings.tunnels ?? NO_TUNNELS;
@@ -3644,6 +3658,11 @@ function App() {
         void renameTerminal(selectedTerminalId);
         return;
       }
+      if (matchesShortcut(event, WHERE_SHORTCUT)) {
+        event.preventDefault();
+        if (selectedTerminalId) setWhereOpen(true);
+        return;
+      }
       if (matchesShortcut(event, "Mod+Shift+H")) {
         event.preventDefault();
         if (terminalInstancesRef.current.has(selectedTerminalId)) setHistoryOpen(true);
@@ -4206,7 +4225,7 @@ function App() {
           <button className="icon-button" aria-label="Help" title="Help" onClick={() => setHelpOpen(true)}>
             <CircleHelp size={17} strokeWidth={1.7} />
           </button>
-          <button className="icon-button" aria-label="Settings" title="Settings" onClick={openSettings}>
+          <button className="icon-button" aria-label="Settings" title="Settings" onClick={() => openSettings()}>
             <Settings2 size={17} strokeWidth={1.7} />
           </button>
         </div>
@@ -4291,16 +4310,10 @@ function App() {
 
         <section className="workspace">
           {!sidebarOpen && <button className="floating-sidebar-button" onClick={() => setSidebarOpen(true)} aria-label="Expand sidebar"><PanelLeftClose size={16} /></button>}
-          <div className="workspace-messages">
-          {connectionError && !quickConnect && activeView !== "files" && <div className="connect-error workspace-error" role="alert"><span>{connectionError}</span><button type="button" className="icon-button" aria-label="Dismiss error" onClick={() => setConnectionError(null)}><X size={14} /></button></div>}
-          {sessionNotice && <div className={`workspace-notice${typeof sessionNotice === "string" ? "" : " workspace-notice-review"}`} role="status">
-            {typeof sessionNotice === "string" ? <CheckCircle2 size={14} /> : <CircleHelp size={14} />}
-            <div><span>{typeof sessionNotice === "string" ? sessionNotice : sessionNotice.message}</span>
-              {typeof sessionNotice !== "string" && <details><summary>Review import details ({sessionNotice.total})</summary><ul>{sessionNotice.details.map((detail, index) => <li key={`${index}:${detail}`}>{detail}</li>)}</ul>{sessionNotice.total > sessionNotice.details.length && <span>Showing first {sessionNotice.details.length} of {sessionNotice.total} details.</span>}</details>}
-            </div>
-            <button type="button" className="icon-button" aria-label="Dismiss message" onClick={() => setSessionNotice(null)}><X size={14} /></button>
-          </div>}
-          </div>
+          <Messages error={quickConnect || activeView === "files" ? null : connectionError} notice={sessionNotice} onErrorClose={clearError} onNoticeClose={clearNotice}>
+            <CrashNotice />
+            <UpdateNotice updates={updates} onSkip={(version) => void saveSettingsPart({ updates: { ...updateSettings, skipped: version } }).catch((error) => setConnectionError(`Settings could not be saved: ${String(error)}`))} />
+          </Messages>
 
           <div className="workspace-grid" id="workspace-view-panel" role="tabpanel" aria-labelledby={`workspace-tab-${activeView}`} tabIndex={0}>
             <div className="main-column">
@@ -4330,7 +4343,7 @@ function App() {
                     { label: macroRecording ? "Stop macro recording" : "Record a macro", separated: true, disabled: isDesktopTab, onSelect: macroRecording ? stopMacroRecording : startMacroRecording },
                     { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), disabled: closedTabs.length === 0, onSelect: reopenClosedTerminal },
                     { label: railOpen ? "Hide session details" : "Show session details", onSelect: () => setRailOpen((current) => { writeUiPref("railOpen", current ? "0" : "1"); return !current; }) },
-                    { label: "Terminal settings…", onSelect: openSettings },
+                    { label: "Terminal settings…", onSelect: () => openSettings("terminal") },
                   ]}><MoreHorizontal size={16} /></MenuButton></div>
                   </div>
                   {terminalSearchOpen && !isDesktopTab && <TerminalSearchBar getTerminal={selectedTerminal} terminalKey={`${selectedTerminalId} ${activeTerminal?.status}`} query={terminalSearchQuery} onQuery={setTerminalSearchQuery} onClose={closeTerminalSearch} />}
@@ -4366,7 +4379,10 @@ function App() {
                     <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.cold ? <ColdPane terminal={terminal} onConnect={() => connectColdTab(terminal.id)} /> : terminal.reopen?.kind === "web" ? <WebPane key={terminal.instanceKey} workspaceId={terminal.id} web={terminal.reopen.request} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onTitle={handleTerminalTitle} onTrusted={(id, web) => void trustPage(id, web)} onNotice={setSessionNotice} /> : terminal.reopen?.kind === "desktop" ? <DesktopPane key={terminal.instanceKey} workspaceId={terminal.id} savedId={terminal.savedId} request={terminal.reopen.request} options={terminal.reopen.options} sessions={savedSessions} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onLearned={(id, request, options) => void learnDesktop(id, request, options)} onNotice={setSessionNotice} /> : terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} stripOf={(terminal) => { const environment = environmentOfTab(terminal); return environment && <EnvironmentStrip environment={environment} place={placeOf(terminal)} />; }} leftOutBecause={leftOutBecause} onToggleTarget={(id) => void toggleBroadcastTarget(id)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
-                  <div className="terminal-statusbar"><span><span className="status-square" /> {activeTerminal ? terminalStatus : "no terminal"}</span><span>{!activeTerminal ? null : remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>{settings.appearance.fontSize}px</span><span className="terminal-status-spacer" />{sshNotes(activeTerminal?.reopen?.kind === "ssh" ? activeTerminal.reopen.request.ssh : undefined).map((note) => <span key={note} className="terminal-status-note">{note}</span>)}{activeNativeId && <SessionLogStatus log={sessionLogs.get(activeNativeId)} onStart={() => terminalOutputItems(selectedTerminalId)[0].onSelect()} onStop={() => stopSessionLog(activeNativeId)} onShowFolder={openLogFolder} />}{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>
+                  <StatusBar status={activeTerminal ? terminalStatus : undefined} where={where} terminalOf={activeTerminalInstance} notes={sshNotes(activeTerminal?.reopen?.kind === "ssh" ? activeTerminal.reopen.request.ssh : undefined)} messages={pastMessages.length} onWhere={() => setWhereOpen(true)} onMessages={() => setMessagesOpen(true)}>
+                    {activeNativeId && <SessionLogStatus log={sessionLogs.get(activeNativeId)} onStart={() => terminalOutputItems(selectedTerminalId)[0].onSelect()} onStop={() => stopSessionLog(activeNativeId)} onShowFolder={openLogFolder} />}{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}
+                    <span>v{appVersion}</span>
+                  </StatusBar>
               </section>
               {activeView === "files" && (hasSshSession || isFtp) ? (
                 remoteFiles
@@ -4425,6 +4441,9 @@ function App() {
         ...(isDesktopTab ? [] : ([["previous", -1, "ArrowUp"], ["next", 1, "ArrowDown"]] as const).map(([name, direction, key]) => ({ label: `Go to the ${name} prompt`, hint: formatShortcut(`Mod+${key}`), icon: TerminalIcon, run: () => jumpToPrompt(direction) }))),
         { label: "Run a command on several servers", hint: "SSH", icon: Play, run: () => setRunOnHosts([]) },
         { label: "AI tools", hint: agentSettings.enabled ? "On" : "Off", icon: Bot, run: () => setAgentsOpen(true) },
+        ...(where ? [{ label: "Show who and where", hint: formatShortcut(WHERE_SHORTCUT), icon: Server, run: () => setWhereOpen(true) }] : []),
+        { label: "Recent messages", hint: "This run", icon: CircleHelp, run: () => setMessagesOpen(true) },
+        { label: "Look for a new version", hint: "Settings", icon: Download, run: () => openSettings("updates") },
         { label: "New saved tunnel", hint: "Tunnels", icon: Network, run: () => { setActiveView("tunnels"); setTunnelDraft({ saved: null }); } },
         { label: "Broadcast input", hint: formatShortcut("Mod+Shift+D"), icon: Radio, run: () => { stopBroadcast(); setBroadcastOpen(true); } },
       ]} sessions={savedSessions.map((session) => ({ label: session.name, hint: session.protocol, icon: session.protocol === "LOCAL" ? TerminalIcon : Server, run: () => void openSavedSession(session) }))} onClose={() => setPaletteOpen(false)} onNewTerminal={() => startNewTerminal()} onNewShell={startExplicitShell} onNewWslTerminal={openWslTerminalPicker} onQuickConnect={() => { setQuickConnect({}); setPaletteOpen(false); }} onOpenFiles={openSftpView} onOpenSettings={() => { openSettings(); setPaletteOpen(false); }} onOpenCredentials={() => { setCredentialsOpen(true); setPaletteOpen(false); }} onOpenSnippets={() => { setSnippetsOpen(true); setPaletteOpen(false); }} onOpenMacros={() => { setMacrosOpen(true); setPaletteOpen(false); }} onOpenAudit={() => { setActiveView("audit"); setPaletteOpen(false); }} onToggleSidebar={() => { setSidebarOpen((open) => !open); setPaletteOpen(false); }} onFocusPane={focusPane} onSaveTerminalOutput={() => void saveTerminalOutput()} />}
@@ -4440,9 +4459,11 @@ function App() {
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
       {editingSession && <SessionEditor session={editingSession} sessions={savedSessions} folderMarks={settings.folderMarks} colorSchemes={settings.colorSchemes} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} savedRunWithoutAsking={startupPreapproved(editingSession.id, editingSession.startup_command)} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
-      {settingsOpen && <SettingsDialog settings={settings} look={look} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
+      {settingsOpen && <SettingsDialog settings={settings} initialSection={settingsPage} updates={updates} look={look} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
       {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
+      {whereOpen && activeTerminal && <WhereDialog where={whereOf(activeTerminal, savedOfTab, shownFolder(activeTerminalInstance()))} name={activeTerminal.label} status={activeTerminal.status} environment={environmentOfTab(activeTerminal)} onClose={() => setWhereOpen(false)} />}
+      {messagesOpen && <PastMessages messages={pastMessages} onClose={() => setMessagesOpen(false)} />}
       {historyOpen && <CommandHistory onClose={() => setHistoryOpen(false)} onPaste={(text) => {
         requestTerminalFocus(selectedTerminalId);
         void handleTerminalPaste(selectedTerminalId, nativeTerminalIdsRef.current.get(selectedTerminalId) ?? null, text, settings.general.confirmMultilinePaste);
