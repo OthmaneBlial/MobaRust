@@ -30,7 +30,15 @@ import { terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
 import { clipboardShortcut, formatShortcut, fullScreenShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut, TWO_PANELS_SHORTCUT } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
-import { parseTunnelPort } from "./tunnel-port";
+import { NetworkTools } from "./NetworkTools";
+import { RunOnHosts } from "./RunOnHosts";
+import { AgentRequests } from "./AgentRequests";
+import { AgentsDialog } from "./AgentsDialog";
+import { NO_AGENTS, useAgents } from "./agents";
+import { TunnelEditor, type TunnelDraft } from "./TunnelEditor";
+import { TunnelsView } from "./TunnelsView";
+import { useTunnels } from "./tunnels";
+import { isOpen, targetOf, type PortForward, type SavedTunnel } from "./forwards";
 import { retainOperationHistory } from "./operation-history";
 import { layoutTerminalIds, neighborPane, paneBounds, resizePane, swapWithNextPane, updateLayoutRatio, type ArrowDirection, type SplitPath, type TerminalLayoutNode, type SplitAxis } from "./terminal-layout";
 import { confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
@@ -46,7 +54,6 @@ import { managerOf, SavedLoginsContext, type SavedLogin, withUsername } from "./
 import { showSavedPassword } from "./credentials";
 import { RemoteMonitorView, type MonitoredTerminal } from "./RemoteMonitor";
 import type { MonitoringServer } from "./MonitoringServers";
-import { formatBytes } from "./format";
 import { copyText, readClipboardText } from "./clipboard";
 import { DetachedWindows, type DetachedMessage, type DetachedOptions } from "./detached-windows";
 import { dropHitsPanel } from "./transfer-input";
@@ -122,9 +129,9 @@ import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
 import { useSessionLogs } from "./session-logs";
 import {
+  Bot,
   Activity,
   ArrowDownToLine,
-  ArrowUpFromLine,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -172,6 +179,7 @@ import {
 
 type View = "terminal" | "files" | "tunnels" | "monitor" | "diagnostics" | "transfers" | "audit";
 
+const NO_TUNNELS: SavedTunnel[] = [];
 const NO_MONITORING_SERVERS: MonitoringServer[] = [];
 
 type VaultBackend = "platform" | "portable";
@@ -282,7 +290,7 @@ type SerialConnectResponse = {
   device: string;
 };
 
-type AuditEventKind = "sessionOpened" | "connectionSucceeded" | "connectionFailed" | "disconnected" | "transferCompleted" | "transferFailed";
+type AuditEventKind = "sessionOpened" | "connectionSucceeded" | "connectionFailed" | "disconnected" | "transferCompleted" | "transferFailed" | "commandRun";
 type AuditProtocol = "SSH" | "FTP" | "SFTP" | "SCP" | "RDP" | "VNC" | "TELNET" | "SERIAL" | "LOCAL";
 type AuditEvent = {
   id: string;
@@ -290,22 +298,6 @@ type AuditEvent = {
   kind: AuditEventKind;
   sessionId?: string | null;
   protocol?: AuditProtocol | null;
-};
-
-type TunnelState = "listening" | "running" | "stopping" | "stopped" | "failed";
-
-type SshTunnelEvent = {
-  tunnelId: string;
-  terminalId: string;
-  localHost: string;
-  localPort: number;
-  targetHost: string;
-  targetPort: number;
-  kind: "local" | "dynamic" | "remote";
-  state: TunnelState;
-  connections: number;
-  bytesForwarded: number;
-  error?: string | null;
 };
 
 type TcpCheckResult = {
@@ -942,8 +934,9 @@ function App() {
   const [sftpStatus, setSftpStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [localDropActive, setLocalDropActive] = useState(false);
   const [transfers, setTransfers] = useState<SshTransferEvent[]>([]);
-  const [tunnels, setTunnels] = useState<SshTunnelEvent[]>([]);
-  const [tunnelDraft, setTunnelDraft] = useState<{ kind: "local" | "remote" | "dynamic"; terminalId: string } | null>(null);
+  const [runOnHosts, setRunOnHosts] = useState<string[] | null>(null);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [tunnelDraft, setTunnelDraft] = useState<TunnelDraft | null>(null);
   const remoteDirectoryRequestRef = useRef(0);
   const remoteFileOpenRequestRef = useRef(0);
   const remoteSessionIdRef = useRef<string | null>(null);
@@ -2806,6 +2799,28 @@ function App() {
     }
   }, [askRefusedPassword, connectFtp, connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
 
+  const agentSettings = settings.agents ?? NO_AGENTS;
+  const agents = useAgents({ settings: settings.agents, sessions: savedSessions, connectTimeoutMs: settings.ssh.connectTimeoutMs, onError: setConnectionError });
+  const tunnels = useTunnels({ sessions: savedSessions, tabs: terminalTabs, connectTimeoutMs: settings.ssh.connectTimeoutMs, trustKeys: reviewSavedHostKeys, askRefusedPassword, onError: setConnectionError, onWaiting: setSessionNotice });
+  const savedTunnels = settings.tunnels ?? NO_TUNNELS;
+  const startForward = async (terminalId: string, forward: PortForward, keepIn?: SavedSession) => {
+    await tunnels.startInTab(terminalId, forward);
+    const session = keepIn && savedSessionsRef.current.find(({ id }) => id === keepIn.id);
+    if (!session) return;
+    const ssh = session.options?.ssh;
+    await invoke("session_save", { session: { ...session, options: { ...session.options, ssh: { ...ssh, forwards: [...ssh?.forwards ?? [], { ...forward, auto: true }] } } }, original: session });
+    refreshSavedSessions();
+  };
+  const saveTunnel = async (tunnel: SavedTunnel) => {
+    const known = settingsRef.current.tunnels ?? [];
+    await saveSettingsPart({ tunnels: known.some(({ id }) => id === tunnel.id) ? known.map((item) => item.id === tunnel.id ? tunnel : item) : [...known, tunnel] });
+  };
+  const deleteTunnel = async (tunnel: SavedTunnel) => {
+    if (!await confirmAction(`“${tunnel.forward.name || targetOf(tunnel.forward)}” is deleted. Its session stays.`, "Delete saved tunnel?", "Delete")) return;
+    if (isOpen(tunnels.events.find(({ tunnelId }) => tunnelId === tunnel.id))) await tunnels.stopSaved(tunnel.id);
+    await saveSettingsPart({ tunnels: (settingsRef.current.tunnels ?? []).filter(({ id }) => id !== tunnel.id) }).catch((error) => setConnectionError(String(error)));
+  };
+
   const openingSessionsRef = useRef(new Set<string>());
   const openTabOf = (sessionId: string) => terminalTabsRef.current.find((tab) => (tab.savedId ?? tab.profileId) === sessionId && tab.status !== "closed" && tab.status !== "error");
   const connectConfigSession = useCallback(async (session: SavedSession) => {
@@ -3011,8 +3026,9 @@ function App() {
   }, [openSessionGroup, savedSessions]);
 
   const rememberTabs = useCallback(() => {
-    if (restoreTabs && tabsRestoredRef.current) writeUiPref("lastTabs", JSON.stringify(captureTabs("Last tabs", false).workspace));
-  }, [captureTabs, restoreTabs]);
+    // The tabs close one by one while the app quits.
+    if (restoreTabs && tabsRestoredRef.current && !closing) writeUiPref("lastTabs", JSON.stringify(captureTabs("Last tabs", false).workspace));
+  }, [captureTabs, closing, restoreTabs]);
   useEffect(rememberTabs, [rememberTabs, tabLayouts, terminalTabs]);
 
   useEffect(() => {
@@ -3401,24 +3417,6 @@ function App() {
     }
   }, []);
 
-  const startTunnel = async (request: { bindHost: string; bindPort: number; targetHost?: string; targetPort?: number }) => {
-    if (!tunnelDraft) return;
-    // Keep the dialog attached to the connection chosen when it opened.
-    if (remoteSessionIdRef.current !== tunnelDraft.terminalId) throw new Error("The SSH session changed. Close this dialog and select the intended session.");
-    await invoke(`ssh_start_${tunnelDraft.kind}_forward`, { terminalId: tunnelDraft.terminalId, request });
-    setTunnelDraft(null);
-    setConnectionError(null);
-    setActiveView("tunnels");
-  };
-
-  const cancelTunnel = useCallback(async (tunnelId: string) => {
-    try {
-      await invoke("ssh_cancel_tunnel", { tunnelId });
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, []);
-
   const resolveNetworkHost = useCallback(async () => {
     const host = networkHost.trim();
     const timeoutMs = Number(networkTimeout);
@@ -3693,27 +3691,6 @@ function App() {
       if (!disposed) setAppVersion(version);
     }).catch(() => undefined);
     return () => { disposed = true; };
-  }, []);
-
-  useEffect(() => {
-    if (!IS_TAURI) return;
-    let disposed = false;
-    let unlisten: UnlistenFn | undefined;
-    void listen<SshTunnelEvent>("ssh://tunnel", (event) => {
-      setTunnels((current) => {
-        const next = current.filter((tunnel) => tunnel.tunnelId !== event.payload.tunnelId);
-        return retainOperationHistory([...next, event.payload], (tunnel) => ["stopped", "failed"].includes(tunnel.state), 20);
-      });
-    }).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    }).catch((error) => {
-      if (!disposed) setConnectionError(`SSH tunnel updates are unavailable: ${String(error)}`);
-    });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
   }, []);
 
   useEffect(() => {
@@ -4219,6 +4196,7 @@ function App() {
       return [
         { label: `Open all (${sshCount})`, disabled: sshCount === 0 || groupRunning, onSelect: () => void openSessionGroup(path) },
         { label: "Choose what to open…", disabled: sshCount === 0 || groupRunning, onSelect: () => setGroupPickScope({ path, ids: savedSessions.filter((session) => session.protocol === "SSH" && inFolder(normalizeFolder(session.folder, "Unfiled"), path)).map(({ id }) => id) }) },
+        { label: "Run a command on these…", disabled: sshCount === 0, onSelect: () => setRunOnHosts(savedSessions.filter((session) => session.protocol === "SSH" && inFolder(normalizeFolder(session.folder, "Unfiled"), path)).map((session) => session.id)) },
         { label: "New session here…", onSelect: () => setQuickConnect({ folder: path === "Unfiled" ? undefined : path }) },
         ...(path === "Unfiled" ? [] : [{ label: "New folder inside…", onSelect: () => void createFolder(path) }]),
         { label: "Environment and icon…", onSelect: () => setMarkedFolder(path) },
@@ -4377,7 +4355,8 @@ function App() {
     </>;
   }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
-  const activeTunnelCount = tunnels.filter((tunnel) => !["stopped", "failed"].includes(tunnel.state)).length;
+  const tunnelTab = activeTerminal?.remoteProtocol === "ssh" && remoteSessionId ? { terminalId: remoteSessionId, label: activeTerminal.label, connected: terminalStatus === "connected", session: savedSessions.find(({ id }) => id === activeTerminal.savedId) } : null;
+  const activeTunnelCount = tunnels.events.filter(isOpen).length;
   const sshTerminals = terminalTabs.flatMap(({ id, label, remoteProtocol: protocol, remoteSessionId: sessionId, savedId, status, pinnedLabel, unsaved }): MonitoredTerminal[] => protocol === "ssh" && sessionId ? [{ id, label: savedSessions.find((session) => session.id === savedId)?.name ?? (!pinnedLabel && unsaved?.kind === "ssh" ? `${unsaved.request.username}@${unsaved.request.host}` : label), sessionId, connected: status === "connected" }] : []);
   const isDesktopTab = !hasTerminal(remoteProtocol);
   const listingMatches = remoteListingSessionId === remoteSessionId;
@@ -4526,11 +4505,13 @@ function App() {
           <button className="topbar-command" onClick={() => setPaletteOpen(true)} title="Command palette"><Command size={14} /> Commands <kbd>{formatShortcut(settings.keyboard.commandPalette)}</kbd></button>
           <MenuButton className="topbar-command" label="Tools" items={[
             { label: "Workspaces", onSelect: () => setWorkspacesOpen(true) },
+            { label: "Run a command on several servers…", disabled: savedSessions.every(({ protocol }) => protocol !== "SSH"), onSelect: () => setRunOnHosts([]) },
             { label: "Macros", hint: formatShortcut(settings.keyboard.openMacros), onSelect: () => setMacrosOpen(true) },
             { label: "Snippets", onSelect: () => setSnippetsOpen(true) },
             { label: "Credential vault", onSelect: () => setCredentialsOpen(true) },
             { label: "SSH keys and known hosts", onSelect: () => setKeysOpen(true) },
             { label: "Network diagnostics", onSelect: () => setActiveView("diagnostics") },
+            { label: "AI tools", onSelect: () => setAgentsOpen(true) },
             { label: "Audit history", onSelect: () => setActiveView("audit") },
             { label: "Full screen", hint: formatShortcut(fullScreenShortcut()), onSelect: toggleFullScreen },
             ...(navigator.platform.includes("Win") ? [{ label: "PowerShell as administrator…", onSelect: () => void openAdministratorShell() }] : []),
@@ -4706,8 +4687,9 @@ function App() {
               </section>
               {activeView === "files" && (hasSshSession || isFtp) ? (
                 remoteFiles
-              ) : activeView === "tunnels" && remoteSessionId && remoteProtocol === "ssh" ? (
-                <TunnelView tunnels={tunnels} onNewTunnel={() => setTunnelDraft({ kind: "local", terminalId: remoteSessionId })} onNewDynamicForward={() => setTunnelDraft({ kind: "dynamic", terminalId: remoteSessionId })} onNewRemoteForward={() => setTunnelDraft({ kind: "remote", terminalId: remoteSessionId })} onCancelTunnel={cancelTunnel} />
+              ) : activeView === "tunnels" ? (
+                <TunnelsView manager={tunnels} saved={savedTunnels} sessions={savedSessions} tab={tunnelTab} labelOf={(terminalId) => terminalTabs.find((tab) => tab.remoteSessionId === terminalId)?.label} environmentOf={(session) => environmentOf(session, settings.folderMarks)}
+                  onNew={() => tunnelTab && setTunnelDraft(tunnelTab)} onNewSaved={(saved) => setTunnelDraft({ saved })} onEditSession={setEditingSession} onDelete={(tunnel) => void deleteTunnel(tunnel)} />
               ) : activeView === "monitor" && sshTerminals.length > 0 ? (
                 <RemoteMonitorView terminals={sshTerminals} servers={settings.monitoringServers ?? NO_MONITORING_SERVERS} onServersChange={saveMonitoringServers} currentId={selectedTerminalId} onOpenTerminal={showTerminalTab} />
               ) : activeView === "transfers" ? (
@@ -4758,12 +4740,20 @@ function App() {
         ] : []),
         ...(isDesktopTab ? [] : [{ label: "Command history", hint: formatShortcut("Mod+Shift+H"), icon: History, run: () => setHistoryOpen(true) }]),
         ...(isDesktopTab ? [] : ([["previous", -1, "ArrowUp"], ["next", 1, "ArrowDown"]] as const).map(([name, direction, key]) => ({ label: `Go to the ${name} prompt`, hint: formatShortcut(`Mod+${key}`), icon: TerminalIcon, run: () => jumpToPrompt(direction) }))),
+        { label: "Run a command on several servers", hint: "SSH", icon: Play, run: () => setRunOnHosts([]) },
+        { label: "AI tools", hint: agentSettings.enabled ? "On" : "Off", icon: Bot, run: () => setAgentsOpen(true) },
+        { label: "New saved tunnel", hint: "Tunnels", icon: Network, run: () => { setActiveView("tunnels"); setTunnelDraft({ saved: null }); } },
         { label: "Broadcast input", hint: formatShortcut("Mod+Shift+D"), icon: Radio, run: () => { stopBroadcast(); setBroadcastOpen(true); } },
       ]} sessions={savedSessions.map((session) => ({ label: session.name, hint: session.protocol, icon: session.protocol === "LOCAL" ? TerminalIcon : Server, run: () => void openSavedSession(session) }))} onClose={() => setPaletteOpen(false)} onNewTerminal={() => startNewTerminal()} onNewShell={startExplicitShell} onNewWslTerminal={openWslTerminalPicker} onQuickConnect={() => { setQuickConnect({}); setPaletteOpen(false); }} onOpenFiles={openSftpView} onOpenSettings={() => { openSettings(); setPaletteOpen(false); }} onOpenCredentials={() => { setCredentialsOpen(true); setPaletteOpen(false); }} onOpenSnippets={() => { setSnippetsOpen(true); setPaletteOpen(false); }} onOpenMacros={() => { setMacrosOpen(true); setPaletteOpen(false); }} onOpenAudit={() => { setActiveView("audit"); setPaletteOpen(false); }} onToggleSidebar={() => { setSidebarOpen((open) => !open); setPaletteOpen(false); }} onFocusPane={focusPane} onSaveTerminalOutput={() => void saveTerminalOutput()} />}
       {tipsOpen && <TipsDialog onClose={closeTips} onBroadcast={() => { closeTips(); setBroadcastOpen(true); }} />}
       {helpOpen && <HelpModal keyboard={settings.keyboard} onClose={() => setHelpOpen(false)} />}
       {quickConnect && <QuickConnectDialog preset={quickConnect} folders={remoteFolders.map(({ path }) => path)} error={connectionError} onClose={() => { setQuickConnect(null); setConnectionError(null); }} onSubmit={submitConnection} />}
-      {tunnelDraft && <TunnelDialog kind={tunnelDraft.kind} onClose={() => setTunnelDraft(null)} onStart={startTunnel} />}
+      <AgentRequests manager={agents} settings={agentSettings} onSettings={(next) => void saveSettingsPart({ agents: next }).catch((error) => setConnectionError(`Settings could not be saved: ${String(error)}`))} />
+      {agentsOpen && <AgentsDialog manager={agents} settings={agentSettings} sessions={savedSessions} environmentOf={(session) => environmentOf(session, settings.folderMarks)} onSettings={(next) => saveSettingsPart({ agents: next })}
+        onExport={async (suggestedName, text) => { await invoke<boolean>("local_export_text", { suggestedName, text }); }} onClose={() => setAgentsOpen(false)} />}
+      {runOnHosts && <RunOnHosts sessions={savedSessions} preselect={runOnHosts} snippets={snippets} connectTimeoutMs={settings.ssh.connectTimeoutMs} environmentOf={(session) => environmentOf(session, settings.folderMarks)}
+        onRan={(sessionId) => recordAudit("commandRun", "SSH", sessionId)} onExport={async (suggestedName, text) => { await invoke<boolean>("local_export_text", { suggestedName, text }); }} onClose={() => setRunOnHosts(null)} />}
+      {tunnelDraft && <TunnelEditor draft={tunnelDraft} tunnels={savedTunnels} sessions={savedSessions} onStart={startForward} onSave={saveTunnel} onClose={() => setTunnelDraft(null)} />}
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
       {editingSession && <SessionEditor session={editingSession} folderMarks={settings.folderMarks} colorSchemes={settings.colorSchemes} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} savedRunWithoutAsking={startupPreapproved(editingSession.id, editingSession.startup_command)} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
@@ -5001,66 +4991,8 @@ function auditEventLabel(kind: AuditEventKind): string {
   if (kind === "connectionFailed") return "Connection failed";
   if (kind === "disconnected") return "Disconnected";
   if (kind === "transferCompleted") return "Transfer completed";
+  if (kind === "commandRun") return "Command run on several servers";
   return "Transfer failed";
-}
-
-function TunnelDialog({ kind, onClose, onStart }: { kind: "local" | "remote" | "dynamic"; onClose: () => void; onStart: (request: { bindHost: string; bindPort: number; targetHost?: string; targetPort?: number }) => Promise<void> }) {
-  const [bindHost, setBindHost] = useState("127.0.0.1");
-  const [bindPort, setBindPort] = useState("0");
-  const [targetHost, setTargetHost] = useState("127.0.0.1");
-  const [targetPort, setTargetPort] = useState(kind === "remote" ? "3000" : "5432");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const title = kind === "dynamic" ? "New SOCKS5 proxy" : `New ${kind} forward`;
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    const listener = parseTunnelPort(bindPort, true);
-    const target = kind === "dynamic" ? undefined : parseTunnelPort(targetPort, false);
-    if (!bindHost.trim() || listener == null || (kind !== "dynamic" && (!targetHost.trim() || target == null))) {
-      setError("Enter a bind host and port 0–65535. A target requires a host and port 1–65535.");
-      return;
-    }
-    setBusy(true); setError(null);
-    try { await onStart({ bindHost: bindHost.trim(), bindPort: listener, ...(kind === "dynamic" ? {} : { targetHost: targetHost.trim(), targetPort: target! }) }); }
-    catch (failure) { setError(String(failure)); }
-    finally { setBusy(false); }
-  };
-  return <Modal label={title} onClose={() => { if (!busy) onClose(); }}>
-    <form className="quick-connect" onSubmit={(event) => void submit(event)}>
-      <div className="session-editor-heading"><div><span className="eyebrow">SSH / PORT FORWARDING</span><h2>{title}</h2><p>{kind === "remote" ? "Listen on the SSH server and reach a service from this computer." : kind === "dynamic" ? "Create a local SOCKS5 listener through this SSH session." : "Listen on this computer and reach a service from the SSH server."}</p></div><button type="button" className="icon-button" aria-label="Close tunnel dialog" disabled={busy} onClick={onClose}><X size={17} /></button></div>
-      <div className="quick-connect-grid">
-        <label>{kind === "remote" ? "Remote" : "Local"} bind host<input data-initial-focus required value={bindHost} onChange={(event) => setBindHost(event.target.value)} /></label>
-        <label>Bind port (0 = automatic)<input required inputMode="numeric" value={bindPort} onChange={(event) => setBindPort(event.target.value)} /></label>
-        {kind !== "dynamic" && <><label>{kind === "remote" ? "Local" : "Remote"} target host<input required value={targetHost} onChange={(event) => setTargetHost(event.target.value)} /></label><label>Target port<input required inputMode="numeric" value={targetPort} onChange={(event) => setTargetPort(event.target.value)} /></label></>}
-      </div>
-      <p className="quick-connect-hint">Loopback is the default. Choose a broader bind address only when you intend to expose the listener.</p>
-      {error && <p role="alert" className="connection-error">{error}</p>}
-      <div className="session-editor-footer"><span>Bound to the selected SSH connection</span><div><button type="button" className="outline-button" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Starting…" : "Start tunnel"}</button></div></div>
-    </form>
-  </Modal>;
-}
-
-function TunnelView({ tunnels, onNewTunnel, onNewDynamicForward, onNewRemoteForward, onCancelTunnel }: { tunnels: SshTunnelEvent[]; onNewTunnel: () => void; onNewDynamicForward: () => void; onNewRemoteForward: () => void; onCancelTunnel: (tunnelId: string) => void }) {
-  return <section className="tunnel-view" aria-label="SSH tunnel manager">
-    <div className="tunnel-view-toolbar">
-      <div><span className="eyebrow">SSH / PORT FORWARDING</span><strong>Port forwarding</strong><p>Choose the direction explicitly. Listeners stay bounded and every tunnel can be stopped.</p></div>
-      <div className="tunnel-view-actions"><button className="outline-button" onClick={onNewDynamicForward}><Network size={14} /> New SOCKS5 proxy</button><button className="outline-button" onClick={onNewRemoteForward}><ArrowUpFromLine size={14} /> New remote forward</button><button className="primary-button" onClick={onNewTunnel}><Plus size={14} /> New local forward</button></div>
-    </div>
-    <div className="tunnel-view-meta"><span>{tunnels.length} recent tunnel{tunnels.length === 1 ? "" : "s"}</span><span className="remote-files-safe"><ShieldCheck size={13} /> Native direct-tcpip · max 16 clients</span></div>
-    {tunnels.length === 0 ? <div className="tunnel-empty"><Network size={19} /><strong>No tunnels yet</strong><span>Create a local, remote, or SOCKS5 tunnel through this SSH session.</span><div className="tunnel-empty-actions"><button className="outline-button" onClick={onNewTunnel}><Plus size={14} /> Create local forward</button><button className="outline-button" onClick={onNewRemoteForward}><ArrowUpFromLine size={14} /> Create remote forward</button><button className="outline-button" onClick={onNewDynamicForward}><Network size={14} /> Create SOCKS5 proxy</button></div></div> : <div className="tunnel-list">{tunnels.slice().reverse().map((tunnel) => {
-      const active = !["stopped", "failed"].includes(tunnel.state);
-      const stateIcon = tunnel.state === "failed" ? <CircleX size={15} /> : tunnel.state === "stopped" ? <CheckCircle2 size={15} /> : <LoaderCircle className={active ? "spin" : ""} size={15} />;
-      const remote = tunnel.kind === "remote";
-      const dynamic = tunnel.kind === "dynamic";
-      return <article className={`tunnel-row tunnel-${tunnel.state}`} key={tunnel.tunnelId}>
-        <div className="tunnel-row-icon">{stateIcon}</div>
-        <div className="tunnel-row-copy"><div className="tunnel-endpoints"><strong>{tunnel.localHost}:{tunnel.localPort}</strong><span>{remote ? "⇢" : "→"}</span><strong>{dynamic ? "SOCKS5" : `${tunnel.targetHost}:${tunnel.targetPort}`}</strong></div><small>{remote ? "remote listener → local target" : dynamic ? "local SOCKS5 proxy" : "local listener → remote target"} · {tunnel.state} · {tunnel.connections} connection{tunnel.connections === 1 ? "" : "s"} · {formatBytes(tunnel.bytesForwarded)} forwarded</small>{tunnel.error && <small className="tunnel-error">{tunnel.error}</small>}</div>
-        {active && <button className="transfer-cancel" onClick={() => onCancelTunnel(tunnel.tunnelId)} aria-label="Stop tunnel" title="Stop tunnel"><CircleX size={14} /></button>}
-      </article>;
-    })}</div>}
-    <div className="tunnel-view-note">Local forwarding listens only on the bind address you choose. The remote target is resolved from the SSH server, and tunnel output is not interpreted as terminal HTML.</div>
-  </section>;
 }
 
 function NetworkDiagnosticsView({ host, port, timeout, status, addresses, result, fingerprint, error, scanId, scanStatus, scanStart, scanEnd, scanConcurrency, scanScanned, scanTotal, scanResults, diagnosticKind, diagnosticStatus, pingResult, tracerouteResult, traceMaxHops, onHostChange, onPortChange, onTimeoutChange, onTraceMaxHopsChange, onResolve, onCheckTcp, onInspectFingerprint, onPing, onTraceroute, onCancelDiagnostic, onScanStartChange, onScanEndChange, onScanConcurrencyChange, onStartScan, onCancelScan }: {
@@ -5130,14 +5062,14 @@ function NetworkDiagnosticsView({ host, port, timeout, status, addresses, result
       <div className="diagnostics-scan-fields"><label>Start port<input inputMode="numeric" pattern="[0-9]+" value={scanStart} onChange={(event) => onScanStartChange(event.target.value)} disabled={scanActive} /></label><label>End port<input inputMode="numeric" pattern="[0-9]+" value={scanEnd} onChange={(event) => onScanEndChange(event.target.value)} disabled={scanActive} /></label><label>Concurrency<input inputMode="numeric" pattern="[0-9]+" value={scanConcurrency} onChange={(event) => onScanConcurrencyChange(event.target.value)} disabled={scanActive} /></label><div className="diagnostics-scan-action">{scanActive ? <button className="outline-button" onClick={onCancelScan}><CircleX size={14} /> Cancel scan</button> : <button className="primary-button" onClick={onStartScan}><Search size={14} /> Start bounded scan</button>}</div></div>
       {(scanStatus !== "idle" || scanResults.length > 0) && <div className="diagnostics-scan-progress"><div className="diagnostics-progress-label"><span>{scanId ? `Scan ${scanId.slice(0, 8)}` : "Scan"}</span><strong>{scanScanned}/{scanTotal || "—"} · {scanProgress}%</strong></div><div className="diagnostics-progress-track"><span style={{ width: `${scanProgress}%` }} /></div><div className="diagnostics-open-results">{scanResults.length > 0 ? scanResults.filter((item) => item.status === "open").map((item) => <code key={item.port}>{item.port} open</code>) : <span>No open ports reported yet.</span>}</div></div>}
     </section>
+    <NetworkTools />
     <div className="diagnostics-note"><ShieldCheck size={14} /><span>Safety boundary: target, range, hop limit, concurrency, timeout, and action are explicit. SSH key inspection uses no credentials, agent, personal key, or known_hosts file; results are diagnostics only.</span></div>
   </section>;
 }
 
-function EmptyProtocolView({ view, onAction }: { view: "files" | "tunnels" | "monitor"; onAction?: () => void }) {
+function EmptyProtocolView({ view, onAction }: { view: "files" | "monitor"; onAction?: () => void }) {
   const isFiles = view === "files";
-  const isMonitor = view === "monitor";
-  return <section className="empty-protocol"><div className="empty-protocol-art"><div className="empty-ring ring-one" /><div className="empty-ring ring-two" />{isFiles ? <Folder size={24} /> : isMonitor ? <Gauge size={24} /> : <Network size={24} />}</div><h2>{isFiles ? "Open an SSH session to browse files" : isMonitor ? "Connect an SSH session to inspect it" : "No tunnels are active"}</h2><p>{isFiles ? "Connect to a server and its files appear here and beside the terminal." : isMonitor ? "See load, memory and disk use once you are connected." : "Connect to a server, then forward a port through it."}</p>{onAction && <button className="outline-button" onClick={onAction}><Network size={14} /> New connection</button>}</section>;
+  return <section className="empty-protocol"><div className="empty-protocol-art"><div className="empty-ring ring-one" /><div className="empty-ring ring-two" />{isFiles ? <Folder size={24} /> : <Gauge size={24} />}</div><h2>{isFiles ? "Open an SSH session to browse files" : "Connect an SSH session to inspect it"}</h2><p>{isFiles ? "Connect to a server and its files appear here and beside the terminal." : "See load, memory and disk use once you are connected."}</p>{onAction && <button className="outline-button" onClick={onAction}><Network size={14} /> New connection</button>}</section>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

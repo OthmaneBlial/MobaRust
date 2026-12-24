@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::forwards::{MAX_SAVED_TUNNELS, SavedTunnel};
 use crate::{
-    ColorScheme, FileSettings, FolderMarks, HighlightSettings, LoggingSettings, Workspace,
+    AgentSettings, ColorScheme, FileSettings, FolderMarks, HighlightSettings, LoggingSettings,
+    Workspace,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +230,12 @@ pub struct AppSettings {
     pub folder_marks: BTreeMap<String, FolderMarks>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<Workspace>,
+    /// Tunnels that run without a tab.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tunnels: Vec<SavedTunnel>,
+    /// AI tools on this computer. Off by default.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub agents: AgentSettings,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -309,8 +317,12 @@ pub enum SettingsValidationError {
     InvalidInterfaceSize,
     #[error("a folder has marks that are not valid")]
     InvalidFolderMarks,
+    #[error("the list of AI tools is not valid")]
+    InvalidAgentTool,
     #[error("a workspace needs a name and between 1 and 100 tabs")]
     InvalidWorkspace,
+    #[error("{0}")]
+    InvalidTunnel(&'static str),
     #[error("only 20 monitoring servers can be saved")]
     TooManyMonitoringServers,
     #[error("{0}")]
@@ -343,11 +355,23 @@ impl AppSettings {
         {
             return Err(SettingsValidationError::InvalidFolderMarks);
         }
+        if !self.agents.is_valid() {
+            return Err(SettingsValidationError::InvalidAgentTool);
+        }
         if self.workspaces.len() > Workspace::MAX
             || !self.workspaces.iter().all(Workspace::is_valid)
         {
             return Err(SettingsValidationError::InvalidWorkspace);
         }
+        if self.tunnels.len() > MAX_SAVED_TUNNELS {
+            return Err(SettingsValidationError::InvalidTunnel(
+                "there can be up to 200 saved tunnels",
+            ));
+        }
+        self.tunnels
+            .iter()
+            .try_for_each(SavedTunnel::validate)
+            .map_err(SettingsValidationError::InvalidTunnel)?;
         if !(100..=100_000).contains(&self.terminal.scrollback_lines) {
             return Err(SettingsValidationError::InvalidScrollback);
         }

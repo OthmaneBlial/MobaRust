@@ -1,9 +1,11 @@
 //! Protocol-neutral primitives shared by the MobaRust desktop shell and future
 //! SSH/SFTP adapters. Secrets intentionally never appear in these types.
 
+mod agents;
 pub mod audit;
 pub mod color_scheme;
 pub mod files;
+mod forwards;
 mod ftp;
 pub mod highlight;
 pub mod lifecycle;
@@ -21,9 +23,11 @@ pub mod terminal;
 pub mod transfer;
 mod workspace;
 
+pub use agents::{AgentSettings, AgentTool, MAX_AGENT_TOOLS};
 pub use audit::{AuditEvent, AuditEventKind};
 pub use color_scheme::ColorScheme;
 pub use files::{FileConflict, FileSettings};
+pub use forwards::{ForwardKind, MAX_FORWARDS, PortForward, SavedTunnel};
 pub use ftp::{FtpOptions, FtpSecurity};
 pub use highlight::{HighlightSet, HighlightSettings};
 pub use lifecycle::{ConnectionEvent, ConnectionLifecycle, ConnectionState, TransitionError};
@@ -32,7 +36,7 @@ pub use r#macro::{
     MAX_MACRO_ACTIONS, MAX_MACRO_TEXT_BYTES, MAX_MACRO_WAIT_MILLISECONDS, MacroAction,
     MacroApprovalPolicy, MacroKey, MacroRecord, MacroValidationError,
 };
-pub use marks::{EnvironmentColor, FolderMarks, SessionEnvironment};
+pub use marks::{EnvironmentColor, FolderMarks, SessionEnvironment, environment_of};
 pub use options::SessionOptions;
 pub use screen_text::{ScreenLine, ScreenText, html_style_sheet};
 pub use session::{

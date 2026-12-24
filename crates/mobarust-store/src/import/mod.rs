@@ -15,8 +15,8 @@ use mobarust_core::session::{
     DEFAULT_REMOTE_DESKTOP_RECONNECT_ATTEMPTS, DEFAULT_REMOTE_DESKTOP_RECONNECT_ENABLED,
 };
 use mobarust_core::{
-    DEFAULT_VNC_QUALITY, FtpOptions, JumpHostRecord, Protocol, Proxy, RemoteDesktopProfile,
-    SerialProfile, SessionRecord, TelnetProfile,
+    DEFAULT_VNC_QUALITY, FtpOptions, JumpHostRecord, PortForward, Protocol, Proxy,
+    RemoteDesktopProfile, SerialProfile, SessionRecord, TelnetProfile,
 };
 
 use crate::mobaxterm::{
@@ -55,6 +55,7 @@ struct Found {
     gateway: Option<(String, u16, String)>,
     proxy: Option<Proxy>,
     compression: bool,
+    forwards: Vec<PortForward>,
     agent_forwarding: bool,
     serial: Option<SerialProfile>,
     terminal: String,
@@ -303,6 +304,7 @@ fn build(
                 .filter(|seconds| (1..=3_600).contains(seconds));
             session.options.ssh.proxy = found.proxy.take();
             session.options.ssh.compression = found.compression;
+            session.options.ssh.forwards = found.forwards;
             session.options.ssh.agent_forwarding = found.agent_forwarding;
             let gateway = match &found.through {
                 Some(path) => Some(gateways.get(path).cloned().ok_or_else(|| {
@@ -413,6 +415,7 @@ mod tests {
             [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\web%20one]\r\n\
             \"HostName\"=\"ops@web.example\"\r\n\"Protocol\"=\"ssh\"\r\n\"PortNumber\"=dword:000008ae\r\n\
             \"PublicKeyFile\"=\"C:\\\\Keys\\\\web.ppk\"\r\n\"Compression\"=dword:00000001\r\n\
+             \"PortForwardings\"=\"L8080=db:5432,4D1080=,R90=broken\"\r\n\
             \"ProxyMethod\"=dword:00000002\r\n\"ProxyHost\"=\"proxy.example\"\r\n\"ProxyPort\"=dword:00000438\r\n\"ProxyPassword\"=\"hunter2\"\r\n\r\n\
             [HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\switch]\r\n\
             \"HostName\"=\"10.0.0.2\"\r\n\"Protocol\"=\"telnet\"\r\n\"PortNumber\"=dword:00000017\r\n\r\n\
@@ -424,6 +427,20 @@ mod tests {
         assert_eq!(web.hostname, "web.example");
         assert_eq!((web.port, web.username.as_deref()), (2222, Some("ops")));
         assert!(web.options.ssh.compression);
+        let ports: Vec<_> = web
+            .options
+            .ssh
+            .forwards
+            .iter()
+            .map(|forward| forward.bind_port)
+            .collect();
+        assert_eq!(ports, [8080, 1080]);
+        assert!(
+            web.notes
+                .as_deref()
+                .unwrap_or_default()
+                .contains("not imported: R90=broken")
+        );
         assert!(
             matches!(&web.options.ssh.proxy, Some(Proxy::Socks5(server)) if server.host == "proxy.example" && server.port == 1080)
         );

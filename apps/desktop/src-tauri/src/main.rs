@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod admin_shell;
+mod agents;
 mod appearance;
 mod bitwarden;
 mod clipboard;
@@ -15,6 +16,7 @@ mod logging;
 mod macos_quit;
 mod monitoring_servers;
 mod network;
+mod network_tools;
 mod password_managers;
 mod private_files;
 mod programs;
@@ -2086,6 +2088,30 @@ struct SshConnectFailure {
 }
 
 impl SshConnectFailure {
+    /// Remembers what the message has to name, before the request is used up.
+    fn explainer(request: &SshConnectRequest) -> impl FnOnce(SshManagerError) -> Self + use<> {
+        // With jump hosts the refused password may be another one.
+        let credential = match &request.auth {
+            ssh::SshAuthRequest::Password { credential_id }
+            | ssh::SshAuthRequest::KeyboardInteractive { credential_id }
+                if request.jump_hosts.is_empty() =>
+            {
+                Some(credential_id.clone())
+            }
+            _ => None,
+        };
+        let untrusted_target = (request.known_hosts_path.is_none()
+            && request.pinned_fingerprint.is_none())
+        .then(|| (request.host.clone(), request.port));
+        let untrusted_jumps: Vec<_> = request
+            .jump_hosts
+            .iter()
+            .filter(|jump| jump.known_hosts_path.is_none() && jump.pinned_fingerprint.is_none())
+            .map(|jump| (jump.host.clone(), jump.port))
+            .collect();
+        move |error| Self::new(error, credential, untrusted_target, &untrusted_jumps)
+    }
+
     fn new(
         error: SshManagerError,
         credential: Option<String>,
@@ -2143,31 +2169,11 @@ async fn ssh_connect(
     auth_events: tauri::ipc::Channel<ssh::SshAuthEvent>,
 ) -> Result<ssh::SshConnectResponse, SshConnectFailure> {
     let vault: Arc<dyn CredentialLookup> = Arc::new(vault.inner().clone());
-    // With jump hosts the refused password may be another one.
-    let credential = match &request.auth {
-        ssh::SshAuthRequest::Password { credential_id }
-        | ssh::SshAuthRequest::KeyboardInteractive { credential_id }
-            if request.jump_hosts.is_empty() =>
-        {
-            Some(credential_id.clone())
-        }
-        _ => None,
-    };
-    let untrusted_target = (request.known_hosts_path.is_none()
-        && request.pinned_fingerprint.is_none())
-    .then(|| (request.host.clone(), request.port));
-    let untrusted_jumps: Vec<_> = request
-        .jump_hosts
-        .iter()
-        .filter(|jump| jump.known_hosts_path.is_none() && jump.pinned_fingerprint.is_none())
-        .map(|jump| (jump.host.clone(), jump.port))
-        .collect();
+    let explain = SshConnectFailure::explainer(&request);
     manager
         .connect(app, vault, request, auth_events)
         .await
-        .map_err(|error| {
-            SshConnectFailure::new(error, credential, untrusted_target, &untrusted_jumps)
-        })
+        .map_err(explain)
 }
 
 #[tauri::command]
@@ -2999,7 +3005,7 @@ fn cli_message(argument: Option<&str>) -> Option<String> {
     match argument {
         Some("--version") => Some(format!("MobaRust {}", env!("CARGO_PKG_VERSION"))),
         Some("--help") => {
-            Some("MobaRust desktop application\n  -p <path>            Keep settings and data in this folder\n  --open-group <name>  Open every SSH session of a folder\n  --version            Print the version and exit".to_owned())
+            Some("MobaRust desktop application\n  -p <path>            Keep settings and data in this folder\n  --open-group <name>  Open every SSH session of a folder\n  mcp --client <id>    Answer an AI tool; see Tools, AI tools\n  --version            Print the version and exit".to_owned())
         }
         _ => None,
     }
@@ -3086,6 +3092,17 @@ fn remote_editor_set_open(
         .set_open(open)
 }
 
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
+/// The folder the app uses, for a program that starts without it.
+fn data_dir_without_app(named: Option<PathBuf>) -> Option<PathBuf> {
+    named
+        .or_else(|| detect_portable_data_dir(std::env::var_os("APPIMAGE")))
+        .or_else(|| Some(dirs::data_local_dir()?.join(&context().config().identifier)))
+}
+
 fn main() {
     if let Some(message) = cli_message(std::env::args().nth(1).as_deref()) {
         println!("{message}");
@@ -3104,6 +3121,11 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|argument| argument == "mcp") {
+        let data_dir = data_dir_without_app(data_dir_argument);
+        std::process::exit(agents::bridge::main(&arguments[1..], data_dir));
+    }
     #[cfg(target_os = "macos")]
     if let Err(error) = std::env::current_exe().and_then(|path| check_ui_lab_environment(&path)) {
         eprintln!("{error}");
@@ -3185,6 +3207,7 @@ fn main() {
             let appimage = app.env().appimage;
             #[cfg(not(target_os = "linux"))]
             let appimage = None;
+            let named_data_dir = data_dir_argument.is_some();
             let portable_dir = data_dir_argument.or_else(|| detect_portable_data_dir(appimage));
             app.manage(
                 portable_dir
@@ -3250,6 +3273,7 @@ fn main() {
             app.manage(Mutex::new(macros));
             app.manage(Mutex::new(audit));
             app.manage(RemoteDesktopManager::default());
+            app.manage(agents::Agents::new(app.handle(), data_dir, named_data_dir));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -3344,6 +3368,17 @@ fn main() {
             network_diagnostic_cancel,
             network_scan_start,
             network_scan_cancel,
+            agents::agents_overview,
+            agents::agents_sync,
+            agents::agents_setup,
+            agents::agents_grant,
+            agents::agents_revoke,
+            agents::agents_stop,
+            agents::agents_history,
+            agents::agents_answer,
+            network_tools::network_wake,
+            network_tools::network_dns_records,
+            network_tools::network_certificates,
             remote_desktop_start,
             remote_desktop_framebuffer,
             remote_desktop_key,
@@ -3402,6 +3437,9 @@ fn main() {
             ssh_start_dynamic_forward,
             ssh_start_remote_forward,
             ssh_cancel_tunnel,
+            ssh::saved_tunnels::ssh_open_tunnel,
+            ssh::run_command::ssh_run_command,
+            ssh::run_command::ssh_cancel_command,
             telnet_connect,
             telnet_write,
             telnet_resize,
@@ -3432,7 +3470,7 @@ fn main() {
             terminal_resize,
             terminal_close
         ])
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("error while building MobaRust");
     desktop.run(move |app, event| match event {
         // A terminal in its own window closes alone; only the main window quits.

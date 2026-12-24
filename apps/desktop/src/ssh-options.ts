@@ -1,3 +1,5 @@
+import type { PortForward } from "./forwards";
+
 /** What an SSH session asks for beyond address and sign-in, as `SshOptions` in the core knows it. */
 export type SshOptions = {
   proxy?: Proxy | null;
@@ -7,6 +9,7 @@ export type SshOptions = {
   x11_limited?: boolean;
   start?: ShellStart;
   files?: "always" | "never";
+  forwards?: PortForward[];
 };
 
 export const SHELL_STARTS = {

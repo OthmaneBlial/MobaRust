@@ -102,7 +102,8 @@ The terminal explains when the local display is unavailable.
 
 Choose **Import OpenSSH config** in the sidebar and enter an explicit config
 path. The importer supports host aliases, host names, users, ports, identity
-file references and keepalive intervals. A `ProxyCommand` that needs no shell
+file references, keepalive intervals and port forwards. An imported forward that other
+computers could reach does not start by itself. A `ProxyCommand` that needs no shell
 comes along too and asks before it runs. A `ProxyJump` alias needs a matching
 saved SSH profile for each hop. Review any skipped hosts and unsupported
 directives after import.
@@ -129,8 +130,8 @@ finds duplicates and counts passwords without reading them.
 | SecureCRT | **Tools → Export Settings** as `.xml`, or the folder `Config/Sessions` |
 | A spreadsheet | A `.csv` file whose first line names the columns: `name`, `host`, and if you like `protocol`, `port`, `username`, `folder`, `tags`, `notes` |
 
-PuTTY keys in the `.ppk` format work as they are. Tunnels, scripts, colors and fonts
-are not imported. **Manage → Export as CSV** writes the list back for a spreadsheet,
+PuTTY keys in the `.ppk` format work as they are. Port forwards of PuTTY sessions come
+along. SecureCRT port forwards, scripts, colors and fonts are not imported. **Manage → Export as CSV** writes the list back for a spreadsheet,
 without passwords.
 
 To see the hosts of `~/.ssh/config` without importing them, choose **Manage → Show the

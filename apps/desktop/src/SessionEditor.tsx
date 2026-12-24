@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, Copy, ShieldCheck, Star, X } from "lucide-react";
+import { ForwardList } from "./ForwardFields";
+import { cleanForward } from "./forwards";
 import { FtpFields } from "./FtpSession";
 import { PasswordPicker } from "./PasswordPicker";
 import { DialogSections } from "./DialogSections";
@@ -136,7 +138,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
     let ssh = options.ssh;
     if (isSsh) {
       try {
-        ssh = { ...ssh, proxy: proxyFromDraft(proxy), x11_limited: x11?.limited || undefined };
+        ssh = { ...ssh, proxy: proxyFromDraft(proxy), x11_limited: x11?.limited || undefined, forwards: ssh?.forwards?.map(cleanForward) };
       } catch (error) {
         setFormError(error instanceof Error ? error.message : "The proxy is invalid.");
         return;
@@ -410,6 +412,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
           ...(isSsh || session.protocol === "TELNET" || session.protocol === "SERIAL" ? [{ id: "sign-in", label: "Sign-in", content: isSsh ? signIn : steps }] : []),
           ...(usesTerminal ? [{ id: "terminal", label: "Terminal", content: terminal }] : []),
           ...(isSsh ? [{ id: "connection", label: "Connection", content: connection }] : []),
+          ...(isSsh ? [{ id: "tunnels", label: "Tunnels", content: <ForwardList forwards={options.ssh?.forwards ?? []} onChange={(forwards) => changeOptions({ ssh: { ...options.ssh, forwards: forwards.length ? forwards : undefined } })} /> }] : []),
           ...(isFtp ? [{ id: "connection", label: "Connection", content: ftp }] : []),
           ...(isRemoteDesktop ? [{ id: "desktop", label: "Remote desktop", content: desktop }] : []),
         ]} />

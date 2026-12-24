@@ -12,9 +12,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mobarust_core::{
-    AppSettings, AuditEvent, AuditEventKind, AuthMethod, MAX_SERVER_ALIVE_INTERVAL_SECONDS,
-    MAX_SSH_JUMP_HOSTS, MacroRecord, Protocol, Proxy, SessionId, SessionOptions, SessionRecord,
-    SnippetRecord, SshOptions, split_simple_command,
+    AppSettings, AuditEvent, AuditEventKind, AuthMethod, ForwardKind, MAX_FORWARDS,
+    MAX_SERVER_ALIVE_INTERVAL_SECONDS, MAX_SSH_JUMP_HOSTS, MacroRecord, PortForward, Protocol,
+    Proxy, SessionId, SessionOptions, SessionRecord, SnippetRecord, SshOptions,
+    split_simple_command,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -711,6 +712,8 @@ impl SettingsStore {
             saved_logins: own.saved_logins,
             folder_marks: own.folder_marks,
             workspaces: own.workspaces,
+            tunnels: own.tunnels,
+            agents: own.agents,
             ..AppSettings::default()
         })
     }
@@ -721,7 +724,11 @@ impl SettingsStore {
     pub fn export_json(&self) -> Result<String, StoreError> {
         serde_json::to_string_pretty(&SettingsFile {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
-            settings: self.settings.clone(),
+            settings: AppSettings {
+                // The ids belong to the tools of this computer.
+                agents: Default::default(),
+                ..self.settings.clone()
+            },
         })
         .map_err(StoreError::SettingsEncode)
     }
@@ -746,6 +753,8 @@ impl SettingsStore {
             });
         }
         let mut settings = file.settings;
+        // A file from somewhere else must not let a program in.
+        settings.agents = self.settings.agents.clone();
         // The color schemes the user already has are not replaced.
         let imported: HashSet<_> = settings.color_schemes.iter().map(|s| s.id).collect();
         let kept = self.settings.color_schemes.iter().cloned();
@@ -1409,6 +1418,9 @@ fn parse_openssh_config(contents: &str) -> (Vec<OpenSshHostBlock>, Vec<String>) 
                 | "proxyjump"
                 | "proxycommand"
                 | "serveraliveinterval"
+                | "localforward"
+                | "remoteforward"
+                | "dynamicforward"
         ) {
             // The quotes in a command belong to its words.
             let value = if directive == "proxycommand" {
@@ -1502,28 +1514,26 @@ fn strip_openssh_comment(line: &str) -> &str {
     line
 }
 
+fn host_block_matches(block: &OpenSshHostBlock, alias: &str) -> bool {
+    let mut matched = false;
+    for pattern in &block.patterns {
+        match pattern.strip_prefix('!') {
+            Some(pattern) if host_pattern_matches(pattern, alias) => return false,
+            Some(_) => {}
+            None => matched |= host_pattern_matches(pattern, alias),
+        }
+    }
+    matched
+}
+
 fn effective_options(blocks: &[OpenSshHostBlock], alias: &str) -> BTreeMap<String, String> {
     let mut options = BTreeMap::new();
-    for block in blocks {
-        let mut matched = false;
-        let mut excluded = false;
-        for pattern in &block.patterns {
-            let (negated, pattern) = pattern
-                .strip_prefix('!')
-                .map_or((false, pattern.as_str()), |pattern| (true, pattern));
-            if host_pattern_matches(pattern, alias) {
-                if negated {
-                    excluded = true;
-                    break;
-                }
-                matched = true;
-            }
-        }
-        if matched && !excluded {
-            for (key, value) in &block.options {
-                options.entry(key.clone()).or_insert_with(|| value.clone());
-            }
-        }
+    for (key, value) in blocks
+        .iter()
+        .filter(|block| host_block_matches(block, alias))
+        .flat_map(|block| &block.options)
+    {
+        options.entry(key.clone()).or_insert_with(|| value.clone());
     }
     options
 }
@@ -1571,6 +1581,27 @@ fn host_pattern_matches(pattern: &str, host: &str) -> bool {
         pattern_index += 1;
     }
     pattern_index == pattern.len()
+}
+
+/// Unlike other options, forwards of all matching blocks count. One with a
+/// socket file or without a target on the server's side is left out.
+fn openssh_forwards(blocks: &[OpenSshHostBlock], alias: &str) -> Vec<PortForward> {
+    blocks
+        .iter()
+        .filter(|block| host_block_matches(block, alias))
+        .flat_map(|block| &block.options)
+        .filter_map(|(directive, value)| {
+            let kind = match directive.as_str() {
+                "localforward" => ForwardKind::Local,
+                "remoteforward" => ForwardKind::Remote,
+                "dynamicforward" => ForwardKind::Dynamic,
+                _ => return None,
+            };
+            let mut words = value.split_whitespace();
+            PortForward::from_config(kind, words.next()?, words.next())
+        })
+        .take(MAX_FORWARDS)
+        .collect()
 }
 
 /// The hosts of an OpenSSH configuration as sessions. The same host has the
@@ -1649,6 +1680,7 @@ pub fn read_openssh_sessions(path: &Path) -> Result<OpenSshImportReport, StoreEr
             .get("serveraliveinterval")
             .and_then(|interval| interval.parse::<u64>().ok())
             .filter(|seconds| *seconds <= MAX_SERVER_ALIVE_INTERVAL_SECONDS);
+        let forwards = openssh_forwards(&blocks, alias);
         let digest = Sha256::digest(format!("{}\n{alias}", path.display()));
         let session = SessionRecord {
             id: SessionId::from_bytes(std::array::from_fn(|index| digest[index])),
@@ -1682,6 +1714,7 @@ pub fn read_openssh_sessions(path: &Path) -> Result<OpenSshImportReport, StoreEr
             options: SessionOptions {
                 ssh: SshOptions {
                     proxy,
+                    forwards,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -3082,6 +3115,21 @@ mod tests {
         assert!(super::host_pattern_matches("prod", "prod"));
         assert!(!super::host_pattern_matches("prod", "production"));
         assert!(super::host_pattern_matches("*", "staging"));
+    }
+
+    #[test]
+    fn openssh_forwards_of_every_matching_block_count() {
+        let (blocks, _) = super::parse_openssh_config(
+            "Host web\n  LocalForward 8080 db:5432\n  LocalForward /tmp/s db:1\nHost *\n  DynamicForward *:1080\n",
+        );
+        let forwards = super::openssh_forwards(&blocks, "web");
+        assert_eq!(
+            forwards
+                .iter()
+                .map(|forward| (forward.bind_port, forward.auto))
+                .collect::<Vec<_>>(),
+            [(8080, true), (1080, false)]
+        );
     }
 
     #[test]

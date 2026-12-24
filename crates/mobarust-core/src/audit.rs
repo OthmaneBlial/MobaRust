@@ -21,6 +21,7 @@ pub enum AuditEventKind {
     Disconnected,
     TransferCompleted,
     TransferFailed,
+    CommandRun,
 }
 
 /// A deliberately narrow, secret-free audit record.

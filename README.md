@@ -58,7 +58,10 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Copy and paste as you like** | With a right click, a middle click, or Ctrl+C and Ctrl+V. The menu has both too. |
 | **Paste safely** | See pasted lines before they are sent, with hidden characters named. Edit or remove lines first. |
 | **Keep a log** | Write every terminal, or only the servers you choose, to a text or HTML file. Off until you turn it on. |
-| **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. |
+| **Forward ports** | Local, remote and SOCKS5 tunnels, with jump hosts. Keep them in a session, or on their own so that they start with the app. |
+| **Run a command everywhere** | See the exact command and servers first, try one, then the rest. Equal results are grouped, and the differences are shown. |
+| **Let an AI tool help** | Claude Code, OpenCode and others can ask for a command on a server you allowed for a while. You see each command and decide. Off by default, never for production. [Set it up](docs/ai-tools.md) |
+| **Check the network** | Ping, traceroute, ports, DNS records, TLS certificates, Wake-on-LAN and a subnet calculator. |
 | **Connect through a proxy** | SOCKS5, HTTP, or a program such as `cloudflared`, also before a jump host. |
 | **SSH keys and known hosts** | See, create and copy keys, and add one to a server you are connected to. Find and remove known servers. |
 | **SSH certificates and agent** | Uses `<key>-cert.pub` next to a key and shows who it is for and until when. Can forward the agent to a server, off by default. |

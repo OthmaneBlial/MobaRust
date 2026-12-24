@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::forwards::{MAX_FORWARDS, PortForward};
+
 const MAX_ARGUMENTS: usize = 64;
 const MAX_COMMAND_BYTES: usize = 8 * 1024;
 
@@ -29,6 +31,9 @@ pub struct SshOptions {
     /// Files beside the terminal. Without a choice the settings decide.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<FilesPanel>,
+    /// Port forwards of the session.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<PortForward>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +114,10 @@ impl SshOptions {
 
     /// What is wrong, in words for the user.
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.forwards.len() > MAX_FORWARDS {
+            return Err("a session can have up to 32 port forwards");
+        }
+        self.forwards.iter().try_for_each(PortForward::validate)?;
         self.proxy.as_ref().map_or(Ok(()), Proxy::validate)
     }
 }

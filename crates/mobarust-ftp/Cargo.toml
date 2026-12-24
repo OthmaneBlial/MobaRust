@@ -10,8 +10,8 @@ description = "FTP and FTPS file access with checked certificates for MobaRust"
 [dependencies]
 chrono.workspace = true
 mobarust-core = { path = "../mobarust-core" }
+mobarust-tls = { path = "../mobarust-tls" }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rustls-platform-verifier = "0.7"
 sha2.workspace = true
 # "deprecated" is only its name for TLS from the first byte, which old servers need.
 suppaftp = { version = "13.1", default-features = false, features = ["tokio-rustls-aws-lc-rs", "deprecated"] }

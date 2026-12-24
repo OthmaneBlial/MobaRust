@@ -122,6 +122,8 @@ pub enum SshError {
     OldAlgorithms(&'static str),
     #[error("MobaRust and the server have no {0} in common. The server offers: {1}")]
     NoCommonAlgorithm(&'static str, String),
+    #[error("the server does not run single commands")]
+    CommandRefused,
     #[error(
         "The server did not confirm the new key. Its authorized_keys file may not be writable, or it is not a Unix server."
     )]
@@ -1084,6 +1086,8 @@ pub struct SshConnection {
     disconnect_guard: AsyncMutex<()>,
     parent: Option<Arc<SshConnection>>,
     forwarded_channels: AsyncMutex<mpsc::Receiver<SshForwardedChannel>>,
+    parked_channels: Mutex<std::collections::VecDeque<SshForwardedChannel>>,
+    parked_channel: tokio::sync::Notify,
     x11_channels: AsyncMutex<mpsc::Receiver<SshX11Channel>>,
     x11: Option<X11ForwardingOptions>,
     x11_cookie: String,
@@ -1225,6 +1229,17 @@ const NESTED_MONITOR_TIMEOUT: Duration = Duration::from_secs(12);
 const MONITORING_CHECKS_SCRIPT: &[u8] = include_bytes!("monitoring_checks.sh");
 const MONITORING_CHECKS_OUTPUT_LIMIT: usize = 512 * 1024;
 const MONITORING_CHECKS_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// What a command wrote and how it ended.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CommandOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub exit_status: Option<u32>,
+    pub signal: Option<String>,
+    pub truncated: bool,
+    pub timed_out: bool,
+}
 
 struct RemoteCommandOutput {
     stdout: Vec<u8>,
@@ -1594,6 +1609,8 @@ impl SshConnection {
             disconnect_guard: AsyncMutex::new(()),
             parent,
             forwarded_channels: AsyncMutex::new(forwarded_channels),
+            parked_channels: Mutex::default(),
+            parked_channel: tokio::sync::Notify::new(),
             x11_channels: AsyncMutex::new(x11_channels),
             x11,
             x11_cookie: Uuid::new_v4().simple().to_string(),
@@ -1866,6 +1883,70 @@ impl SshConnection {
         } else {
             Err(SshError::InstallKey)
         }
+    }
+
+    /// Runs one command without a terminal and without input. Keeps the first
+    /// `output_limit` bytes, and what arrived until `limit`.
+    pub async fn run_command(
+        &self,
+        command: &str,
+        output_limit: usize,
+        limit: Duration,
+        stop: impl Future<Output = ()>,
+    ) -> Result<CommandOutput, SshError> {
+        let mut output = CommandOutput::default();
+        let end = async {
+            tokio::select! {
+                () = tokio::time::sleep(limit) => true,
+                () = stop => false,
+            }
+        };
+        tokio::pin!(end);
+        let start = async {
+            let channel = self.handle.channel_open_session().await?;
+            channel.exec(true, command).await?;
+            channel.eof().await?;
+            Ok(channel)
+        };
+        let mut channel = tokio::select! {
+            channel = start => channel.map_err(SshError::Channel)?,
+            late = &mut end => {
+                output.timed_out = late;
+                return Ok(output);
+            }
+        };
+        let mut room = output_limit;
+        loop {
+            let message = tokio::select! {
+                message = channel.wait() => message,
+                late = &mut end => {
+                    // Without a terminal the server goes on with it when the line ends.
+                    let _ = channel.signal(russh::Sig::TERM).await;
+                    output.timed_out = late;
+                    break;
+                }
+            };
+            let (data, target) = match &message {
+                Some(ChannelMsg::Data { data }) => (data, &mut output.stdout),
+                Some(ChannelMsg::ExtendedData { data, .. }) => (data, &mut output.stderr),
+                Some(ChannelMsg::ExitStatus { exit_status }) => {
+                    output.exit_status = Some(*exit_status);
+                    continue;
+                }
+                Some(ChannelMsg::ExitSignal { signal_name, .. }) => {
+                    output.signal = Some(format!("{signal_name:?}"));
+                    continue;
+                }
+                Some(ChannelMsg::Failure) => return Err(SshError::CommandRefused),
+                Some(ChannelMsg::Close) | None => break,
+                Some(_) => continue,
+            };
+            let kept = data.len().min(room);
+            target.extend_from_slice(&data[..kept]);
+            room -= kept;
+            output.truncated |= kept < data.len();
+        }
+        Ok(output)
     }
 
     async fn exec_bounded(
@@ -2264,6 +2345,51 @@ impl SshConnection {
 
     pub async fn next_forwarded_channel(&self) -> Option<SshForwardedChannel> {
         self.forwarded_channels.lock().await.recv().await
+    }
+
+    /// The next channel for one listening port of the server. Channels for the
+    /// other listeners of this connection wait until those ask for them.
+    /// Returns `None` when the connection ended.
+    pub async fn next_forwarded_channel_on(&self, port: u16) -> Option<SshForwardedChannel> {
+        loop {
+            let mut parked = std::pin::pin!(self.parked_channel.notified());
+            parked.as_mut().enable();
+            {
+                let mut channels = self.parked_channels.lock().ok()?;
+                if let Some(index) = channels
+                    .iter()
+                    .position(|channel| channel.connected_port == u32::from(port))
+                {
+                    return channels.remove(index);
+                }
+            }
+            let next = tokio::select! {
+                () = &mut parked => continue,
+                next = self.next_forwarded_channel() => next?,
+            };
+            if next.connected_port == u32::from(port) {
+                return Some(next);
+            }
+            let mut channels = self.parked_channels.lock().ok()?;
+            // Nobody asked for the oldest one. Its listener is gone.
+            if channels.len() >= MAX_QUEUED_FORWARDED_CHANNELS {
+                channels.pop_front();
+            }
+            channels.push_back(next);
+            drop(channels);
+            self.parked_channel.notify_waiters();
+        }
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.handle.is_closed()
+    }
+
+    /// Returns when this connection is gone. An idle one has no other sign of it.
+    pub async fn closed(&self) {
+        while !self.handle.is_closed() {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
     }
 
     pub fn x11_display(&self) -> Option<X11Display> {

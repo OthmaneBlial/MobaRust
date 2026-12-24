@@ -297,6 +297,8 @@ pub struct SshTunnelResponse {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum TunnelState {
+    /// Only for saved tunnels, which have no tab that would say it.
+    Reconnecting,
     Listening,
     Running,
     Stopping,
@@ -488,6 +490,10 @@ pub enum SshManagerError {
     Closed,
     #[error("invalid SSH request: {0}")]
     InvalidRequest(String),
+    #[error("{0}")]
+    Listener(String),
+    #[error("stopped before it finished")]
+    Cancelled,
     #[error(transparent)]
     Transport(#[from] SshError),
     #[error(transparent)]
@@ -500,8 +506,8 @@ pub enum SshManagerError {
 pub struct SshManager {
     sessions: Arc<Mutex<HashMap<String, SessionState>>>,
     transfers: Arc<Mutex<HashMap<String, TransferControl>>>,
+    runs: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
     tunnels: Arc<Mutex<HashMap<String, TunnelControl>>>,
-    remote_forwards: Arc<Mutex<HashMap<String, String>>>,
     transfer_slots: Arc<Semaphore>,
     shutdown: watch::Sender<bool>,
     network: watch::Sender<()>,
@@ -513,8 +519,8 @@ impl Default for SshManager {
         Self {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             transfers: Arc::new(Mutex::new(HashMap::new())),
+            runs: Arc::default(),
             tunnels: Arc::new(Mutex::new(HashMap::new())),
-            remote_forwards: Arc::new(Mutex::new(HashMap::new())),
             transfer_slots: Arc::new(Semaphore::new(3)),
             shutdown: watch::channel(false).0,
             network: watch::channel(()).0,
@@ -664,17 +670,26 @@ struct TunnelControl {
     cancel: watch::Sender<bool>,
 }
 
-#[cfg(not(test))]
-type TunnelListener = TcpListener;
-#[cfg(test)]
+/// Shared, so that a saved tunnel keeps its port while it reconnects.
 type TunnelListener = Arc<TcpListener>;
 
 async fn bind_tunnel_listener(host: &str, port: u16) -> std::io::Result<TunnelListener> {
-    let listener = TcpListener::bind((host, port)).await?;
-    // Tests can observe the original listener's lifetime even if its port is reused.
-    #[cfg(test)]
-    let listener = Arc::new(listener);
-    Ok(listener)
+    TcpListener::bind((host, port)).await.map(Arc::new)
+}
+
+fn listener_error(host: &str, port: u16, error: &std::io::Error) -> SshManagerError {
+    SshManagerError::Listener(match error.kind() {
+        std::io::ErrorKind::AddrInUse => {
+            format!("Port {port} on {host} is already in use by another program or tunnel.")
+        }
+        std::io::ErrorKind::PermissionDenied => format!(
+            "This account may not listen on port {port}. Ports below 1024 often need more rights."
+        ),
+        std::io::ErrorKind::AddrNotAvailable => {
+            format!("{host} is not an address of this computer.")
+        }
+        _ => format!("Could not listen on {host}:{port}: {error}"),
+    })
 }
 
 struct LocalForwardJob {
@@ -1453,11 +1468,7 @@ impl SshManager {
         let sender = self.sender(&terminal_id)?;
         let listener = bind_tunnel_listener(&bind_host, request.bind_port)
             .await
-            .map_err(|error| {
-                SshManagerError::InvalidRequest(format!(
-                    "could not bind local tunnel listener: {error}"
-                ))
-            })?;
+            .map_err(|error| listener_error(&bind_host, request.bind_port, &error))?;
         let local_port = listener
             .local_addr()
             .map_err(|error| SshManagerError::InvalidRequest(error.to_string()))?
@@ -1527,9 +1538,7 @@ impl SshManager {
         let sender = self.sender(&terminal_id)?;
         let listener = bind_tunnel_listener(&bind_host, request.bind_port)
             .await
-            .map_err(|error| {
-                SshManagerError::InvalidRequest(format!("could not bind SOCKS listener: {error}"))
-            })?;
+            .map_err(|error| listener_error(&bind_host, request.bind_port, &error))?;
         let local_port = listener
             .local_addr()
             .map_err(|error| SshManagerError::InvalidRequest(error.to_string()))?
@@ -1586,35 +1595,10 @@ impl SshManager {
         let sender = self.sender(&terminal_id)?;
         let permit = Self::reserve_command(&sender)?;
         let tunnel_id = Uuid::new_v4().to_string();
-        {
-            let mut remote_forwards = self
-                .remote_forwards
-                .lock()
-                .map_err(|_| SshManagerError::Closed)?;
-            if remote_forwards.contains_key(&terminal_id) {
-                return Err(SshManagerError::InvalidRequest(
-                    "only one remote forward can be active per SSH session".into(),
-                ));
-            }
-            remote_forwards.insert(terminal_id.clone(), tunnel_id.clone());
-        }
-
         let (cancel, cancel_receiver) = watch::channel(false);
         {
-            let mut tunnels = match self.tunnels.lock() {
-                Ok(tunnels) => tunnels,
-                Err(_) => {
-                    if let Ok(mut remote_forwards) = self.remote_forwards.lock() {
-                        remote_forwards.remove(&terminal_id);
-                    }
-                    return Err(SshManagerError::Closed);
-                }
-            };
-            if let Err(error) = self.ensure_current_sender(&terminal_id, &sender) {
-                drop(tunnels);
-                self.finish_tunnel(&tunnel_id);
-                return Err(error);
-            }
+            let mut tunnels = self.tunnels.lock().map_err(|_| SshManagerError::Closed)?;
+            self.ensure_current_sender(&terminal_id, &sender)?;
             tunnels.insert(
                 tunnel_id.clone(),
                 TunnelControl {
@@ -2045,9 +2029,6 @@ impl SshManager {
     fn finish_tunnel(&self, tunnel_id: &str) {
         if let Ok(mut tunnels) = self.tunnels.lock() {
             tunnels.remove(tunnel_id);
-        }
-        if let Ok(mut remote_forwards) = self.remote_forwards.lock() {
-            remote_forwards.retain(|_, active_tunnel_id| active_tunnel_id != tunnel_id);
         }
     }
 
@@ -2881,6 +2862,12 @@ async fn run_shell_operation(
         }
     }
 }
+
+#[path = "run_command.rs"]
+pub mod run_command;
+
+#[path = "saved_tunnels.rs"]
+pub mod saved_tunnels;
 
 #[path = "ftp_session.rs"]
 pub(crate) mod ftp;
@@ -3729,7 +3716,7 @@ async fn run_remote_forward(
                     }
                 }
             }
-            forwarded = connection.next_forwarded_channel() => {
+            forwarded = connection.next_forwarded_channel_on(remote_port) => {
                 match forwarded {
                     Some(channel) => {
                         if workers.len() >= MAX_CONNECTIONS {
@@ -5370,7 +5357,6 @@ mod tests {
         .await;
         assert!(manager.transfers.lock().unwrap().is_empty());
         assert!(manager.tunnels.lock().unwrap().is_empty());
-        assert!(manager.remote_forwards.lock().unwrap().is_empty());
         assert_eq!(commands.len(), COMMAND_CAPACITY);
 
         // Terminal input keeps backpressure rather than dropping keystrokes.
@@ -5875,11 +5861,6 @@ mod tests {
                 cancel,
             },
         );
-        manager
-            .remote_forwards
-            .lock()
-            .unwrap()
-            .insert("closing".into(), "queued-remote".into());
         let (reply, remote_response) = oneshot::channel();
         assert!(
             sender
@@ -5978,7 +5959,6 @@ mod tests {
         assert_eq!(editor_response.await.unwrap().unwrap_err(), reason);
         assert!(manager.transfers.lock().unwrap().is_empty());
         assert!(manager.tunnels.lock().unwrap().is_empty());
-        assert!(manager.remote_forwards.lock().unwrap().is_empty());
         for listener in listeners {
             assert!(
                 listener.upgrade().is_none(),

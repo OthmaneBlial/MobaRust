@@ -10,6 +10,7 @@ members = [
   "crates/mobarust-ftp",
   "crates/mobarust-serial",
   "crates/mobarust-network",
+  "crates/mobarust-tls",
   "apps/desktop/src-tauri",
   "xtask",
 ]

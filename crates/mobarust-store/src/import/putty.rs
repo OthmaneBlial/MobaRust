@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use mobarust_core::{Protocol, Proxy, ProxyServer};
+use mobarust_core::{ForwardKind, PortForward, Protocol, Proxy, ProxyServer};
 
 use super::{Found, Reading, serial_profile};
 
@@ -83,6 +83,23 @@ fn decode_name(name: &str) -> String {
     String::from_utf8_lossy(&text).into_owned()
 }
 
+/// `L8080=host:80`, `R…` or `D1080`, perhaps after the version of IP.
+fn forward(entry: &str) -> Option<PortForward> {
+    let entry = entry.strip_prefix(['4', '6']).unwrap_or(entry);
+    let (listen, target) = entry.split_once('=').unwrap_or((entry, ""));
+    let kind = match listen.get(..1)? {
+        "L" => ForwardKind::Local,
+        "R" => ForwardKind::Remote,
+        "D" => ForwardKind::Dynamic,
+        _ => return None,
+    };
+    PortForward::from_config(
+        kind,
+        &listen[1..],
+        Some(target).filter(|text| !text.is_empty()),
+    )
+}
+
 fn add(name: String, values: &Values, reading: &mut Reading) {
     let text = |key: &str| values.get(key).map(String::as_str).unwrap_or_default();
     let number = |key: &str| text(key).trim().parse::<u32>().unwrap_or_default();
@@ -144,11 +161,14 @@ fn add(name: String, values: &Values, reading: &mut Reading) {
             return;
         }
     };
-    if !text("PortForwardings").is_empty() {
-        found.notes.push(format!(
-            "PuTTY tunnels, not imported: {}",
-            text("PortForwardings")
-        ));
+    for entry in text("PortForwardings").split(',').map(str::trim) {
+        match forward(entry) {
+            _ if entry.is_empty() => {}
+            Some(forward) => found.forwards.push(forward),
+            None => found
+                .notes
+                .push(format!("PuTTY tunnel, not imported: {entry}")),
+        }
     }
     let server = || {
         port("ProxyPort").map(|port| ProxyServer {

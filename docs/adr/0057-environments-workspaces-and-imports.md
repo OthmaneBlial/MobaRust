@@ -48,5 +48,5 @@ Sessions could come only from MobaXterm and OpenSSH.
   older version refuses settings with fields it does not know, as before.
 - A session reached through the SSH config group has no saved host key. MobaRust asks
   about it once for each start, until the host is saved as a session.
-- SecureCRT and PuTTY tunnels, scripts and terminal colors are not imported. The preview
-  names what was left out.
+- SecureCRT tunnels, and the scripts and terminal colors of SecureCRT and PuTTY, are not
+  imported. The preview names what was left out.

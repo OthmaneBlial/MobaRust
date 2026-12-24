@@ -1,6 +1,10 @@
 //! What a user puts on sessions and folders to tell them apart.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+use crate::SessionRecord;
 
 /// Where a session belongs, such as production.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +53,31 @@ pub struct FolderMarks {
     pub environment: Option<SessionEnvironment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+}
+
+/// The environment of a session: its own, or that of the closest folder.
+pub fn environment_of<'a>(
+    session: &'a SessionRecord,
+    marks: &'a BTreeMap<String, FolderMarks>,
+) -> Option<&'a SessionEnvironment> {
+    let around = || {
+        let mut folder = session.folder.as_deref().unwrap_or("Unfiled");
+        loop {
+            if let Some(found) = marks
+                .get(folder)
+                .and_then(|marks| marks.environment.as_ref())
+            {
+                return Some(found);
+            }
+            folder = folder.rsplit_once('/')?.0;
+        }
+    };
+    session
+        .options
+        .environment
+        .as_ref()
+        .or_else(around)
+        .filter(|environment| !environment.label.is_empty())
 }
 
 impl FolderMarks {

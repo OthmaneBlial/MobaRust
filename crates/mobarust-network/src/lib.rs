@@ -4,6 +4,9 @@
 //! scan has an explicit host, an explicit bounded port range, a timeout, and a
 //! cancellation receiver. Tests use loopback listeners only.
 
+mod dns;
+mod wake;
+
 use std::io;
 use std::net::IpAddr;
 use std::process::{Output, Stdio};
@@ -17,6 +20,9 @@ use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
+
+pub use dns::{DnsRecord, lookup_records};
+pub use wake::wake;
 
 const MAX_PORTS_PER_SCAN: u16 = 4096;
 const MAX_CONCURRENCY: usize = 128;
@@ -43,6 +49,12 @@ pub enum NetworkDiagnosticError {
     Process,
     #[error("network diagnostic output exceeded the safety limit")]
     OutputTooLarge,
+    #[error("the hardware address has six pairs of digits, for example 00:1A:2B:3C:4D:5E")]
+    InvalidMac,
+    #[error("the packet could not be sent: {0}")]
+    Send(io::Error),
+    #[error("the DNS server did not answer the question: {0}")]
+    Lookup(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

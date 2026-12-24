@@ -609,11 +609,6 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
             let mut port = None;
             let mut listener_owner = None;
             let command = if kind.starts_with("remote") {
-                manager
-                    .remote_forwards
-                    .lock()
-                    .unwrap()
-                    .insert("fixture".into(), kind.into());
                 SshCommand::StartRemoteForward {
                     job: RemoteForwardJob {
                         tunnel_id: kind.into(),
@@ -756,7 +751,6 @@ async fn tunnel_workers_are_owned_and_joined_before_transport_cleanup() {
                 .await;
             assert!(workers.is_empty());
             assert!(manager.tunnels.lock().unwrap().is_empty());
-            assert!(manager.remote_forwards.lock().unwrap().is_empty());
             if let Some(client) = &mut client {
                 let mut closed = Vec::new();
                 tokio::time::timeout(Duration::from_secs(2), client.take(11).read_to_end(&mut closed)).await

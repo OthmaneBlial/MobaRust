@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { requestFromSavedSession, type SshConnectRequest } from "./connection-requests";
+import { forwardKey, isOpen, type PortForward, type SavedTunnel, type SshTunnelEvent } from "./forwards";
+import { hostKeyOwner, type ObservedHostKey } from "./host-key-trust";
+import { retainOperationHistory } from "./operation-history";
+import { IS_TAURI } from "./runtime";
+import type { SavedSession } from "./saved-session";
+import type { SshAuthEvent } from "./ssh-authentication";
+import { settingsCommand } from "./settings-model";
+import { proxyProgram } from "./ssh-options";
+import { confirmSessionStartup } from "./text-prompt";
+import { preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
+import type { WorkspaceTerminal } from "./workspace-terminal";
+
+const without = <T,>(record: Record<string, T>, id: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
+
+export type SignInQuestion = Extract<SshAuthEvent, { event: "challenge" }>;
+type Failure = { message: string; refusedCredential?: string; observedHostKey?: ObservedHostKey };
+type Started = { tunnelId: string; bindHost: string; bindPort: number };
+
+/** Only what the connection needs. Without a shell the rest has no use. */
+export function connectionOnly({ host, port, username, auth, knownHostsPath, pinnedFingerprint, serverAliveInterval, jumpHosts, ssh, cols, rows }: SshConnectRequest): SshConnectRequest {
+  return { host, port, username, auth, knownHostsPath, pinnedFingerprint, serverAliveInterval, jumpHosts, ssh: ssh && { proxy: ssh.proxy, compression: ssh.compression, old_algorithms: ssh.old_algorithms }, cols, rows };
+}
+
+const forwardRequest = ({ kind, bind_host, bind_port, target_host, target_port }: PortForward) => ({ bindHost: bind_host, bindPort: bind_port, ...kind !== "dynamic" && { targetHost: target_host, targetPort: target_port } });
+
+export type Tunnels = ReturnType<typeof useTunnels>;
+
+/** Every open tunnel: the ones of a tab and the saved ones, which have a connection of their own. */
+export function useTunnels({ sessions, tabs, connectTimeoutMs, trustKeys, askRefusedPassword, onError, onWaiting }: {
+  sessions: SavedSession[];
+  tabs: WorkspaceTerminal[];
+  connectTimeoutMs: number;
+  /** Shows new host keys and saves the accepted ones. */
+  trustKeys: (reviews: Array<{ key: ObservedHostKey; sessions: SavedSession[] }>) => Promise<boolean>;
+  askRefusedPassword: (credentialId: string, host: string) => Promise<boolean>;
+  onError: (message: string) => void;
+  /** A tunnel that started by itself needs the user. */
+  onWaiting: (message: string) => void;
+}) {
+  const [events, setEvents] = useState<SshTunnelEvent[]>([]);
+  const [starting, setStarting] = useState<ReadonlySet<string>>(new Set());
+  const [failures, setFailures] = useState<Record<string, string>>({});
+  const [questions, setQuestions] = useState<Record<string, SignInQuestion>>({});
+  /** Tab and forward → the tunnel that runs it. */
+  const [ofTab, setOfTab] = useState<Record<string, string>>({});
+  const current = useRef({ sessions, tabs, events, ofTab, connectTimeoutMs });
+  useEffect(() => { current.current = { sessions, tabs, events, ofTab, connectTimeoutMs }; });
+
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const listening = listen<SshTunnelEvent>("ssh://tunnel", ({ payload }) => {
+      setEvents((known) => retainOperationHistory([...known.filter(({ tunnelId }) => tunnelId !== payload.tunnelId), payload], (event) => !isOpen(event), 20));
+      if (!payload.terminalId) setFailures((known) => payload.state === "failed" ? { ...known, [payload.tunnelId]: payload.error ?? "It stopped." } : without(known, payload.tunnelId));
+    });
+    listening.catch((error) => onError(`SSH tunnel updates are unavailable: ${String(error)}`));
+    return () => { void listening.then((stop) => stop()).catch(() => undefined); };
+  }, [onError]);
+
+  const mark = useCallback((id: string, busy: boolean, failure?: string) => {
+    setStarting((known) => { const next = new Set(known); if (busy) next.add(id); else next.delete(id); return next; });
+    setFailures((known) => failure ? { ...known, [id]: failure } : without(known, id));
+  }, []);
+
+  const stop = useCallback((tunnelId: string) => invoke("ssh_cancel_tunnel", { tunnelId }).catch((error) => onError(String(error))), [onError]);
+
+  // Saved tunnels.
+  const stopped = useRef(new Set<string>());
+  const startSaved = useCallback(async (tunnel: SavedTunnel, byUser = true) => {
+    const { id } = tunnel;
+    stopped.current.delete(id);
+    mark(id, true);
+    const authEvents = new Channel<SshAuthEvent>();
+    authEvents.onmessage = (event) => {
+      if (event.event === "challenge" && !byUser) onWaiting(`The tunnel “${tunnel.forward.name || targetOfSession(tunnel, current.current.sessions)}” waits for your sign-in.`);
+      setQuestions((known) => event.event === "challenge" ? { ...known, [id]: event } : known[id]?.requestId === event.requestId ? without(known, id) : known);
+    };
+    try {
+      let catalog = current.current.sessions;
+      if (!byUser) catalog = (await invoke<{ sessions: SavedSession[] }>("session_list")).sessions;
+      for (;;) {
+        const session = catalog.find((candidate) => candidate.id === tunnel.session);
+        if (!session) throw new Error("Its session was deleted. Edit the tunnel and choose another one.");
+        const request = requestFromSavedSession(session, catalog);
+        if (!request) throw new Error(`“${session.name}” has no user name or sign-in. Edit the session first.`);
+        const program = proxyProgram(request);
+        if (program && !startupPreapproved(proxyApproval(session.id), program)) {
+          if (!byUser) throw new Error("The proxy command of its session was not reviewed yet. Press Start to see it.");
+          if (!await confirmSessionStartup(program, "", undefined, `Run this program on your computer to connect to ${request.host}?`, "Review proxy command")) return mark(id, false);
+          preapproveStartup(proxyApproval(session.id), program);
+        }
+        try {
+          await invoke("ssh_open_tunnel", { authEvents, request: { id, forward: tunnel.forward, request: { ...connectionOnly(request), reconnectAttempts: tunnel.reconnects, connectTimeoutMs: current.current.connectTimeoutMs } } });
+          return mark(id, false);
+        } catch (error) {
+          const failure: Failure = error && typeof error === "object" && "message" in error ? error as Failure : { message: String(error) };
+          if (stopped.current.has(id)) return mark(id, false);
+          const key = failure.observedHostKey;
+          const owner = key && hostKeyOwner(key, session, catalog);
+          if (!byUser && (owner || failure.refusedCredential)) throw new Error(owner ? "This server is new here. Press Start to check its key." : failure.message);
+          if (failure.refusedCredential && await askRefusedPassword(failure.refusedCredential, request.host)) continue;
+          if (!owner || !await trustKeys([{ key, sessions: [owner] }])) throw new Error(failure.message);
+          catalog = (await invoke<{ sessions: SavedSession[] }>("session_list")).sessions;
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      mark(id, false, message);
+      if (!byUser) onWaiting(`The tunnel “${tunnel.forward.name || targetOfSession(tunnel, current.current.sessions)}” did not start. ${message}`);
+    }
+  }, [askRefusedPassword, mark, onWaiting, trustKeys]);
+  const stopSaved = useCallback((id: string) => { stopped.current.add(id); return stop(id); }, [stop]);
+
+  const startedWithApp = useRef(false);
+  useEffect(() => {
+    if (!IS_TAURI || startedWithApp.current) return;
+    startedWithApp.current = true;
+    void settingsCommand("settings_get").then(({ tunnels }) => {
+      for (const tunnel of tunnels ?? []) if (tunnel.startWithApp) void startSaved(tunnel, false);
+    }).catch(() => undefined); // The app says that the settings did not load.
+  }, [startSaved]);
+
+  const answer = useCallback((id: string, question: SignInQuestion, responses: string[] | null) => {
+    setQuestions((known) => without(known, id));
+    return invoke("ssh_authentication_answer", { requestId: question.requestId, responses })
+      // Without an answer the tunnel would ask again at the next try.
+      .then(() => responses ? undefined : stopSaved(id))
+      .catch((error) => onError(String(error)));
+  }, [onError, stopSaved]);
+
+  // Forwards of a tab.
+  /** The forwards each connected tab should have; a lost line starts them again. */
+  const wanted = useRef(new Map<string, PortForward[]>());
+  const startInTab = useCallback(async (terminalId: string, forward: PortForward) => {
+    const slot = `${terminalId} ${forwardKey(forward)}`;
+    wanted.current.set(terminalId, [...(wanted.current.get(terminalId) ?? []).filter((other) => forwardKey(other) !== forwardKey(forward)), forward]);
+    mark(slot, true);
+    try {
+      const started = await invoke<Started>(`ssh_start_${forward.kind}_forward`, { terminalId, request: forwardRequest(forward) });
+      setOfTab((known) => ({ ...known, [slot]: started.tunnelId }));
+      mark(slot, false);
+      return started;
+    } catch (error) {
+      mark(slot, false, String(error));
+      throw error;
+    }
+  }, [mark]);
+
+  const stopInTab = useCallback((terminalId: string, tunnelId: string) => {
+    wanted.current.set(terminalId, (wanted.current.get(terminalId) ?? []).filter((forward) => current.current.ofTab[`${terminalId} ${forwardKey(forward)}`] !== tunnelId));
+    return stop(tunnelId);
+  }, [stop]);
+  const connected = useRef(new Set<string>());
+  useEffect(() => {
+    for (const tab of tabs) {
+      const terminalId = tab.remoteSessionId;
+      if (tab.remoteProtocol !== "ssh" || !terminalId) continue;
+      if (tab.status !== "connected") { connected.current.delete(terminalId); continue; }
+      if (connected.current.has(terminalId)) continue;
+      connected.current.add(terminalId);
+      const session = tab.savedId && current.current.sessions.find(({ id }) => id === tab.savedId);
+      if (!wanted.current.has(terminalId)) wanted.current.set(terminalId, session ? (session.options?.ssh?.forwards ?? []).filter(({ auto }) => auto) : []);
+      const siblings = tabs.filter((other) => other !== tab && other.savedId === tab.savedId && other.remoteSessionId);
+      for (const forward of wanted.current.get(terminalId)!) {
+        // A second tab of the same session leaves the port to the first one.
+        const taken = siblings.some((other) => isOpen(current.current.events.find(({ tunnelId }) => tunnelId === current.current.ofTab[`${other.remoteSessionId} ${forwardKey(forward)}`])));
+        if (!taken) startInTab(terminalId, forward).catch((error) => onError(`${tab.label}: the forward ${forward.name || `on port ${forward.bind_port}`} did not start. ${String(error)}`));
+      }
+    }
+  }, [onError, startInTab, tabs]);
+
+  return { events, starting, failures, questions, ofTab, stop, startSaved, stopSaved, answer, startInTab, stopInTab };
+}
+
+export const targetOfSession = (tunnel: SavedTunnel, sessions: SavedSession[]) => sessions.find(({ id }) => id === tunnel.session)?.name ?? "deleted session";

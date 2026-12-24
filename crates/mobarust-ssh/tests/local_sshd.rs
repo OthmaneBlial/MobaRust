@@ -1286,7 +1286,8 @@ fn old_devices_connect_only_with_their_switches_and_modern_ones_never_use_them()
                 let connection = SshConnection::connect(options).await.expect(config);
                 let output = shell_output(
                     &connection,
-                    b"i=0; while [ $i -lt 3000 ]; do echo 'the same line again'; i=$((i+1)); done; printf 'ZIP_%s\\n' 'OK'; exit\n",
+                    // Printed in one go: a busy computer would send each line on its own.
+                    b"t=$(i=0; while [ $i -lt 3000 ]; do echo 'the same line again'; i=$((i+1)); done); echo \"$t\"; printf 'ZIP_%s\\n' 'OK'; exit\n",
                 )
                 .await;
                 assert!(output.contains("ZIP_OK"));
@@ -4230,6 +4231,37 @@ fn reserve_port(
         std::io::ErrorKind::AddrNotAvailable,
         "no loopback OpenSSH fixture port is available",
     ))
+}
+
+#[test]
+fn a_stopped_or_late_command_ends_on_the_server() {
+    let runtime = tokio::runtime::Runtime::new().expect("test runtime");
+    runtime.block_on(async {
+        let fixture = LocalSshd::start().expect("start loopback OpenSSH fixture");
+        let connection = SshConnection::connect(fixture.options()).await.unwrap();
+        for late in [false, true] {
+            let short = Duration::from_millis(700);
+            let long = Duration::from_secs(60);
+            let output = connection
+                .run_command(
+                    "echo $$; exec sleep 50",
+                    1024,
+                    if late { short } else { long },
+                    tokio::time::sleep(if late { long } else { short }),
+                )
+                .await
+                .unwrap();
+            assert_eq!(output.timed_out, late);
+            let process = String::from_utf8(output.stdout).unwrap();
+            let check = format!("sleep 0.3; kill -0 {}", process.trim());
+            let gone = connection
+                .run_command(&check, 1024, long, std::future::pending())
+                .await
+                .unwrap();
+            assert_eq!(gone.exit_status, Some(1), "the command still runs");
+        }
+        connection.disconnect().await.unwrap();
+    });
 }
 
 #[test]

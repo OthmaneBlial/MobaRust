@@ -87,6 +87,40 @@ and user names. They never hold passwords or keys.
 The administrator window on Windows belongs to the system. MobaRust passes a fixed
 command to it, never text from a session, and cannot type into it afterwards.
 
+## Tunnels and commands without a terminal
+
+A saved tunnel can start with the app, so nobody may be watching. It uses only a host
+key that is already trusted and stops at any other. It listens on the loopback address
+unless the user chose another one, and the form says who can reach the port. Every
+program of every user on this computer can use a loopback port; MobaRust adds no
+password to it.
+
+A command for many servers never asks anything while it runs. What needs an answer
+fails. The output comes from servers and is shown as plain text, limited in size, and
+kept only until the dialog closes. An export is a file the user chooses to write.
+
+The certificate viewer accepts every certificate to be able to show it. It uses its own
+connection, which carries no data. No other part of the program uses that check.
+
+## AI tools
+
+An AI tool runs as the user and can read what it is given: web pages, files, logs. Text in
+there can tell it to do harm. MobaRust therefore treats each request as one of a stranger.
+
+| Threat | What stands against it |
+| --- | --- |
+| Another user or computer connects | A socket or pipe for this user only, the user of the caller is checked on Unix, no network port |
+| Another program of the same user pretends to be the tool | It can ask, as the id is not a secret. It still needs a server the user allowed, and the user sees each command |
+| A command that looks harmless | The exact text is shown. Invisible, control and direction characters are refused |
+| A click or key that was meant for something else | The question never takes the keyboard, its button waits a moment, and Enter does not press it |
+| A permission is used for another computer | It is bound to the address, user, proxy, jump hosts and host keys, and checked again right before the connection |
+| The mark of a production server is removed | The name still counts, and a server without an environment is refused |
+| Secrets in the output | The secrets of the sign-in, those of an unlocked portable vault and private keys are taken out. Others are not recognized |
+| Text from a server gives the tool orders | The tool is told that output is data. That is advice, not a barrier; the next command is shown to the user as well |
+| The history is changed | Each line holds the hash of the one before. This does not stop someone who writes a new file as the user |
+
+Windows named pipes were compiled but not tried yet.
+
 ## Backup and recovery boundary
 
 MobaRust does not silently synchronize its session store or vault to a cloud
