@@ -36,6 +36,8 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+# The version Tauri already links. Pages of devices get a view without its command bridge.
+wry = { version = "0.57", default-features = false }
 zeroize = { workspace = true, features = ["serde"] }
 zmodem2 = { version = "0.8.0", default-features = false }
 fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap", "fontconfig"] }
@@ -45,9 +47,13 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std", "v
 libc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSResponder", "NSTextInputContext"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["block2", "NSArray", "NSDictionary", "NSError", "NSKeyValueCoding", "NSProcessInfo", "NSString", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLSession"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["objc2-app-kit", "WKNavigation", "WKNavigationDelegate", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+core-foundation = "0.10"
+security-framework = "3.7"
 
 # Web views write to the clipboard only after a click; GTK does this on Linux.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
@@ -58,8 +64,12 @@ drag = "2.1.1"
 # The version Tauri already links; WebKitGTK denies navigator.clipboard.readText().
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+webkit2gtk = "2.0.2"
 
 [target.'cfg(windows)'.dependencies]
+base64 = "0.22"
+webview2-com = "0.39"
+windows = "0.62"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]

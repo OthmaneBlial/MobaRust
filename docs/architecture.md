@@ -32,6 +32,7 @@ uses synthetic state; a working preview alone does not prove native behavior.
 | `apps/desktop/src-tauri/src/main.rs` | Tauri command registration, app stores/vaults, sanitized diagnostics, native pickers |
 | `apps/desktop/src-tauri/src/{ssh,terminal,network,serial,telnet,remote_desktop}.rs` | Session/job managers, typed request validation, cancellation, event routing, cleanup |
 | `apps/desktop/src-tauri/src/mosh.rs` | Starts `mosh-server` over SSH, then the installed `mosh-client` in a local terminal ([ADR 0060](adr/0060-mosh-through-the-installed-client.md)) |
+| `apps/desktop/src-tauri/src/web_page/` | Web pages of devices in system views without the command bridge, with their own certificate, host and download rules ([ADR 0061](adr/0061-isolated-web-pages.md)) |
 | `apps/desktop/src-tauri/src/agents/` | AI tools: `mobarust mcp` on standard input and output, the private socket or pipe, permissions, questions and their history ([ADR 0059](adr/0059-ai-tools-through-a-local-mcp-server.md)) |
 | `apps/desktop/src/App.tsx` and focused `.ts` modules | Operator UI and interaction policies, including macro targets, paste confirmation, remote paths, and saved-session requests |
 | `tools/vnc-helper` | Isolated experimental VNC engine and controlled local RFB fixtures; normally packaged |

@@ -16,7 +16,7 @@ use mobarust_core::session::{
 };
 use mobarust_core::{
     DEFAULT_VNC_QUALITY, FtpOptions, JumpHostRecord, PortForward, Protocol, Proxy,
-    RemoteDesktopProfile, SerialProfile, SessionRecord, TelnetProfile,
+    RemoteDesktopProfile, SerialProfile, SessionRecord, TelnetProfile, WebOptions,
 };
 
 use crate::mobaxterm::{
@@ -345,6 +345,16 @@ fn build(
             session.username = user.or_else(|| Some("anonymous".into()));
             session.options.ftp = Some(FtpOptions::default());
         }
+        Protocol::Web => {
+            let web = WebOptions {
+                address: std::mem::take(&mut session.hostname),
+                trusted_certificate: None,
+                through: None,
+            };
+            (session.hostname, session.port) =
+                web.server().ok_or("its web address is not complete")?;
+            session.options.web = Some(web);
+        }
         Protocol::Rdp | Protocol::Vnc => {
             session.username = user;
             session.remote_desktop_profile = Some(RemoteDesktopProfile {
@@ -544,6 +554,30 @@ mod tests {
             assert_eq!(after.port, session_before.port);
             assert_eq!(after.folder, session_before.folder);
         }
+    }
+
+    #[test]
+    fn web_pages_come_back_from_a_table() {
+        let text = "name,protocol,host,port\r\nswitch,http,10.0.0.1,8080\r\nfirewall,web,https://fw.example:4443/ui?a=b,\r\nlogin,https,https://a:b@fw.example/,\r\n";
+        let preview = read(&[("list.csv", text)]);
+        assert_eq!(preview.candidates.len(), 2, "{preview:?}");
+        let address = |name: &str| session(&preview, name).options.web.as_ref().unwrap();
+        assert_eq!(address("switch").address, "http://10.0.0.1:8080/");
+        let sessions: Vec<_> = preview
+            .candidates
+            .iter()
+            .map(|candidate| candidate.session.clone())
+            .collect();
+        let again = read(&[("again.csv", &export_csv(&sessions))]);
+        let firewall = session(&again, "firewall");
+        assert_eq!(
+            (firewall.hostname.as_str(), firewall.port),
+            ("fw.example", 4443)
+        );
+        assert_eq!(
+            firewall.options.web.as_ref().unwrap().address,
+            "https://fw.example:4443/ui?a=b"
+        );
     }
 
     #[test]

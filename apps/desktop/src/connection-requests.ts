@@ -1,5 +1,6 @@
 import type { QuickConnectUri } from "./connection-uri";
 import { resolveSavedJumpAlias } from "./saved-jump-alias";
+import type { WebOptions } from "./web-session";
 import type { FtpOptions, SavedAuth, SavedSession } from "./saved-session";
 import type { SignInStep } from "./sign-in";
 import { type SshOptions, startsAsRoot } from "./ssh-options";
@@ -94,6 +95,7 @@ export type SerialConnectRequest = {
 
 export type ConnectionTarget =
   | { kind: "ftp"; request: FtpConnectRequest }
+  | { kind: "web"; request: WebOptions }
   | { kind: "ssh"; request: SshConnectRequest }
   | { kind: "telnet"; request: TelnetConnectRequest }
   | { kind: "serial"; request: SerialConnectRequest }

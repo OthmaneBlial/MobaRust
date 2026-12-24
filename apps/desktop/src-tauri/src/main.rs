@@ -30,6 +30,7 @@ mod ssh_keys;
 mod telnet;
 mod terminal;
 mod terminal_transfer;
+mod web_page;
 mod window;
 mod zmodem;
 
@@ -169,6 +170,13 @@ struct SaveSerialSessionRequest {
 struct SaveFtpSessionRequest {
     name: String,
     request: ssh::ftp::FtpConnectRequest,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveWebSessionRequest {
+    name: String,
+    request: mobarust_core::WebOptions,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -1820,6 +1828,51 @@ fn session_save_ftp(
 }
 
 #[tauri::command]
+fn session_save_web(
+    store: State<'_, Mutex<SessionStore>>,
+    payload: SaveWebSessionRequest,
+) -> Result<SessionRecord, String> {
+    let SaveWebSessionRequest { name, request } = payload;
+    let (hostname, port) = request.server().ok_or("The web address is invalid.")?;
+    let session = SessionRecord {
+        id: SessionId::new(),
+        name,
+        protocol: Protocol::Web,
+        hostname,
+        port,
+        username: None,
+        auth: AuthMethod::None,
+        last_used_at: None,
+        known_hosts_path: None,
+        pinned_fingerprint: None,
+        x11_display: None,
+        x11_single_connection: false,
+        server_alive_interval: None,
+        folder: Some("Web pages".into()),
+        tags: vec!["web".into()],
+        favorite: false,
+        startup_directory: None,
+        startup_command: None,
+        environment: Vec::new(),
+        jump_hosts: Vec::new(),
+        jump_host_profiles: Vec::new(),
+        notes: None,
+        serial_profile: None,
+        telnet_profile: None,
+        remote_desktop_profile: None,
+        options: SessionOptions {
+            web: Some(request),
+            ..Default::default()
+        },
+    };
+    store
+        .lock()
+        .map_err(|_| "session store lock poisoned".to_owned())?
+        .save(session)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn session_save_telnet(
     store: State<'_, Mutex<SessionStore>>,
     payload: SaveTelnetSessionRequest,
@@ -3369,6 +3422,14 @@ fn main() {
             session_save_serial,
             session_save_telnet,
             session_save_ftp,
+            session_save_web,
+            web_page::web_open,
+            web_page::web_place,
+            web_page::web_go,
+            web_page::web_load,
+            web_page::web_trust,
+            web_page::web_sign_in,
+            web_page::web_close,
             session_save_remote_desktop,
             session_delete,
             network_resolve_host,

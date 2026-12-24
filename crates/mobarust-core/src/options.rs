@@ -1,6 +1,8 @@
 //! Choices one saved session makes for itself.
 
-use crate::{FtpOptions, HighlightSet, LogFormat, SessionEnvironment, SignInStep, SshOptions};
+use crate::{
+    FtpOptions, HighlightSet, LogFormat, SessionEnvironment, SignInStep, SshOptions, WebOptions,
+};
 use serde::{Deserialize, Serialize};
 
 /// Every field is left out of the file while it has its default, so sessions
@@ -24,6 +26,8 @@ pub struct SessionOptions {
     pub sign_in: Vec<SignInStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ftp: Option<FtpOptions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebOptions>,
     /// `None` follows the folder of the session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment: Option<SessionEnvironment>,
@@ -42,6 +46,7 @@ impl SessionOptions {
             .is_none_or(|id| id.len() <= 100 && !id.chars().any(char::is_control))
             && crate::sign_in_steps_are_valid(&self.sign_in)
             && self.ftp.as_ref().is_none_or(FtpOptions::is_valid)
+            && self.web.as_ref().is_none_or(WebOptions::is_valid)
             && self
                 .environment
                 .as_ref()

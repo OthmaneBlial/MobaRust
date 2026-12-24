@@ -158,3 +158,10 @@ removes one, and `Shift` click takes everything in between.
 | `Delete`, or `Cmd+Backspace` on a Mac | Delete on the server, after a question |
 | `Shift+F10` | Menu of the chosen files |
 | Letters | Go to the next name that starts with them |
+
+## Web pages of devices
+
+| Keys | Action |
+| --- | --- |
+| `F6` | From the page to its address, and back |
+| `Enter` in the address | Open it |

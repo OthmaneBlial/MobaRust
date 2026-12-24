@@ -108,6 +108,19 @@ SSH checks the host key and signs in before Mosh starts. The one-time key of Mos
 client through its environment. Programs of the same user can read it there while the client
 runs. It is not logged, saved or shown. The server opens a UDP port of the range in the session.
 
+## Web pages of devices
+
+A page and everything on it is untrusted. Details are in [ADR 0061](../adr/0061-isolated-web-pages.md).
+
+| Threat | What stands against it |
+| --- | --- |
+| The page calls commands of MobaRust | Its view is made without the command bridge. Tested with the addresses and messages the interface uses |
+| Someone sits between the user and the device | An unknown certificate stops the page before anything is sent. A trusted one is pinned; another one stops the page |
+| A link or redirect leads to another server or drops the encryption | It waits for the user, who sees the full address |
+| The page keeps or takes data | Its storage ends with the tab. Clipboard, camera, microphone and location are off |
+| A download replaces a file or runs | It gets a safe, free name in Downloads and is not opened |
+| Another program uses the proxy of a page behind SSH | Possible for programs of this computer while the tab is open, as with each dynamic forward |
+
 ## AI tools
 
 An AI tool runs as the user and can read what it is given: web pages, files, logs. Text in

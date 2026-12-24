@@ -1,3 +1,4 @@
+import type { WebOptions } from "./web-session";
 import type { HighlightSet } from "./terminal-highlight";
 import type { ConnectionTarget, DesktopProtocol, FtpConnectRequest, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
 
@@ -25,7 +26,7 @@ export function localShellLabel(target: LocalTerminalTarget | undefined): string
   return names[shell] ?? shell;
 }
 
-export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "ftp"; request: FtpConnectRequest; label: string; savedId?: string } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
+export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "ftp"; request: FtpConnectRequest; label: string; savedId?: string } | { kind: "web"; request: WebOptions; label: string; savedId?: string } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
 
 export type TerminalOrigin = { hue?: string; savedId?: string; /** The tab this connection takes over. */ replaces?: string };
 
@@ -40,7 +41,7 @@ export type WorkspaceTerminal = {
   instanceKey: number;
   label: string;
   remoteSessionId: string | null;
-  remoteProtocol: "ssh" | "mosh" | "telnet" | "serial" | "ftp" | DesktopProtocol | null;
+  remoteProtocol: "ssh" | "mosh" | "telnet" | "serial" | "ftp" | "web" | DesktopProtocol | null;
   localTarget: LocalTerminalTarget;
   remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   remoteHost: string | null;
@@ -64,9 +65,9 @@ export type WorkspaceTerminal = {
   cold?: boolean;
 };
 
-/** Remote desktops and FTP sessions have no text to type into. */
+/** Remote desktops, web pages and FTP sessions have no text to type into. */
 export function hasTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): boolean {
-  return protocol !== "rdp" && protocol !== "vnc" && protocol !== "ftp";
+  return protocol !== "rdp" && protocol !== "vnc" && protocol !== "ftp" && protocol !== "web";
 }
 
 /** The part of the native side that runs a terminal: the start of its commands and events. */

@@ -18,6 +18,8 @@ import { formatSessionEnvironment, parseSessionEnvironment, terminalTypeOf, with
 import { CertificateNote } from "./CertificateNote";
 import { SignInSteps } from "./SignInSteps";
 import { SerialFields } from "./SerialFields";
+import { WebFields } from "./WebFields";
+import { webAddress, withWeb } from "./web-session";
 import { serialFrom, serialProfile } from "./serial";
 import { SshSwitches } from "./SshSwitches";
 import { X11Fields } from "./X11Fields";
@@ -43,7 +45,7 @@ export function AgentSocketFields({ path, requireBinding, onPath, onRequireBindi
   </>;
 }
 
-export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; folderMarks: FolderMarks | undefined; colorSchemes: OwnColorScheme[] | undefined; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
+export function SessionEditor({ session, sessions, folderMarks, colorSchemes, savedAccent, savedRunWithoutAsking, onClose, onSave, onDuplicate }: { session: SavedSession; sessions: SavedSession[]; folderMarks: FolderMarks | undefined; colorSchemes: OwnColorScheme[] | undefined; savedAccent: SessionAccent; savedRunWithoutAsking: boolean; onClose: () => void; onSave: (original: SavedSession, session: SavedSession, accent: SessionAccent, runWithoutAsking: boolean) => Promise<void>; onDuplicate: (session: SavedSession) => Promise<string | null> }) {
   const [name, setName] = useState(session.name);
   const [accent, setAccent] = useState(savedAccent);
   const [folder, setFolder] = useState(session.folder ?? "");
@@ -57,6 +59,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
   const isSsh = session.protocol === "SSH";
   const isLocal = session.protocol === "LOCAL";
   const isFtp = session.protocol === "FTP";
+  const isWeb = session.protocol === "WEB";
   const isRemoteDesktop = session.protocol === "RDP" || session.protocol === "VNC";
   const nativeRdpClipboardAvailable = session.protocol === "RDP" && supportsNativeRdpClipboard();
   const remoteDesktopClipboardAvailable = session.protocol === "VNC" || nativeRdpClipboardAvailable;
@@ -171,8 +174,17 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
       }
       remoteDesktopProfile = parsedProfile.profile;
     }
+    let page = session;
+    if (isWeb) {
+      try {
+        page = withWeb(session, { ...options.web, address: webAddress(options.web?.address ?? "") });
+      } catch (error) {
+        setFormError(error instanceof Error ? error.message : String(error));
+        return;
+      }
+    }
     const updated = {
-      ...session,
+      ...page,
       name: name.trim(),
       folder: folder.trim() || null,
       tags: normalizedTags,
@@ -187,7 +199,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
       ...(serial ? { hostname: serial.device.trim(), serial_profile: serialProfile(serial) } : {}),
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
       ...(isSsh ? { x11_display: x11?.display.trim() || null, x11_single_connection: x11?.singleConnection ?? false } : {}),
-      options: { ...options, ssh },
+      options: { ...options, ssh, web: page.options?.web },
     };
     setSaving(true);
     try {
@@ -200,7 +212,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
   };
 
   const endpoint = serial ? session.hostname : session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
-  const usesTerminal = !isRemoteDesktop && !isFtp;
+  const usesTerminal = !isRemoteDesktop && !isFtp && !isWeb;
 
   const general = <div className="session-editor-grid">
     <label className="quick-connect-wide">
@@ -419,6 +431,7 @@ export function SessionEditor({ session, folderMarks, colorSchemes, savedAccent,
           ...(isSsh ? [{ id: "tunnels", label: "Tunnels", content: <ForwardList forwards={options.ssh?.forwards ?? []} onChange={(forwards) => changeOptions({ ssh: { ...options.ssh, forwards: forwards.length ? forwards : undefined } })} /> }] : []),
           ...(serial ? [{ id: "connection", label: "Connection", content: <div className="quick-connect-grid session-editor-grid"><SerialFields serial={serial} onChange={setSerial} /></div> }] : []),
           ...(isFtp ? [{ id: "connection", label: "Connection", content: ftp }] : []),
+          ...(isWeb ? [{ id: "connection", label: "Connection", content: <div className="quick-connect-grid session-editor-grid"><WebFields web={options.web ?? { address: "" }} sessions={sessions} onChange={(web) => changeOptions({ web })} /></div> }] : []),
           ...(isRemoteDesktop ? [{ id: "desktop", label: "Remote desktop", content: desktop }] : []),
         ]} />
 

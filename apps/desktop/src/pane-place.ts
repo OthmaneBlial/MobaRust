@@ -1,9 +1,11 @@
 import type { WorkspaceTerminal } from "./workspace-terminal";
+import { hostOf } from "./web-session.ts";
 
 export type PlacedTerminal = Pick<WorkspaceTerminal, "reopen" | "remoteHost" | "label">;
 
 /** Who is signed in where, and through which servers. */
 export function placeOf({ reopen, remoteHost, label }: PlacedTerminal): string {
+  if (reopen?.kind === "web") return hostOf(reopen.request.address);
   const request = reopen && reopen.kind !== "local" ? reopen.request : undefined;
   const host = request?.host ?? remoteHost;
   if (!host) return label;

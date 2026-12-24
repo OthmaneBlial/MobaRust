@@ -30,7 +30,7 @@ impl FtpOptions {
 }
 
 /// `AB:CD:…`, the usual way to show SHA-256 of a certificate.
-fn is_fingerprint(text: &str) -> bool {
+pub(crate) fn is_fingerprint(text: &str) -> bool {
     text.split(':').count() == 32
         && text
             .split(':')

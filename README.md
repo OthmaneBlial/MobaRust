@@ -69,6 +69,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Old devices and slow lines** | Five switches for old SSH algorithms, off by default and shown in the tab. Compression per session. |
 | **X11 forwarding** | Finds XQuartz, Xorg, XWayland, WSLg or VcXsrv. Programs on the server get limited access unless you allow more. Off by default. |
 | **Stay connected on the move** | Run the terminal of a session over Mosh, which survives a change of network. Uses the Mosh you installed. |
+| **Web pages of devices** | Save the page of a switch, firewall or server controller and open it in a tab of its own, also through an SSH session. The page cannot use MobaRust, stays on its host and shows you a certificate nobody signed. |
 | **After the sign-in** | Run a command instead of the shell, open a root shell, or answer the questions of a router step by step with saved secrets (SSH, Telnet, serial). |
 | **Use the keys you have** | RSA, Ed25519, ECDSA, cloud `.pem` files and PuTTY `.ppk` files. |
 | **Stay safe** | MobaRust refuses to connect when a known server's key changes. |

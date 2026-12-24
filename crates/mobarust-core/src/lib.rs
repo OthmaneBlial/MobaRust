@@ -21,6 +21,7 @@ pub mod snippet;
 pub mod ssh_options;
 pub mod terminal;
 pub mod transfer;
+mod web;
 mod workspace;
 
 pub use agents::{AgentSettings, AgentTool, MAX_AGENT_TOOLS};
@@ -64,4 +65,5 @@ pub use terminal::{
     validate_terminal_input,
 };
 pub use transfer::{TransferEvent, TransferLifecycle, TransferState};
+pub use web::WebOptions;
 pub use workspace::{SplitDirection, Workspace, WorkspaceLayout, WorkspaceTab};

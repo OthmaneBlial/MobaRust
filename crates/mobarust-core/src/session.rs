@@ -44,6 +44,7 @@ pub enum Protocol {
     Serial,
     Local,
     Ftp,
+    Web,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -365,6 +366,8 @@ pub enum SessionValidationError {
     InvalidSerialProfile,
     #[error("an FTP session needs a port and a user name, and signs in with a password or none")]
     InvalidFtp,
+    #[error("a web session needs an http:// or https:// address without a user name")]
+    InvalidWebPage,
     #[error("Telnet profile is invalid")]
     InvalidTelnetProfile,
     #[error("remote desktop profile is invalid")]
@@ -519,6 +522,11 @@ impl SessionRecord {
                 || !matches!(self.auth, AuthMethod::None | AuthMethod::Password { .. }))
         {
             return Err(SessionValidationError::InvalidFtp);
+        }
+        if self.protocol == Protocol::Web
+            && (self.options.web.is_none() || self.auth != AuthMethod::None)
+        {
+            return Err(SessionValidationError::InvalidWebPage);
         }
         if let Some(profile) = &self.remote_desktop_profile {
             profile.validate_for_protocol(self.protocol)?

@@ -17,7 +17,7 @@ export type SessionListItem = {
   lastUsedAt?: number | null;
 };
 
-const USUAL_ICONS: Record<string, string> = { LOCAL: "terminal", RDP: "desktop", VNC: "desktop", FTP: "storage", SERIAL: "switch" };
+const USUAL_ICONS: Record<string, string> = { LOCAL: "terminal", RDP: "desktop", VNC: "desktop", FTP: "storage", WEB: "web", SERIAL: "switch" };
 
 export function SessionRow({ id, name, detail, type, active, favorite, accent = "default", icon, environment, open, onSelect, onOpenAnother, onEdit, onDelete, onToggleFavorite }: SessionListItem & {
   accent?: SessionAccent;

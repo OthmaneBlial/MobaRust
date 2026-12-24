@@ -744,7 +744,7 @@ pub(crate) fn split_extension(name: &str) -> (&str, &str) {
 
 /// Turns the name the server sent into one that stays in the chosen folder,
 /// is not hidden, shows what it is and is no Windows device.
-fn safe_name(sent: &[u8]) -> String {
+pub(crate) fn safe_name(sent: &[u8]) -> String {
     let sent = String::from_utf8_lossy(sent);
     let last = sent.rsplit(['/', '\\']).next().unwrap_or_default();
     let mut name: String = last

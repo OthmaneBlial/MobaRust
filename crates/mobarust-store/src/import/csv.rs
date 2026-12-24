@@ -95,6 +95,7 @@ impl Table {
                 "" | "ssh" | "ssh2" | "sftp" => Protocol::Ssh,
                 "telnet" => Protocol::Telnet,
                 "ftp" | "ftps" => Protocol::Ftp,
+                "http" | "https" | "web" => Protocol::Web,
                 "rdp" => Protocol::Rdp,
                 "vnc" => Protocol::Vnc,
                 "serial" => Protocol::Serial,
@@ -120,6 +121,17 @@ impl Table {
             if protocol == Protocol::Serial {
                 reading.found.push(serial(name, host, number, &cell));
                 continue;
+            }
+            let address;
+            if protocol == Protocol::Web && !host.contains("://") {
+                let scheme = if cell("protocol").eq_ignore_ascii_case("http") {
+                    "http"
+                } else {
+                    "https"
+                };
+                let port = small.map(|port| format!(":{port}")).unwrap_or_default();
+                address = format!("{scheme}://{host}{port}/");
+                host = &address;
             }
             reading.found.push(Found {
                 protocol: Some(protocol),
@@ -210,7 +222,12 @@ pub fn export_csv(sessions: &[SessionRecord]) -> String {
         let cells = [
             session.name.clone(),
             format!("{:?}", session.protocol).to_lowercase(),
-            session.hostname.clone(),
+            session
+                .options
+                .web
+                .as_ref()
+                .map_or(&session.hostname, |web| &web.address)
+                .clone(),
             port.to_string(),
             session.username.clone().unwrap_or_default(),
             session.folder.clone().unwrap_or_default(),

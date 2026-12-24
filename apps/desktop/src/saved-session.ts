@@ -3,6 +3,7 @@ import type { LogFormat } from "./settings-model";
 import type { SignInStep } from "./sign-in";
 import type { SshOptions } from "./ssh-options";
 import type { HighlightSet } from "./terminal-highlight";
+import type { WebOptions } from "./web-session";
 
 export type SavedSession = {
   id: string;
@@ -72,6 +73,7 @@ export type SessionOptions = {
   ssh?: SshOptions;
   sign_in?: SignInStep[];
   ftp?: FtpOptions;
+  web?: WebOptions;
   /** Follows the folder when it is left out. */
   environment?: Environment;
   icon?: string;

@@ -50,12 +50,12 @@ export function captureWorkspace(name: string, cold: boolean, tabs: WorkspaceTer
   return { workspace: { id: crypto.randomUUID(), name, cold: cold || undefined, tabs: saved, splits, active: places.get(activeId) ?? 0 }, leftOut };
 }
 
-const PROTOCOLS: Record<string, WorkspaceTerminal["remoteProtocol"]> = { SSH: "ssh", FTP: "ftp", TELNET: "telnet", SERIAL: "serial", RDP: "rdp", VNC: "vnc" };
+const PROTOCOLS: Record<string, WorkspaceTerminal["remoteProtocol"]> = { SSH: "ssh", FTP: "ftp", TELNET: "telnet", SERIAL: "serial", RDP: "rdp", VNC: "vnc", WEB: "web" };
 
 /** A tab that waits until the user connects it. */
 export function coldTab(session: SavedSession, extra: Partial<WorkspaceTerminal> = {}): WorkspaceTerminal {
   if (session.protocol === "LOCAL") return { ...createWorkspaceTerminal({ label: session.name, savedId: session.id }), cold: true, status: "closed", ...extra };
-  const id = session.protocol === "SSH" || session.protocol === "FTP" ? { savedId: session.id } : { profileId: session.id };
+  const id = session.protocol === "SSH" || session.protocol === "FTP" || session.protocol === "WEB" ? { savedId: session.id } : { profileId: session.id };
   return { ...createWorkspaceTerminal({ label: session.name, remoteProtocol: PROTOCOLS[session.protocol], remoteHost: session.hostname, ...id }), cold: true, status: "closed", ...extra };
 }
 
