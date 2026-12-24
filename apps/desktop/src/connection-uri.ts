@@ -1,4 +1,4 @@
-export type QuickConnectUriProtocol = "ssh" | "telnet" | "rdp" | "vnc";
+export type QuickConnectUriProtocol = "ssh" | "telnet" | "rdp" | "vnc" | "ftp";
 
 export type QuickConnectUri = {
   protocol: QuickConnectUriProtocol;
@@ -17,7 +17,7 @@ function containsControlCharacter(value: string): boolean {
 /** Reads a URI, `user@host:port`, or a plain host. Without a scheme it uses `defaultProtocol`. */
 export function parseQuickConnectUri(value: string, defaultProtocol: QuickConnectUriProtocol = "ssh"): QuickConnectUri {
   const input = value.trim();
-  if (!input) throw new Error("Enter user@host, a host name, or an ssh://, telnet://, rdp:// or vnc:// address.");
+  if (!input) throw new Error("Enter user@host, a host name, or an ssh://, telnet://, rdp://, vnc://, ftp:// or ftps:// address.");
   if (containsControlCharacter(input)) throw new Error("The connection address is invalid.");
   let parsed: URL;
   try {
@@ -27,9 +27,10 @@ export function parseQuickConnectUri(value: string, defaultProtocol: QuickConnec
   } catch {
     throw new Error("The connection address is invalid. Use user@host, host:port, or an ssh:// address.");
   }
-  const protocol = parsed.protocol.slice(0, -1) as QuickConnectUriProtocol;
-  if (!["ssh", "telnet", "rdp", "vnc"].includes(protocol)) {
-    throw new Error("Only ssh://, telnet://, rdp://, and vnc:// URIs are supported.");
+  const scheme = parsed.protocol.slice(0, -1);
+  const protocol = (scheme === "ftps" ? "ftp" : scheme) as QuickConnectUriProtocol;
+  if (!["ssh", "telnet", "rdp", "vnc", "ftp"].includes(protocol)) {
+    throw new Error("Only ssh://, telnet://, rdp://, vnc://, ftp:// and ftps:// URIs are supported.");
   }
   if (parsed.password) {
     throw new Error("Passwords in URIs are not accepted. Use a native vault reference.");
@@ -49,7 +50,8 @@ export function parseQuickConnectUri(value: string, defaultProtocol: QuickConnec
   if (!host || containsControlCharacter(host) || containsControlCharacter(username)) {
     throw new Error("The URI host or username is invalid.");
   }
-  const port = parsed.port ? Number(parsed.port) : ({ ssh: 22, telnet: 23, rdp: 3389, vnc: 5900 }[protocol] ?? 0);
+  // The URL parser drops port 21 of ftp://, which is the default anyway.
+  const port = parsed.port ? Number(parsed.port) : ({ ssh: 22, telnet: 23, rdp: 3389, vnc: 5900, ftp: 21, ftps: 990 }[scheme] ?? 0);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("The URI port must be between 1 and 65535.");
   }

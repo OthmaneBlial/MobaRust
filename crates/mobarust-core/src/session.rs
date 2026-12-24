@@ -43,6 +43,7 @@ pub enum Protocol {
     Telnet,
     Serial,
     Local,
+    Ftp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +356,8 @@ pub enum SessionValidationError {
     InvalidAgentPath,
     #[error("serial profile is invalid")]
     InvalidSerialProfile,
+    #[error("an FTP session needs a port and a user name, and signs in with a password or none")]
+    InvalidFtp,
     #[error("Telnet profile is invalid")]
     InvalidTelnetProfile,
     #[error("remote desktop profile is invalid")]
@@ -499,6 +502,16 @@ impl SessionRecord {
             (Protocol::Telnet, None) => return Err(SessionValidationError::InvalidTelnetProfile),
             (_, Some(profile)) => profile.validate()?,
             (_, None) => {}
+        }
+        if self.protocol == Protocol::Ftp
+            && (self.port == 0
+                || self
+                    .username
+                    .as_deref()
+                    .is_none_or(|name| name.trim().is_empty())
+                || !matches!(self.auth, AuthMethod::None | AuthMethod::Password { .. }))
+        {
+            return Err(SessionValidationError::InvalidFtp);
         }
         if let Some(profile) = &self.remote_desktop_profile {
             profile.validate_for_protocol(self.protocol)?

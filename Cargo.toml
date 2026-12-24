@@ -7,6 +7,7 @@ members = [
   "crates/mobarust-vault",
   "crates/mobarust-remote-desktop",
   "crates/mobarust-telnet",
+  "crates/mobarust-ftp",
   "crates/mobarust-serial",
   "crates/mobarust-network",
   "apps/desktop/src-tauri",

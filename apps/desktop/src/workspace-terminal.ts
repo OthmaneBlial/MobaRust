@@ -1,5 +1,5 @@
 import type { HighlightSet } from "./terminal-highlight";
-import type { ConnectionTarget, DesktopProtocol, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
+import type { ConnectionTarget, DesktopProtocol, FtpConnectRequest, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
 
 export type TerminalStatus = "starting" | "connected" | "reconnecting" | "closed" | "error";
 
@@ -25,7 +25,7 @@ export function localShellLabel(target: LocalTerminalTarget | undefined): string
   return names[shell] ?? shell;
 }
 
-export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
+export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "ftp"; request: FtpConnectRequest; label: string; savedId?: string } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
 
 export type TerminalOrigin = { hue?: string; savedId?: string; /** The tab this connection takes over. */ replaces?: string };
 
@@ -40,7 +40,7 @@ export type WorkspaceTerminal = {
   instanceKey: number;
   label: string;
   remoteSessionId: string | null;
-  remoteProtocol: "ssh" | "telnet" | "serial" | DesktopProtocol | null;
+  remoteProtocol: "ssh" | "telnet" | "serial" | "ftp" | DesktopProtocol | null;
   localTarget: LocalTerminalTarget;
   remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   remoteHost: string | null;
@@ -57,6 +57,11 @@ export type WorkspaceTerminal = {
   // Set when the user renamed the tab, so shell titles stop overwriting it.
   pinnedLabel?: boolean;
 };
+
+/** Remote desktops and FTP sessions have no text to type into. */
+export function hasTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): boolean {
+  return protocol !== "rdp" && protocol !== "vnc" && protocol !== "ftp";
+}
 
 /** The name of the connection. The tab may show the title that the shell sets instead. */
 export function connectionName({ pinnedLabel, label, reopen, remoteHost, localTarget }: WorkspaceTerminal): string {

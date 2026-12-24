@@ -325,7 +325,7 @@ input(latest()).value = "private-fixture-response";
 submit();
 await settle();
 assert.deepEqual(answers.at(-1), { requestId: "failed-ipc", responses: null });
-assert.deepEqual(errors, ["SSH authentication could not continue. Reconnect explicitly to try again."]);
+assert.deepEqual(errors, ["The sign-in could not continue. Reconnect explicitly to try again."]);
 assert.match(latest().querySelector("label").textContent, /10002/);
 handlerB({ event: "closed", requestId: "after-ipc-failure" });
 await settle();

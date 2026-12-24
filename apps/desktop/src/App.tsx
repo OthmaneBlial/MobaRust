@@ -4,6 +4,8 @@ import { RemoteFramebufferQueue } from "./remote-desktop-framebuffer";
 import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import { ftpRequestFrom, openFtp, withCertificate } from "./ftp-session";
+import { FtpPane } from "./FtpSession";
 import { parseQuickConnectUri, type QuickConnectUri } from "./connection-uri";
 import { remoteEditorSaveNotice, reloadRemoteEditorDocument } from "./remote-editor";
 import {
@@ -85,10 +87,10 @@ import { isCurrentSessionRequest } from "./session-request";
 import { hostKeyHistory, hostKeyOwner, hostKeyQuestion, pinObservedHostKey, type ObservedHostKey } from "./host-key-trust";
 import { acceptNetworkDiagnosticEvent, acceptNetworkDiagnosticResponse, beginNetworkDiagnostic, failNetworkDiagnosticStart, requestNetworkDiagnosticCancel, takePendingNetworkDiagnosticCancel, type NetworkDiagnosticRun } from "./network-diagnostic-lifecycle";
 import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, defaultSettings, settingsCommand } from "./settings-model";
-import { type ConnectionTarget, type DesktopProtocol, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
+import { type ConnectionTarget, type DesktopProtocol, type FtpConnectRequest, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
-import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { type LocalShell, type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -185,7 +187,7 @@ type RemoteDesktopEvent =
     | { event: "diagnostic"; payload: { level: string; message: string } };
 
 
-const SAVE_COMMANDS = { ssh: "session_save_ssh", telnet: "session_save_telnet", serial: "session_save_serial", desktop: "session_save_remote_desktop" } as const;
+const SAVE_COMMANDS = { ssh: "session_save_ssh", telnet: "session_save_telnet", serial: "session_save_serial", desktop: "session_save_remote_desktop", ftp: "session_save_ftp" } as const;
 
 // Persisted for "Restore tabs on next launch": saved-session ids and plain local shells only, never hosts or credentials.
 type RestorableTab = { savedId: string; label: string } | { shell?: LocalShell; cwd?: string; label: string };
@@ -276,7 +278,7 @@ type SerialConnectResponse = {
 };
 
 type AuditEventKind = "sessionOpened" | "connectionSucceeded" | "connectionFailed" | "disconnected" | "transferCompleted" | "transferFailed";
-type AuditProtocol = "SSH" | "SFTP" | "SCP" | "RDP" | "VNC" | "TELNET" | "SERIAL" | "LOCAL";
+type AuditProtocol = "SSH" | "FTP" | "SFTP" | "SCP" | "RDP" | "VNC" | "TELNET" | "SERIAL" | "LOCAL";
 type AuditEvent = {
   id: string;
   timestamp: number;
@@ -381,7 +383,7 @@ function quickActions(keyboard: AppSettings["keyboard"], shells: InstalledShell[
 
 function auditProtocol(protocol: string | null | undefined): AuditProtocol | null {
   const normalized = protocol?.toUpperCase();
-  return normalized === "SSH" || normalized === "SFTP" || normalized === "SCP" || normalized === "RDP" || normalized === "VNC" || normalized === "TELNET" || normalized === "SERIAL" || normalized === "LOCAL"
+  return normalized === "SSH" || normalized === "FTP" || normalized === "SFTP" || normalized === "SCP" || normalized === "RDP" || normalized === "VNC" || normalized === "TELNET" || normalized === "SERIAL" || normalized === "LOCAL"
     ? normalized
     : null;
 }
@@ -786,8 +788,8 @@ function TerminalLayoutView({
         width: `${bounds.width}%`,
         height: `${bounds.height}%`,
       } : undefined;
-      const colors = terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc" ? undefined : terminalPaneStyle(themeOf(terminal));
-      return <div key={`pane-${terminal.id}`} className={`terminal-pane terminal-layout-pane ${visible ? "active" : "terminal-pane-hidden"}${receiving ? " broadcast-pane" : ""}`} style={visible ? { ...style, ...colors } : undefined} aria-hidden={!visible} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)} onClick={() => onPaneClick(terminal.id)} onContextMenu={(event) => { if (terminal.remoteProtocol !== "rdp" && terminal.remoteProtocol !== "vnc") { event.preventDefault(); onPaneMenu(terminal.id, event.clientX, event.clientY); } }}>
+      const colors = hasTerminal(terminal.remoteProtocol) ? terminalPaneStyle(themeOf(terminal)) : undefined;
+      return <div key={`pane-${terminal.id}`} className={`terminal-pane terminal-layout-pane ${visible ? "active" : "terminal-pane-hidden"}${receiving ? " broadcast-pane" : ""}`} style={visible ? { ...style, ...colors } : undefined} aria-hidden={!visible} onMouseDown={() => onFocus(terminal.id)} onFocusCapture={() => onFocus(terminal.id)} onClick={() => onPaneClick(terminal.id)} onContextMenu={(event) => { if (hasTerminal(terminal.remoteProtocol)) { event.preventDefault(); onPaneMenu(terminal.id, event.clientX, event.clientY); } }}>
         {renderPane(terminal)}
         {receiving && <div className="broadcast-pane-heading">
           <div className="broadcast-pane-identity"><strong title={targetLabels?.get(terminal.id)}>{targetLabels?.get(terminal.id)}</strong><span title={terminal.remoteHost ?? "Local shell"}>{terminal.remoteHost ?? "Local shell"}</span></div>
@@ -1074,7 +1076,9 @@ function App() {
   const activeTerminalInstance = useCallback(() => terminalInstancesRef.current.get(selectedTerminalId)?.terminal, [selectedTerminalId]);
   const [sftpDockOpen, toggleSftpDock] = useFilesDock(selectedTerminalId, savedFilesChoice ?? settings.files.panel ?? undefined, activeTerminalInstance);
   const sftpDockVisible = hasSshSession && sftpDockOpen && activeView === "terminal" && !focusMode && !broadcastEnabled;
-  const remoteFilesVisible = sftpDockVisible || (hasSshSession && activeView === "files");
+  const isFtp = remoteProtocol === "ftp" && !!remoteSessionId;
+  const filesInTab = isFtp && activeView === "terminal";
+  const remoteFilesVisible = sftpDockVisible || filesInTab || ((hasSshSession || isFtp) && activeView === "files");
 
   /** What the user chose for one terminal: in its menu, in its saved session, then in the settings. */
   const behaviorOf = useCallback((terminal: WorkspaceTerminal): TerminalBehavior => {
@@ -1180,7 +1184,7 @@ function App() {
   }, [startNewTerminal]);
 
   const openSftpView = useCallback(() => {
-    if (remoteSessionId && remoteProtocol === "ssh") {
+    if (remoteSessionId && (remoteProtocol === "ssh" || remoteProtocol === "ftp")) {
       setActiveView("files");
       return;
     }
@@ -1189,7 +1193,7 @@ function App() {
   }, [remoteProtocol, remoteSessionId]);
 
   const startMacroRecording = useCallback(() => {
-    if (!selectedTerminalId || !activeTerminal || remoteProtocol === "rdp" || remoteProtocol === "vnc") return;
+    if (!selectedTerminalId || !activeTerminal || !hasTerminal(remoteProtocol)) return;
     if (macroRunRef.current) {
       setConnectionError("Stop the running macro before recording terminal input.");
       return;
@@ -1340,8 +1344,8 @@ function App() {
     const terminal = terminalTabsRef.current.find((item) => item.id === workspaceId);
     if (!terminal) return Promise.reject(new Error("terminal target no longer exists"));
     if (terminalAuditStateRef.current.get(workspaceId) !== "connected") return Promise.reject(new Error("terminal is not ready; input was not sent"));
-    if (terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc") {
-      return Promise.reject(new Error("broadcast text input is not available for remote desktop sessions"));
+    if (!hasTerminal(terminal.remoteProtocol)) {
+      return Promise.reject(new Error("text input is not available for this kind of session"));
     }
     const command = terminal.remoteProtocol === "ssh" ? "ssh_write" : terminal.remoteProtocol === "telnet" ? "telnet_write" : terminal.remoteProtocol === "serial" ? "serial_write" : "terminal_write";
     const lifecycle = pinMacroTargets([workspaceId], nativeTerminalIdsRef.current, terminalGenerationsRef.current);
@@ -2119,8 +2123,8 @@ function App() {
       setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id !== id ? terminal : {
         ...terminal,
         unsaved: undefined,
-        ...(target.kind === "ssh" ? { savedId } : { profileId: savedId }),
-        reopen: terminal.reopen?.kind === "ssh" ? { ...terminal.reopen, origin: { ...terminal.reopen.origin, savedId } } : terminal.reopen,
+        ...(target.kind === "ssh" || target.kind === "ftp" ? { savedId } : { profileId: savedId }),
+        reopen: terminal.reopen?.kind === "ssh" ? { ...terminal.reopen, origin: { ...terminal.reopen.origin, savedId } } : terminal.reopen && { ...terminal.reopen, savedId },
       }));
       setSessionNotice(`Saved ${save.name}.`);
     } catch (error) {
@@ -2282,6 +2286,44 @@ function App() {
     }
   }, [addTerminalTab, recordAudit, saveTab]);
 
+  const connectFtp = useCallback(async (wanted: FtpConnectRequest, save?: SaveAs | null, saved?: { label: string; savedId?: string }): Promise<boolean> => {
+    setConnectionError(null);
+    setSessionNotice(null);
+    if (!IS_TAURI) {
+      setConnectionError("FTP connections require the desktop runtime.");
+      return false;
+    }
+    try {
+      const { terminalId, host, request } = await openFtp(wanted, setConnectionError);
+      recordAudit("sessionOpened", "FTP");
+      const label = save?.name ?? saved?.label ?? `FTP · ${host}`;
+      const terminal = createWorkspaceTerminal({
+        label,
+        remoteSessionId: terminalId,
+        remoteProtocol: "ftp",
+        remoteHost: host,
+        reopen: { kind: "ftp", request, label, savedId: saved?.savedId },
+        savedId: saved?.savedId,
+        unsaved: saved?.savedId ? undefined : { kind: "ftp", request },
+      });
+      addTerminalTab(terminal);
+      setQuickConnect(null);
+      if (request.security === "none") setSessionNotice("Connected over FTP. This connection is not encrypted.");
+      if (save) await saveTab(terminal.id, { kind: "ftp", request }, save);
+      const session = savedSessionsRef.current.find(({ id }) => id === saved?.savedId);
+      const updated = session && withCertificate(session, request.trustedCertificate);
+      if (updated) {
+        await invoke("session_save", { session: updated, original: session });
+        refreshSavedSessions();
+      }
+      return true;
+    } catch (error) {
+      recordAudit("connectionFailed", "FTP");
+      setConnectionError(error && typeof error === "object" && "message" in error ? String(error.message) : String(error));
+      return false;
+    }
+  }, [addTerminalTab, recordAudit, refreshSavedSessions, saveTab]);
+
   const connectSerial = useCallback(async (request: SerialConnectRequest, save?: SaveAs | null, profileId?: string) => {
     setConnectionError(null);
     setSessionNotice(null);
@@ -2343,10 +2385,11 @@ function App() {
         setConnectionError(`The session could not be saved: ${String(error)}`);
       }
     } else if (target.kind === "ssh") await connectNewSsh(target.request, save);
+    else if (target.kind === "ftp") await connectFtp(target.request, save);
     else if (target.kind === "telnet") await connectTelnet(target.request, save);
     else if (target.kind === "serial") await connectSerial(target.request, save);
     else await connectRemoteDesktop(target.request, save);
-  }, [connectNewSsh, connectRemoteDesktop, connectSerial, connectTelnet, saveConnection]);
+  }, [connectFtp, connectNewSsh, connectRemoteDesktop, connectSerial, connectTelnet, saveConnection]);
 
   /** One line at the top of the window. Resolves to true once the text has been used. */
   const connectFromText = useCallback(async (text: string): Promise<boolean> => {
@@ -2566,6 +2609,10 @@ function App() {
       }, null, session.id);
       return;
     }
+    if (session.protocol === "FTP") {
+      await connectFtp(ftpRequestFrom(session), null, { label: session.name, savedId: session.id });
+      return;
+    }
     if (session.protocol === "SERIAL") {
       const profile = session.serial_profile;
       if (!profile) {
@@ -2642,7 +2689,7 @@ function App() {
       if (!saved) return result;
       current = saved;
     }
-  }, [askRefusedPassword, connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
+  }, [askRefusedPassword, connectFtp, connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, openSavedLocalSession, recordAudit, reviewSavedHostKeys, savedSessions, touchSavedSession]);
 
   const openingSessionsRef = useRef(new Set<string>());
   /** For a click in the list: a double click must not open two tabs. */
@@ -2654,8 +2701,9 @@ function App() {
 
   const reopenSpec = useCallback((spec: ReopenSpec) => {
     if (spec.kind === "ssh") void connectSsh(spec.request, null, spec.label, spec.origin);
+    else if (spec.kind === "ftp") void connectFtp(spec.request, null, spec);
     else startNewTerminal(spec.target, spec.label, spec.savedId);
-  }, [connectSsh, startNewTerminal]);
+  }, [connectFtp, connectSsh, startNewTerminal]);
 
   const openTerminalIn = useCallback((folder: string) => {
     const terminal = terminalTabsRef.current.find((item) => item.id === selectedTerminalId);
@@ -2956,11 +3004,11 @@ function App() {
 
   const pinRemoteFileConnection = useCallback((sessionId: string) => {
     // Native SSH IDs survive reconnect; pin the generation before any file approval.
-    const workspace = terminalTabsRef.current.find((terminal) => terminal.remoteProtocol === "ssh" && terminal.remoteSessionId === sessionId);
+    const workspace = terminalTabsRef.current.find((terminal) => (terminal.remoteProtocol === "ssh" || terminal.remoteProtocol === "ftp") && terminal.remoteSessionId === sessionId);
     const binding = workspace ? pinMacroTargets([workspace.id], nativeTerminalIdsRef.current, terminalGenerationsRef.current) : null;
     return () => {
       if (binding && macroTargetsStillBound(binding, nativeTerminalIdsRef.current, terminalGenerationsRef.current) && binding.every(({ workspaceId, nativeId }) => nativeId === sessionId && terminalAuditStateRef.current.get(workspaceId) === "connected")) return true;
-      setSessionNotice("File action stopped because its SSH connection changed or closed. Reopen the file or action after reconnecting.");
+      setSessionNotice("File action stopped because its connection changed or closed. Reopen the file or action after reconnecting.");
       return false;
     };
   }, []);
@@ -3704,7 +3752,7 @@ function App() {
       if (matchesShortcut(event, TWO_PANELS_SHORTCUT)) {
         event.preventDefault();
         event.stopPropagation();
-        if (hasSshSession) changeTwoPanels(!(twoPanels && activeView === "files"));
+        if (hasSshSession || isFtp) changeTwoPanels(!(twoPanels && activeView === "files"));
         else setSessionNotice("The file manager needs an open SSH session.");
         return;
       }
@@ -3833,7 +3881,7 @@ function App() {
       window.removeEventListener("keydown", onTerminalKeyDown, true);
       window.removeEventListener("keydown", onPageKeyDown);
     };
-  }, [changeTwoPanels, hasSshSession, twoPanels, activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminal, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
+  }, [changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminal, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
 
   const rowFolder = (row: SessionListItem) => normalizeFolder(row.folder, "Unfiled");
   const remoteFolders = useMemo(() => folderTree(sessionRows.filter((row) => row.type !== "LOCAL").map((row) => normalizeFolder(row.folder, "Unfiled")), createdFolders), [createdFolders, sessionRows]);
@@ -4015,7 +4063,7 @@ function App() {
             ))}
             {(remoteSessionCount > 0 || shownFolders.length > 0) && <div className="folder-heading muted-folder"><ChevronDown size={13} /> Servers <span>{remoteSessionCount}</span></div>}
             {(() => {
-              const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
+              const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "FTP" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
               const grouped = new Map(groupSessionsByFolder(remoteRows).map(([folder, sessions]) => [normalizeFolder(folder, "Unfiled"), sessions] as const));
               const nodes = folderTree(remoteRows.map((session) => normalizeFolder(session.folder, "Unfiled")), shownFolders);
               const sshIdsByFolder = sshSessionIdsByFolder(remoteRows);
@@ -4069,7 +4117,7 @@ function App() {
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const activeTunnelCount = tunnels.filter((tunnel) => !["stopped", "failed"].includes(tunnel.state)).length;
   const sshTerminals = terminalTabs.flatMap(({ id, label, remoteProtocol: protocol, remoteSessionId: sessionId, savedId, status, pinnedLabel, unsaved }): MonitoredTerminal[] => protocol === "ssh" && sessionId ? [{ id, label: savedSessions.find((session) => session.id === savedId)?.name ?? (!pinnedLabel && unsaved?.kind === "ssh" ? `${unsaved.request.username}@${unsaved.request.host}` : label), sessionId, connected: status === "connected" }] : []);
-  const isDesktopTab = remoteProtocol === "rdp" || remoteProtocol === "vnc";
+  const isDesktopTab = !hasTerminal(remoteProtocol);
   const listingMatches = remoteListingSessionId === remoteSessionId;
   const visibleSftpStatus = terminalStatus !== "connected" ? "idle" : listingMatches ? sftpStatus : "loading";
   const remoteFiles = remoteFilesVisible && <RemoteFilesView
@@ -4078,6 +4126,7 @@ function App() {
     twoPanels={twoPanels}
     server={remoteHost ?? "Server"}
     withoutSftp={withoutSftp}
+    ftp={isFtp ? activeTerminal?.reopen?.kind === "ftp" && activeTerminal.reopen.request.security === "none" ? "plain" : "encrypted" : undefined}
     followsTerminal={filesFollowTerminal}
     onFollowTerminal={(follow) => { setFilesFollowTerminal(follow); writeUiPref("filesFollowTerminal", follow ? "1" : "0"); }}
     onTerminalFolder={() => void goToTerminalFolder()}
@@ -4360,12 +4409,12 @@ function App() {
                         {closedTabs.length > 0 && <button type="button" className="outline-button" onClick={reopenClosedTerminal}><RefreshCw size={14} /> Reopen closed tab <kbd>{formatShortcut("Mod+Shift+T")}</kbd></button>}
                       </div>
                     </div>}
-                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={renderTerminalPane} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
+                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <div className="terminal-statusbar"><span><span className="status-square" /> {activeTerminal ? terminalStatus : "no terminal"}</span><span>{!activeTerminal ? null : remoteProtocol ? `${remoteProtocol} transport` : "local process"}</span><span>{settings.appearance.fontSize}px</span><span className="terminal-status-spacer" />{sshNotes(activeTerminal?.reopen?.kind === "ssh" ? activeTerminal.reopen.request.ssh : undefined).map((note) => <span key={note} className="terminal-status-note">{note}</span>)}{activeNativeId && <SessionLogStatus log={sessionLogs.get(activeNativeId)} onStart={() => terminalOutputItems(selectedTerminalId)[0].onSelect()} onStop={() => stopSessionLog(activeNativeId)} onShowFolder={openLogFolder} />}{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> Reconnect Telnet</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> Reconnect serial</button>}<span>v{appVersion}</span></div>
               </section>
-              {activeView === "files" && hasSshSession ? (
+              {activeView === "files" && (hasSshSession || isFtp) ? (
                 remoteFiles
               ) : activeView === "tunnels" && remoteSessionId && remoteProtocol === "ssh" ? (
                 <TunnelView tunnels={tunnels} onNewTunnel={() => setTunnelDraft({ kind: "local", terminalId: remoteSessionId })} onNewDynamicForward={() => setTunnelDraft({ kind: "dynamic", terminalId: remoteSessionId })} onNewRemoteForward={() => setTunnelDraft({ kind: "remote", terminalId: remoteSessionId })} onCancelTunnel={cancelTunnel} />
@@ -4387,12 +4436,12 @@ function App() {
               <div className="rail-heading"><span>Session brief</span><button aria-label="Close session brief" title="Close" onClick={() => { setRailOpen(false); writeUiPref("railOpen", "0"); }}><X size={15} /></button></div>
                 <div className="machine-card">
                 <div className="machine-icon"><Server size={18} /></div>
-                <div><div className="machine-name">{remoteHost ?? "This computer"}</div><div className="machine-detail">{remoteHost ? (remoteProtocol === "telnet" ? "Telnet · unencrypted" : remoteProtocol === "serial" ? "Serial · device" : remoteProtocol === "rdp" ? "RDP · isolated helper" : remoteProtocol === "vnc" ? "VNC · isolated helper" : "SSH · verified transport") : "Local terminal"}</div></div>
+                <div><div className="machine-name">{remoteHost ?? "This computer"}</div><div className="machine-detail">{remoteHost ? (remoteProtocol === "telnet" ? "Telnet · unencrypted" : remoteProtocol === "ftp" ? "FTP · files only" : remoteProtocol === "serial" ? "Serial · device" : remoteProtocol === "rdp" ? "RDP · isolated helper" : remoteProtocol === "vnc" ? "VNC · isolated helper" : "SSH · verified transport") : "Local terminal"}</div></div>
                 <span className={`machine-live machine-state-${terminalStatus}`}>{terminalStatus === "connected" ? "LIVE" : terminalStatus.toUpperCase()}</span>
               </div>
-              <div className="rail-group"><div className="rail-label">Runtime</div><Metric label="Surface" value={remoteProtocol === "rdp" || remoteProtocol === "vnc" ? "remote desktop" : remoteHost ? "remote shell" : localShellLabel(activeTerminal?.localTarget) ?? "Local shell"} /><Metric label="Renderer" value={remoteProtocol === "rdp" || remoteProtocol === "vnc" ? "RGBA framebuffer" : "xterm-256color"} /><Metric label="Process" value={terminalStatus === "connected" ? "running" : "idle"} /></div>
+              <div className="rail-group"><div className="rail-label">Runtime</div><Metric label="Surface" value={remoteProtocol === "ftp" ? "file manager" : remoteProtocol === "rdp" || remoteProtocol === "vnc" ? "remote desktop" : remoteHost ? "remote shell" : localShellLabel(activeTerminal?.localTarget) ?? "Local shell"} /><Metric label="Renderer" value={remoteProtocol === "rdp" || remoteProtocol === "vnc" ? "RGBA framebuffer" : "xterm-256color"} /><Metric label="Process" value={terminalStatus === "connected" ? "running" : "idle"} /></div>
 
-              <div className="rail-callout"><div className="callout-icon"><Network size={15} /></div><div><strong>{remoteHost && terminalStatus !== "connected" ? `${remoteProtocol?.toUpperCase()} ${terminalStatus}` : remoteProtocol === "telnet" ? "Telnet transport active" : remoteProtocol === "serial" ? "Serial transport active" : remoteProtocol === "rdp" ? "RDP helper active" : remoteProtocol === "vnc" ? "VNC helper active" : remoteHost ? "SSH transport active" : "Connect securely"}</strong><p>{remoteHost && terminalStatus !== "connected" ? "Transport is not connected. Reopen the saved session or use New connection to try again." : remoteProtocol === "telnet" ? "This legacy terminal is unencrypted; use SSH for protected administration." : remoteProtocol === "serial" ? "Serial traffic depends on the connected hardware; MobaRust does not add encryption." : remoteProtocol === "rdp" ? "The remote desktop is isolated behind the native helper boundary; certificate and gateway options remain explicit." : remoteProtocol === "vnc" ? "The VNC framebuffer and input stay in the native helper boundary; legacy VNC transport is not SSH-level encryption." : remoteHost ? "Host-key verification and native PTY negotiation are active for this shell." : "Known-host verification and PTY negotiation are ready for a real SSH connection."}</p><button onClick={() => setQuickConnect({})}>{remoteHost ? "Open another session" : "New connection"} <ExternalLink size={12} /></button></div></div>
+              <div className="rail-callout"><div className="callout-icon"><Network size={15} /></div><div><strong>{remoteHost && terminalStatus !== "connected" ? `${remoteProtocol?.toUpperCase()} ${terminalStatus}` : remoteProtocol === "telnet" ? "Telnet transport active" : remoteProtocol === "ftp" ? "FTP session open" : remoteProtocol === "serial" ? "Serial transport active" : remoteProtocol === "rdp" ? "RDP helper active" : remoteProtocol === "vnc" ? "VNC helper active" : remoteHost ? "SSH transport active" : "Connect securely"}</strong><p>{remoteHost && terminalStatus !== "connected" ? "Transport is not connected. Reopen the saved session or use New connection to try again." : remoteProtocol === "telnet" ? "This legacy terminal is unencrypted; use SSH for protected administration." : remoteProtocol === "ftp" ? "The file manager says whether this connection is encrypted." : remoteProtocol === "serial" ? "Serial traffic depends on the connected hardware; MobaRust does not add encryption." : remoteProtocol === "rdp" ? "The remote desktop is isolated behind the native helper boundary; certificate and gateway options remain explicit." : remoteProtocol === "vnc" ? "The VNC framebuffer and input stay in the native helper boundary; legacy VNC transport is not SSH-level encryption." : remoteHost ? "Host-key verification and native PTY negotiation are active for this shell." : "Known-host verification and PTY negotiation are ready for a real SSH connection."}</p><button onClick={() => setQuickConnect({})}>{remoteHost ? "Open another session" : "New connection"} <ExternalLink size={12} /></button></div></div>
             </aside>}
           </div>
 
@@ -4402,7 +4451,7 @@ function App() {
       {paletteOpen && <CommandPalette keyboard={settings.keyboard} actions={[
         { label: "Split right", hint: formatShortcut(settings.keyboard.splitRight), icon: PanelRight, run: () => openSplit("right") },
         { label: "Split down", hint: formatShortcut(settings.keyboard.splitDown), icon: PanelRight, run: () => openSplit("down") },
-        ...(hasSshSession ? [{ label: "Two-panel file manager", hint: formatShortcut(TWO_PANELS_SHORTCUT), icon: FolderOpen, run: () => changeTwoPanels(true) }] : []),
+        ...(hasSshSession || isFtp ? [{ label: "Two-panel file manager", hint: formatShortcut(TWO_PANELS_SHORTCUT), icon: FolderOpen, run: () => changeTwoPanels(true) }] : []),
         { label: "Rename tab", hint: formatShortcut("Mod+Shift+R"), icon: TerminalIcon, run: () => window.setTimeout(() => void renameTerminal(selectedTerminalId)) },
         { label: "Close tab", hint: formatShortcut(settings.keyboard.closeTab), icon: X, run: () => closeTerminal(selectedTerminalId) },
         { label: "Reopen closed tab", hint: formatShortcut("Mod+Shift+T"), icon: RefreshCw, run: reopenClosedTerminal },
@@ -4475,8 +4524,9 @@ function toSessionListItem(session: SavedSession): SessionListItem {
     return { id: session.id, name: session.name, detail: `${session.hostname}${port} · unencrypted`, type: session.protocol, folder: session.folder ?? "Telnet sessions", active: false, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
   }
   const user = session.username ? `${session.username}@` : "";
-  const port = session.port && session.port !== 22 ? `:${session.port}` : "";
-  return { id: session.id, name: session.name, detail: `${user}${session.hostname}${port}`, type: session.protocol, folder: session.folder ?? "Unfiled", active: false, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
+  const port = session.port && session.port !== (session.protocol === "FTP" ? 21 : 22) ? `:${session.port}` : "";
+  const plain = session.protocol === "FTP" && session.options?.ftp?.security === "none" ? " · unencrypted" : "";
+  return { id: session.id, name: session.name, detail: `${user}${session.hostname}${port}${plain}`, type: session.protocol, folder: session.folder ?? "Unfiled", active: false, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
 }
 
 function groupSessionsByFolder(sessions: SessionListItem[]): Array<[string, SessionListItem[]]> {
@@ -5050,7 +5100,7 @@ function macroActionSummary(action: MacroAction): string {
 function MacrosModal({ initialDraft, macros, terminals, savedSessions, onClose, onSave, onDelete, onRun }: { initialDraft?: MacroRecord; macros: MacroRecord[]; terminals: WorkspaceTerminal[]; savedSessions: SavedSession[]; onClose: () => void; onSave: (record: MacroRecord) => Promise<void>; onDelete: (record: MacroRecord) => Promise<void>; onRun: (record: MacroRecord, targetIds: string[]) => Promise<void> }) {
   const [selectedId, setSelectedId] = useState<string | null>(initialDraft ? null : macros[0]?.id ?? null);
   const [draft, setDraft] = useState<MacroRecord>(() => initialDraft ?? newMacroRecord());
-  const [targetIds, setTargetIds] = useState<string[]>(() => terminals.filter((terminal) => terminal.status === "connected" && terminal.remoteProtocol !== "rdp" && terminal.remoteProtocol !== "vnc").map((terminal) => terminal.id));
+  const [targetIds, setTargetIds] = useState<string[]>(() => terminals.filter((terminal) => terminal.status === "connected" && hasTerminal(terminal.remoteProtocol)).map((terminal) => terminal.id));
   const selected = macros.find((record) => record.id === selectedId);
   const active = selected ?? draft;
 
@@ -5067,7 +5117,7 @@ function MacrosModal({ initialDraft, macros, terminals, savedSessions, onClose, 
     setDraft(newMacroRecord());
   };
 
-  const readyTerminals = terminals.filter((terminal) => terminal.status === "connected" && terminal.remoteProtocol !== "rdp" && terminal.remoteProtocol !== "vnc");
+  const readyTerminals = terminals.filter((terminal) => terminal.status === "connected" && hasTerminal(terminal.remoteProtocol));
 
   return <Modal label="Terminal macros" onClose={onClose}><section className="macros-modal">
     <div className="session-editor-heading"><div><span className="eyebrow">OPERATOR AUTOMATION</span><h2>Macros</h2><p>Run only after review and confirmation. Actions are bounded, visible, and cancellable.</p></div><button type="button" className="icon-button" aria-label="Close macros" onClick={onClose}><X size={17} /></button></div>
@@ -5123,7 +5173,7 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
   onEnable: () => string | void;
 }) {
   const [enableError, setEnableError] = useState<string | null>(null);
-  const ready = new Set(terminals.filter(({ status, remoteProtocol }) => status === "connected" && remoteProtocol !== "rdp" && remoteProtocol !== "vnc").map(({ id }) => id));
+  const ready = new Set(terminals.filter(({ status, remoteProtocol }) => status === "connected" && hasTerminal(remoteProtocol)).map(({ id }) => id));
   const firstReady = ready.values().next().value;
   const targetLabels = broadcastTargetLabels(terminals);
   const canEnable = selectedIds.length > 0 && selectedIds.every((id) => ready.has(id));
@@ -5150,7 +5200,7 @@ function BroadcastModal({ terminals, selectedIds, onClose, onToggle, onEnable }:
         return <label className={`macro-target ${isReady ? "" : "disabled"}`} key={terminal.id}>
           <input type="checkbox" data-initial-focus={terminal.id === firstReady || undefined} disabled={!isReady && !checked} checked={checked} onChange={() => { setEnableError(null); onToggle(terminal.id); }} />
           <span title={targetLabels.get(terminal.id)}>{targetLabels.get(terminal.id)}</span>
-          <small>{isReady ? (terminal.remoteHost ?? "Local shell") : terminal.remoteProtocol === "rdp" || terminal.remoteProtocol === "vnc" ? "Remote desktop" : terminal.status}</small>
+          <small>{isReady ? (terminal.remoteHost ?? "Local shell") : terminal.remoteProtocol === "ftp" ? "Files only" : !hasTerminal(terminal.remoteProtocol) ? "Remote desktop" : terminal.status}</small>
         </label>;
       })}</div>
       <div className="session-editor-footer">

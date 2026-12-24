@@ -93,7 +93,7 @@ function openDialogue(message: string, initialValue: string | undefined, options
       if (options.secret) {
         input.setAttribute("type", "password");
         input.setAttribute("maxlength", "16384");
-        dialog.querySelector("h2")!.textContent = "SSH authentication";
+        dialog.querySelector("h2")!.textContent = "Sign in";
       }
       if (options.multiline) input.setAttribute("rows", "8");
       label.append(input);

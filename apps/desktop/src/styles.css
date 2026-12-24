@@ -1125,3 +1125,9 @@ label small { font-size: 11px; }
 .own-edits li button:disabled { opacity: .4; }
 .remote-files-docked .own-edits { flex: 0 0 auto; max-height: 30%; padding-inline: 8px; overflow: auto; }
 .remote-files-docked .own-edits li label { font-size: 0; }
+.ftp-pane { display: grid; flex: 1; min-width: 0; min-height: 0; height: 100%; }
+.ftp-pane > .outline-button { place-self: center; }
+.ftp-pane > .remote-files { min-height: 0; overflow: auto; }
+.remote-files-unsafe, .ftp-plain-warning { display: inline-flex; align-items: center; gap: 5px; color: var(--coral); }
+.ftp-certificate { display: grid; gap: 6px; justify-items: start; }
+.ftp-certificate code { overflow-wrap: anywhere; font: 12px var(--mono); }

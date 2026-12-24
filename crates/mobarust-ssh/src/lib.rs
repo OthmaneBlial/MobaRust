@@ -214,6 +214,9 @@ pub enum SshError {
     SftpPermissionDenied,
     #[error("The SFTP connection was lost. Reconnect SSH before trying again.")]
     SftpConnectionLost,
+    /// Says what happened, without a secret or a file name.
+    #[error("{0}")]
+    FileServer(String),
     #[error("SFTP protocol operation failed")]
     SftpProtocol,
     #[error("SFTP server limit was reached")]
@@ -615,6 +618,10 @@ impl Secret {
     /// Adopt an already zeroizing native buffer without cloning its plaintext.
     pub fn from_zeroizing(value: Zeroizing<String>) -> Self {
         Self(value)
+    }
+
+    pub fn into_zeroizing(self) -> Zeroizing<String> {
+        self.0
     }
 
     fn as_str(&self) -> &str {
@@ -4274,7 +4281,7 @@ fn saved_text_document(
     }
 }
 
-fn text_revision(content: &[u8]) -> String {
+pub fn text_revision(content: &[u8]) -> String {
     format!("sha256:{}", hex_digest(&Sha256::digest(content)))
 }
 
@@ -4287,7 +4294,7 @@ fn hex_digest(digest: &[u8]) -> String {
     text
 }
 
-fn decode_remote_text(bytes: &[u8], encoding: RemoteTextEncoding) -> Result<String, SshError> {
+pub fn decode_remote_text(bytes: &[u8], encoding: RemoteTextEncoding) -> Result<String, SshError> {
     match encoding {
         RemoteTextEncoding::Utf8 => {
             String::from_utf8(bytes.to_vec()).map_err(|_| SshError::RemoteFileNotUtf8)
@@ -4303,7 +4310,10 @@ fn decode_remote_text(bytes: &[u8], encoding: RemoteTextEncoding) -> Result<Stri
     }
 }
 
-fn encode_remote_text(content: &str, encoding: RemoteTextEncoding) -> Result<Vec<u8>, SshError> {
+pub fn encode_remote_text(
+    content: &str,
+    encoding: RemoteTextEncoding,
+) -> Result<Vec<u8>, SshError> {
     match encoding {
         RemoteTextEncoding::Utf8 => Ok(content.as_bytes().to_vec()),
         RemoteTextEncoding::Windows1252 => {

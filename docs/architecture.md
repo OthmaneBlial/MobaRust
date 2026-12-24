@@ -25,6 +25,7 @@ uses synthetic state; a working preview alone does not prove native behavior.
 | `crates/mobarust-vault` | Native OS credential store and separate Argon2id/AES-GCM portable vault; zeroizing secret material |
 | `crates/mobarust-network` | Bounded DNS/TCP/scan/ping/traceroute primitives |
 | `crates/mobarust-telnet` | Plaintext Telnet negotiation, transport, and lifecycle |
+| `crates/mobarust-ftp` | FTP and FTPS: sign-in, checked certificates, lists, copies and a small pool of connections |
 | `crates/mobarust-serial` | Serial configuration, transport, and recoverable device loss |
 | `crates/mobarust-remote-desktop` | Versioned bounded helper frames, capability validation, credentials/control separation, process supervision |
 | `apps/desktop/src-tauri/src/main.rs` | Tauri command registration, app stores/vaults, sanitized diagnostics, native pickers |

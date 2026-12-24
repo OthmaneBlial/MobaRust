@@ -69,7 +69,10 @@ export type SessionOptions = {
   color_scheme?: string | null;
   ssh?: SshOptions;
   sign_in?: SignInStep[];
+  ftp?: FtpOptions;
 };
+
+export type FtpOptions = { security: "none" | "explicit" | "implicit"; /** SHA-256 of the certificate the user trusted. */ trusted_certificate?: string };
 
 export type SavedAuth =
   | { kind: "none" }

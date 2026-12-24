@@ -4,6 +4,7 @@
 pub mod audit;
 pub mod color_scheme;
 pub mod files;
+mod ftp;
 pub mod highlight;
 pub mod lifecycle;
 pub mod logging;
@@ -21,6 +22,7 @@ pub mod transfer;
 pub use audit::{AuditEvent, AuditEventKind};
 pub use color_scheme::ColorScheme;
 pub use files::{FileConflict, FileSettings};
+pub use ftp::{FtpOptions, FtpSecurity};
 pub use highlight::{HighlightSet, HighlightSettings};
 pub use lifecycle::{ConnectionEvent, ConnectionLifecycle, ConnectionState, TransitionError};
 pub use logging::{LOG_NAME_FIELDS, LogFormat, LogTimestamps, LoggingSettings};

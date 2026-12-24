@@ -36,6 +36,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Servers without SFTP** | Browse and copy through SCP by itself, with the terminal still open. |
 | **Your own editor** | Open a server file in the editor you know. MobaRust asks before it uploads a save, and warns when the server copy changed. |
 | **Drag files out** | Drop server files on the desktop or in another program. |
+| **FTP and FTPS** | Servers that offer nothing else open in the same file manager. FTPS is the default, unknown certificates are shown before you type a password, and plain FTP is marked "Not encrypted". |
 | **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
 | **Broadcast a command** | Pick several terminals and type once. Escape stops it. |
 | **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |

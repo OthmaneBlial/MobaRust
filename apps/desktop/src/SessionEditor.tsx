@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, Copy, ShieldCheck, Star, X } from "lucide-react";
+import { FtpFields } from "./FtpSession";
 import { PasswordPicker } from "./PasswordPicker";
 import { DialogSections } from "./DialogSections";
 import { SessionSchemeField } from "./AppearanceSettings";
@@ -48,6 +49,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   const [favorite, setFavorite] = useState(session.favorite);
   const isSsh = session.protocol === "SSH";
   const isLocal = session.protocol === "LOCAL";
+  const isFtp = session.protocol === "FTP";
   const isRemoteDesktop = session.protocol === "RDP" || session.protocol === "VNC";
   const nativeRdpClipboardAvailable = session.protocol === "RDP" && supportsNativeRdpClipboard();
   const remoteDesktopClipboardAvailable = session.protocol === "VNC" || nativeRdpClipboardAvailable;
@@ -137,6 +139,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
         return;
       }
     }
+    if (isFtp) auth = credentialRef.trim() ? { kind: "password", credentialRef: credentialRef.trim() } : { kind: "none" };
     let remoteDesktopProfile = session.remote_desktop_profile;
     if (isRemoteDesktop) {
       auth = credentialRef.trim() ? { kind: "password", credentialRef: credentialRef.trim() } : { kind: "none" };
@@ -171,7 +174,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
       notes: notes.trim() || null,
       environment,
       auth,
-      username: isSsh || isRemoteDesktop ? username.trim() || null : session.username,
+      username: isFtp ? username.trim() || "anonymous" : isSsh || isRemoteDesktop ? username.trim() || null : session.username,
       remote_desktop_profile: remoteDesktopProfile,
       server_alive_interval: isSsh ? parsedServerAliveInterval : session.server_alive_interval ?? null,
       ...(isSsh ? { x11_display: x11?.display.trim() || null, x11_single_connection: x11?.singleConnection ?? false } : {}),
@@ -188,7 +191,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
   };
 
   const endpoint = session.username ? `${session.username}@${session.hostname}:${session.port}` : `${session.hostname}:${session.port}`;
-  const usesTerminal = !isRemoteDesktop;
+  const usesTerminal = !isRemoteDesktop && !isFtp;
 
   const general = <div className="session-editor-grid">
     <label className="quick-connect-wide">
@@ -297,6 +300,13 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
     </label>
   </div>;
 
+  const { security = "explicit", trusted_certificate } = options.ftp ?? {};
+  const ftp = <div className="session-editor-grid"><FtpFields form={{ security, trusted_certificate, username, credentialId: credentialRef }} onChange={(form) => {
+    setUsername(form.username);
+    setCredentialRef(form.credentialId);
+    changeOptions({ ftp: { security: form.security, trusted_certificate: form.trusted_certificate } });
+  }} /></div>;
+
   const desktop = <>
     <div className="session-editor-grid">
       <label>
@@ -395,6 +405,7 @@ export function SessionEditor({ session, colorSchemes, savedAccent, savedRunWith
           ...(isSsh || session.protocol === "TELNET" || session.protocol === "SERIAL" ? [{ id: "sign-in", label: "Sign-in", content: isSsh ? signIn : steps }] : []),
           ...(usesTerminal ? [{ id: "terminal", label: "Terminal", content: terminal }] : []),
           ...(isSsh ? [{ id: "connection", label: "Connection", content: connection }] : []),
+          ...(isFtp ? [{ id: "connection", label: "Connection", content: ftp }] : []),
           ...(isRemoteDesktop ? [{ id: "desktop", label: "Remote desktop", content: desktop }] : []),
         ]} />
 

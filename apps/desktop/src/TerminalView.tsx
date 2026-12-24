@@ -57,7 +57,7 @@ type TerminalViewportProps = {
   workspaceId: string;
   instanceKey: number;
   remoteSessionId: string | null;
-  remoteProtocol: "ssh" | "telnet" | "serial" | DesktopProtocol | null;
+  remoteProtocol: "ssh" | "telnet" | "serial" | "ftp" | DesktopProtocol | null;
   localTarget: LocalTerminalTarget;
   remoteDesktopRequest?: RemoteDesktopConnectRequest | null;
   fontSize: number;

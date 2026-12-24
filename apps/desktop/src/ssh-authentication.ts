@@ -9,7 +9,7 @@ let authenticationActive = false;
 const waitingAuthentication: Array<() => void> = [];
 
 /** One handler per IPC channel, retained for that session's reconnects. */
-export function createSshAuthHandler(onError: (message: string) => void): (event: SshAuthEvent) => void {
+export function createSshAuthHandler(onError: (message: string) => void, title = "SSH login"): (event: SshAuthEvent) => void {
   const pending = new Map<string, AbortController>();
   return (event) => {
     if (event.event === "closed") {
@@ -39,7 +39,7 @@ export function createSshAuthHandler(onError: (message: string) => void): (event
         try {
           for (const prompt of event.prompts) {
             const response = await promptText(
-              [`SSH login: ${event.username}@${event.host}:${event.port}`, event.name && `Server challenge: ${event.name}`, event.instructions, event.name || event.instructions ? `Server prompt: ${prompt}` : prompt].filter(Boolean).join("\n"),
+              [`${title}: ${event.username}@${event.host}:${event.port}`, event.name && `Server challenge: ${event.name}`, event.instructions, event.name || event.instructions ? `Server prompt: ${prompt}` : prompt].filter(Boolean).join("\n"),
               "", { secret: true, signal: controller.signal },
             );
             if (response === null) {
@@ -51,7 +51,7 @@ export function createSshAuthHandler(onError: (message: string) => void): (event
           if (!controller.signal.aborted) await invoke("ssh_authentication_answer", { requestId: event.requestId, responses });
         } catch {
           if (!controller.signal.aborted) {
-            onError("SSH authentication could not continue. Reconnect explicitly to try again.");
+            onError("The sign-in could not continue. Reconnect explicitly to try again.");
             await invoke("ssh_authentication_answer", { requestId: event.requestId, responses: null }).catch(() => undefined);
           }
         } finally {
@@ -74,7 +74,7 @@ export function createSshAuthHandler(onError: (message: string) => void): (event
       cleanup();
       controller.abort();
       void invoke("ssh_authentication_answer", { requestId: event.requestId, responses: null })
-        .catch(() => onError("SSH authentication could not continue. Reconnect explicitly to try again."));
+        .catch(() => onError("The sign-in could not continue. Reconnect explicitly to try again."));
     }
   };
 }

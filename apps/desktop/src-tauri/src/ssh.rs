@@ -24,7 +24,9 @@ use thiserror::Error;
 
 use crate::file_copy::{Conflict, Copy, CopyOptions, CopyOutcome, CopyPath};
 use crate::programs;
-use crate::remote_files::RemoteFiles;
+use mobarust_ftp::FtpServer;
+
+use crate::remote_files::{FileServer, RemoteFiles};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
@@ -247,6 +249,7 @@ pub enum TransferProtocol {
     #[default]
     Sftp,
     Scp,
+    Ftp,
 }
 
 #[derive(Debug, Serialize)]
@@ -531,6 +534,7 @@ struct SessionState {
     // Weak, so a registry entry never keeps a transport alive; lets another
     // tab open a shell on this authenticated connection.
     connection: std::sync::Weak<SshConnection>,
+    ftp: Option<Arc<FtpServer>>,
 }
 
 struct RemoteSessionContext {
@@ -944,6 +948,7 @@ impl SshManager {
                     pending_output: Vec::new(),
                     output_decoder: Utf8OutputDecoder::default(),
                     connection: Arc::downgrade(&connection),
+                    ftp: None,
                 },
             );
         }
@@ -984,8 +989,8 @@ impl SshManager {
         path: &str,
     ) -> Result<Option<mobarust_ssh::RemoteFacts>, SshManagerError> {
         let path = validate_remote_file_path(path)?;
-        let connection = self.session_connection(terminal_id)?;
-        let remote = RemoteFiles::open(connection, TransferProtocol::Sftp).await?;
+        let server = self.file_server(terminal_id)?;
+        let remote = RemoteFiles::open(server, TransferProtocol::Sftp).await?;
         let facts = remote.facts(&path, true).await;
         remote.close().await;
         Ok(facts?)
@@ -999,6 +1004,19 @@ impl SshManager {
             .session_connection(terminal_id)?
             .terminal_folder()
             .await?)
+    }
+
+    fn file_server(&self, terminal_id: &str) -> Result<FileServer, SshManagerError> {
+        let ftp = self
+            .sessions
+            .lock()
+            .map_err(|_| SshManagerError::Closed)?
+            .get(terminal_id)
+            .and_then(|session| session.ftp.clone());
+        match ftp {
+            Some(server) => Ok(server.into()),
+            None => Ok(self.session_connection(terminal_id)?.into()),
+        }
     }
 
     fn session_connection(&self, terminal_id: &str) -> Result<Arc<SshConnection>, SshManagerError> {
@@ -1681,7 +1699,10 @@ impl SshManager {
             transfer_id: transfer_id.clone(),
             terminal_id: terminal_id.clone(),
             direction: direction.clone(),
-            protocol: request.protocol,
+            protocol: match self.file_server(&terminal_id) {
+                Ok(FileServer::Ftp(_)) => TransferProtocol::Ftp,
+                _ => request.protocol,
+            },
             paths,
             options: CopyOptions {
                 conflict: request.conflict.unwrap_or(if request.overwrite {
@@ -2861,19 +2882,23 @@ async fn run_shell_operation(
     }
 }
 
+#[path = "ftp_session.rs"]
+pub(crate) mod ftp;
+
 #[cfg(test)]
 #[path = "ssh_backpressure_test.rs"]
 mod backpressure_tests;
 
-fn spawn_session_operation(
+/// Work on files, the same for every kind of server.
+fn spawn_file_operation(
     command: SshCommand,
-    connection: Arc<SshConnection>,
+    server: FileServer,
     workers: &mut JoinSet<()>,
 ) -> Option<SshCommand> {
     match command {
         SshCommand::ListDirectory { path, reply } => {
             workers.spawn(async move {
-                let result = list_remote_directory(connection, path).await;
+                let result = list_remote_directory(server, path).await;
                 let _ = reply.send(result);
             });
         }
@@ -2883,10 +2908,53 @@ fn spawn_session_operation(
             reply,
         } => {
             workers.spawn(async move {
-                let result = read_remote_text_file(&connection, path, encoding).await;
+                let result = read_remote_text_file(server, path, encoding).await;
                 let _ = reply.send(result);
             });
         }
+        SshCommand::SaveTextFile {
+            path,
+            expected_revision,
+            content,
+            encoding,
+            reply,
+        } => {
+            workers.spawn(async move {
+                let result =
+                    save_remote_text_file(server, path, expected_revision, content, encoding).await;
+                let _ = reply.send(result);
+            });
+        }
+        SshCommand::SaveTextFileAs {
+            path,
+            content,
+            encoding,
+            overwrite,
+            reply,
+        } => {
+            workers.spawn(async move {
+                let result =
+                    save_remote_text_file_as(server, path, content, encoding, overwrite).await;
+                let _ = reply.send(result);
+            });
+        }
+        SshCommand::FileOperation { operation, reply } => {
+            workers.spawn(async move {
+                let result = run_file_operation(server, operation).await;
+                let _ = reply.send(result);
+            });
+        }
+        command => return Some(command),
+    }
+    None
+}
+
+fn spawn_session_operation(
+    command: SshCommand,
+    connection: Arc<SshConnection>,
+    workers: &mut JoinSet<()>,
+) -> Option<SshCommand> {
+    match spawn_file_operation(command, Arc::clone(&connection).into(), workers)? {
         SshCommand::CollectMonitor { reply } => {
             workers.spawn(async move {
                 let result = connection
@@ -2911,39 +2979,6 @@ fn spawn_session_operation(
                     .monitoring_checks()
                     .await
                     .map_err(|error| error.to_string());
-                let _ = reply.send(result);
-            });
-        }
-        SshCommand::SaveTextFile {
-            path,
-            expected_revision,
-            content,
-            encoding,
-            reply,
-        } => {
-            workers.spawn(async move {
-                let result =
-                    save_remote_text_file(&connection, path, expected_revision, content, encoding)
-                        .await;
-                let _ = reply.send(result);
-            });
-        }
-        SshCommand::SaveTextFileAs {
-            path,
-            content,
-            encoding,
-            overwrite,
-            reply,
-        } => {
-            workers.spawn(async move {
-                let result =
-                    save_remote_text_file_as(&connection, path, content, encoding, overwrite).await;
-                let _ = reply.send(result);
-            });
-        }
-        SshCommand::FileOperation { operation, reply } => {
-            workers.spawn(async move {
-                let result = run_file_operation(connection, operation).await;
                 let _ = reply.send(result);
             });
         }
@@ -3081,7 +3116,7 @@ async fn run_shell_once(
                         let transfer_connection = Arc::clone(connection);
                         let transfer_app = app.clone();
                         workers.spawn(async move {
-                            run_transfer(transfer_app, transfer_manager, transfer_connection, job, cancel).await;
+                            run_transfer(transfer_app, transfer_manager, transfer_connection.into(), job, cancel).await;
                         });
                     }
                     Some(_) => unreachable!("session operations are dispatched above"),
@@ -3119,11 +3154,8 @@ async fn run_shell_once(
     }
 }
 
-async fn list_remote_directory(
-    connection: Arc<SshConnection>,
-    path: String,
-) -> Result<RemoteFolder, String> {
-    let remote = RemoteFiles::open(connection, TransferProtocol::Sftp)
+async fn list_remote_directory(server: FileServer, path: String) -> Result<RemoteFolder, String> {
+    let remote = RemoteFiles::open(server, TransferProtocol::Sftp)
         .await
         .map_err(|error| error.to_string())?;
     let protocol = remote.protocol();
@@ -3143,65 +3175,57 @@ async fn list_remote_directory(
 }
 
 async fn read_remote_text_file(
-    connection: &SshConnection,
+    server: FileServer,
     path: String,
     encoding: mobarust_ssh::RemoteTextEncoding,
 ) -> Result<mobarust_ssh::RemoteTextDocument, String> {
-    let sftp = connection
-        .open_sftp()
+    let remote = RemoteFiles::open(server, TransferProtocol::Sftp)
         .await
         .map_err(|error| error.to_string())?;
-    let result = sftp
-        .read_text_document_with_encoding(path, encoding)
-        .await
-        .map_err(|error| error.to_string());
-    let _ = sftp.close().await;
-    result
+    let result = remote.read_text(path, encoding).await;
+    remote.close().await;
+    result.map_err(|error| error.to_string())
 }
 
 async fn save_remote_text_file(
-    connection: &SshConnection,
+    server: FileServer,
     path: String,
     expected_revision: String,
     content: String,
     encoding: mobarust_ssh::RemoteTextEncoding,
 ) -> Result<mobarust_ssh::RemoteTextDocument, String> {
-    let sftp = connection
-        .open_sftp()
+    let remote = RemoteFiles::open(server, TransferProtocol::Sftp)
         .await
         .map_err(|error| error.to_string())?;
-    let result = sftp
-        .save_text_document_with_encoding(path, &expected_revision, &content, encoding)
-        .await
-        .map_err(|error| error.to_string());
-    let _ = sftp.close().await;
-    result
+    let result = remote
+        .save_text(path, &expected_revision, &content, encoding)
+        .await;
+    remote.close().await;
+    result.map_err(|error| error.to_string())
 }
 
 async fn save_remote_text_file_as(
-    connection: &SshConnection,
+    server: FileServer,
     path: String,
     content: String,
     encoding: mobarust_ssh::RemoteTextEncoding,
     overwrite: bool,
 ) -> Result<mobarust_ssh::RemoteTextDocument, String> {
-    let sftp = connection
-        .open_sftp()
+    let remote = RemoteFiles::open(server, TransferProtocol::Sftp)
         .await
         .map_err(|error| error.to_string())?;
-    let result = sftp
-        .save_text_document_as(path, &content, encoding, overwrite)
-        .await
-        .map_err(|error| error.to_string());
-    let _ = sftp.close().await;
-    result
+    let result = remote
+        .save_text_as(path, &content, encoding, overwrite)
+        .await;
+    remote.close().await;
+    result.map_err(|error| error.to_string())
 }
 
 async fn run_file_operation(
-    connection: Arc<SshConnection>,
+    server: FileServer,
     operation: SshFileOperation,
 ) -> Result<Vec<FileProblem>, String> {
-    let remote = RemoteFiles::open(connection, TransferProtocol::Sftp)
+    let remote = RemoteFiles::open(server, TransferProtocol::Sftp)
         .await
         .map_err(|error| error.to_string())?;
     let mut problems = Vec::new();
@@ -3772,7 +3796,7 @@ async fn run_remote_forward(
 async fn run_transfer(
     app: AppHandle,
     manager: SshManager,
-    connection: Arc<SshConnection>,
+    server: FileServer,
     job: TransferJob,
     mut cancel: oneshot::Receiver<()>,
 ) {
@@ -3823,7 +3847,7 @@ async fn run_transfer(
     };
 
     let copy = Copy::start(
-        &connection,
+        server,
         job.protocol,
         &job.options,
         &mut cancel,
@@ -5009,6 +5033,7 @@ mod tests {
                 pending_output: Vec::new(),
                 output_decoder: mobarust_core::Utf8OutputDecoder::default(),
                 connection: std::sync::Weak::new(),
+                ftp: None,
             },
         );
         commands
@@ -5998,6 +6023,7 @@ mod tests {
                     pending_output: Vec::new(),
                     output_decoder: Utf8OutputDecoder::default(),
                     connection: std::sync::Weak::new(),
+                    ftp: None,
                 },
             );
             let (close_observed, wait_for_close) = oneshot::channel();

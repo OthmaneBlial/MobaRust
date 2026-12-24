@@ -26,7 +26,7 @@ export type RemoteTextDocument = {
   backupCleanupFailed?: boolean;
 };
 
-export type TransferProtocol = "sftp" | "scp";
+export type TransferProtocol = "sftp" | "scp" | "ftp";
 export type LocalUploadPickerKind = "files" | "directory";
 export type FileSort = "name" | "type" | "size" | "modified";
 export type FileListStatus = "idle" | "loading" | "ready" | "error";

@@ -6,6 +6,8 @@ import { PasswordPicker } from "./PasswordPicker";
 import type { ConnectionTarget, DesktopProtocol, QuickConnectPreset, RemoteDesktopConnectRequest, SaveAs, SerialConnectRequest, SshAuthRequest } from "./connection-requests";
 import { experimentalDesktopTargetError } from "./connection-safety";
 import { parseQuickConnectUri } from "./connection-uri";
+import { type FtpForm, NEW_FTP } from "./ftp-session";
+import { FtpFields } from "./FtpSession";
 import { Modal } from "./Modal";
 import { ProxyFields } from "./ProxyFields";
 import { supportsNativeRdpClipboard } from "./remote-desktop-profile";
@@ -25,7 +27,7 @@ type SerialDeviceInfo = {
   kind: string;
 };
 
-const DEFAULT_PORTS = { ssh: "22", telnet: "23", rdp: "3389", vnc: "5900", serial: "0" };
+const DEFAULT_PORTS = { ssh: "22", ftp: "21", telnet: "23", rdp: "3389", vnc: "5900", serial: "0" };
 
 export function QuickConnectBox({ onConnect }: { onConnect: (text: string) => Promise<boolean> }) {
   const [text, setText] = useState("");
@@ -37,7 +39,7 @@ export function QuickConnectBox({ onConnect }: { onConnect: (text: string) => Pr
     void onConnect(text).then((used) => { if (used) setText(""); }).finally(() => setBusy(false));
   }}>
     {busy ? <LoaderCircle className="spin" size={14} /> : <Network size={14} />}
-    <input value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} aria-label="Connect to user@host" placeholder="user@host, then Enter" title="Connect without saving. Also accepts host:port, telnet://, rdp:// and vnc:// addresses." autoComplete="off" autoCapitalize="off" spellCheck={false} />
+    <input value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} aria-label="Connect to user@host" placeholder="user@host, then Enter" title="Connect without saving. Also accepts host:port, telnet://, rdp://, vnc:// and ftp:// addresses." autoComplete="off" autoCapitalize="off" spellCheck={false} />
   </form>;
 }
 
@@ -49,7 +51,8 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
   const [host, setHost] = useState(preset.target?.host ?? "");
   const [port, setPort] = useState(String(preset.target?.port ?? 22));
   const [username, setUsername] = useState(preset.target?.username ?? "");
-  const [protocol, setProtocol] = useState<"ssh" | "telnet" | "serial" | DesktopProtocol>(preset.target?.protocol ?? "ssh");
+  const [protocol, setProtocol] = useState<"ssh" | "telnet" | "serial" | "ftp" | DesktopProtocol>(preset.target?.protocol ?? "ssh");
+  const [ftp, setFtp] = useState<FtpForm>(() => ({ ...NEW_FTP, username: preset.target?.username ?? "", security: preset.target?.port === 990 ? "implicit" : "explicit" }));
   const [method, setMethod] = useState<SshAuthRequest["method"]>(() => (["agent", "privateKey"] as const).find((value) => value === readUiPref("sshAuthMethod")) ?? "keyboardInteractivePrompt");
   const [keyPath, setKeyPath] = useState("");
   const [agentPath, setAgentPath] = useState("");
@@ -105,6 +108,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
       setProtocol(target.protocol);
       setHost(target.host);
       if (target.username) setUsername(target.username);
+      if (target.protocol === "ftp") setFtp((form) => ({ ...form, username: target.username || form.username, security: target.port === 990 ? "implicit" : form.security }));
       if (target.protocol !== protocol || String(target.port) !== DEFAULT_PORTS[target.protocol]) setPort(String(target.port));
       setValidationError(null);
     } catch (parseError) {
@@ -148,6 +152,10 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
         columns: 120,
         rows: 32,
       } });
+      return;
+    }
+    if (protocol === "ftp") {
+      send({ kind: "ftp", request: { host: host.trim(), port: Number(port), username: ftp.username.trim() || "anonymous", credentialId: ftp.credentialId.trim() || undefined, security: ftp.security } });
       return;
     }
     if (protocol === "serial") {
@@ -268,7 +276,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
               <select
                 value={protocol}
                 onChange={(event) => {
-                  const next = event.target.value as "ssh" | "telnet" | "serial" | DesktopProtocol;
+                  const next = event.target.value as "ssh" | "telnet" | "serial" | "ftp" | DesktopProtocol;
                   setProtocol(next);
                   setAllowInsecureVnc(false);
                   setPort(DEFAULT_PORTS[next]);
@@ -276,6 +284,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                 }}
               >
                 <option value="ssh">SSH</option>
+                <option value="ftp">FTP and FTPS · files only</option>
                 <option value="telnet">Telnet · unencrypted</option>
                 <option value="rdp">RDP · experimental</option>
                 <option value="vnc">VNC · experimental</option>
@@ -442,6 +451,8 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
                     <X11Fields value={x11} onChange={setX11} />
                     </div></details>
                   </>
+                ) : protocol === "ftp" ? (
+                  <FtpFields form={ftp} onChange={setFtp} onPort={(next) => setPort(String(next))} />
                 ) : protocol === "rdp" || protocol === "vnc" ? (
                   <>
                     <label className="quick-connect-wide">
@@ -540,6 +551,8 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
             <ShieldCheck size={14} />
             {protocol === "ssh"
               ? "New servers ask for your approval first."
+              : protocol === "ftp"
+                ? ftp.security === "none" ? "FTP sends everything in readable form." : "Encrypted. An unknown certificate asks for your approval first."
               : protocol === "telnet"
                 ? "Telnet traffic is plaintext and unauthenticated."
                 : protocol === "rdp"
@@ -557,7 +570,7 @@ export function QuickConnectDialog({ preset, folders, error, onClose, onSubmit }
             }}>Save only</button>}
             <button className="primary-button" type="submit">
               <Network size={14} />
-              {name.trim() ? "Save and connect" : `Connect ${protocol === "ssh" ? "SSH" : protocol === "telnet" ? "Telnet" : protocol === "rdp" ? "RDP" : protocol === "vnc" ? "VNC" : "Serial"}`}
+              {name.trim() ? "Save and connect" : `Connect ${protocol === "ssh" ? "SSH" : protocol === "ftp" ? "FTP" : protocol === "telnet" ? "Telnet" : protocol === "rdp" ? "RDP" : protocol === "vnc" ? "VNC" : "Serial"}`}
             </button>
           </div>
         </div>

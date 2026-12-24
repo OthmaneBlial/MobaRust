@@ -3,16 +3,15 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mobarust_ssh::{Hashing, RemoteFacts, RemoteHasher, RemoteKind, SshConnection, SshError};
+use mobarust_ssh::{Hashing, RemoteFacts, RemoteHasher, RemoteKind, SshError};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::remote_files::RemoteFiles;
+use crate::remote_files::{FileServer, RemoteFiles};
 use crate::ssh::{
     LocalDownloadIdentity, MAX_RECURSIVE_ENTRIES, TransferProtocol, add_transfer_size,
     check_transfer_cancelled, collect_local_files, commit_local_file, create_local_download_file,
@@ -225,13 +224,13 @@ pub(crate) struct Copy<'a, F> {
 
 impl<'a, F: FnMut(u64, Option<u64>)> Copy<'a, F> {
     pub(crate) async fn start(
-        connection: &Arc<SshConnection>,
+        server: FileServer,
         protocol: TransferProtocol,
         options: &'a CopyOptions,
         cancel: &'a mut oneshot::Receiver<()>,
         on_progress: F,
     ) -> Result<Self, SshError> {
-        let remote = RemoteFiles::open(Arc::clone(connection), protocol).await?;
+        let remote = RemoteFiles::open(server, protocol).await?;
         let used = remote.protocol();
         Ok(Self {
             remote,

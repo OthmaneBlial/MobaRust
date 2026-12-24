@@ -8,6 +8,8 @@ assert.deepEqual(read(" build.example:2222 "), ["ssh", "build.example", 2222, ""
 assert.deepEqual(read("127.0.0.1"), ["ssh", "127.0.0.1", 22, ""]);
 assert.deepEqual(read("::1"), ["ssh", "::1", 22, ""]);
 assert.deepEqual(read("ops@[::1]:2200"), ["ssh", "::1", 2200, "ops"]);
+assert.deepEqual(read("ftp://ops@files.example"), ["ftp", "files.example", 21, "ops"]);
+assert.deepEqual(read("ftps://files.example"), ["ftp", "files.example", 990, ""]);
 // A plain host keeps the protocol already chosen; a scheme overrides it.
 assert.deepEqual(read("ops@switch.example", "telnet"), ["telnet", "switch.example", 23, "ops"]);
 assert.deepEqual(read("rdp://admin@desk.example", "ssh"), ["rdp", "desk.example", 3389, "admin"]);

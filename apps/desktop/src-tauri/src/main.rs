@@ -161,6 +161,13 @@ struct SaveSerialSessionRequest {
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveFtpSessionRequest {
+    name: String,
+    request: ssh::ftp::FtpConnectRequest,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SaveTelnetSessionRequest {
     name: String,
     request: TelnetConnectRequest,
@@ -1705,6 +1712,61 @@ fn session_save_serial(
 }
 
 #[tauri::command]
+fn session_save_ftp(
+    store: State<'_, Mutex<SessionStore>>,
+    payload: SaveFtpSessionRequest,
+) -> Result<SessionRecord, String> {
+    let SaveFtpSessionRequest { name, request } = payload;
+    let session = SessionRecord {
+        id: SessionId::new(),
+        name,
+        protocol: Protocol::Ftp,
+        hostname: request.host,
+        port: request.port,
+        username: Some(request.username),
+        auth: match request.credential_id {
+            Some(id) => AuthMethod::Password {
+                credential_ref: CredentialId::new(id)
+                    .map_err(|error| error.to_string())?
+                    .as_str()
+                    .to_owned(),
+            },
+            None => AuthMethod::None,
+        },
+        last_used_at: None,
+        known_hosts_path: None,
+        pinned_fingerprint: None,
+        x11_display: None,
+        x11_single_connection: false,
+        server_alive_interval: None,
+        folder: Some("File servers".into()),
+        tags: vec!["ftp".into()],
+        favorite: false,
+        startup_directory: None,
+        startup_command: None,
+        environment: Vec::new(),
+        jump_hosts: Vec::new(),
+        jump_host_profiles: Vec::new(),
+        notes: None,
+        serial_profile: None,
+        telnet_profile: None,
+        remote_desktop_profile: None,
+        options: SessionOptions {
+            ftp: Some(mobarust_core::FtpOptions {
+                security: request.security,
+                trusted_certificate: request.trusted_certificate,
+            }),
+            ..Default::default()
+        },
+    };
+    store
+        .lock()
+        .map_err(|_| "session store lock poisoned".to_owned())?
+        .save(session)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn session_save_telnet(
     store: State<'_, Mutex<SessionStore>>,
     payload: SaveTelnetSessionRequest,
@@ -2056,6 +2118,18 @@ async fn ssh_connect(
         .map_err(|error| {
             SshConnectFailure::new(error, credential, untrusted_target, &untrusted_jumps)
         })
+}
+
+#[tauri::command]
+async fn ftp_connect(
+    app: tauri::AppHandle,
+    manager: State<'_, SshManager>,
+    vault: State<'_, CredentialResolver>,
+    request: ssh::ftp::FtpConnectRequest,
+    auth_events: tauri::ipc::Channel<ssh::SshAuthEvent>,
+) -> Result<ssh::SshConnectResponse, ssh::ftp::FtpConnectFailure> {
+    let vault: Arc<dyn CredentialLookup> = Arc::new(vault.inner().clone());
+    manager.connect_ftp(app, vault, request, auth_events).await
 }
 
 #[tauri::command]
@@ -3194,6 +3268,7 @@ fn main() {
             session_save_ssh,
             session_save_serial,
             session_save_telnet,
+            session_save_ftp,
             session_save_remote_desktop,
             session_delete,
             network_resolve_host,
@@ -3215,6 +3290,7 @@ fn main() {
             remote_desktop_stop,
             ssh_connect,
             ssh_open_shared,
+            ftp_connect,
             ssh_terminal_folder,
             ssh_file_facts,
             private_files::private_folder_create,
