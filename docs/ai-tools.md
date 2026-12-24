@@ -2,7 +2,7 @@
 
 Claude Code, OpenCode and other tools that speak the Model Context Protocol (MCP) can ask
 MobaRust to run a command on a server. You choose the servers, and you see and approve
-each command. This is on `main` and not in v0.3.0.
+each command.
 
 ## Set it up
 

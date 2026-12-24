@@ -2,9 +2,10 @@
 
 ## Downloadable previews
 
-[v0.3.0](v0.3.0.md) is the published preview: DMGs for both kinds of Mac, a Windows x64
-installer, and a DEB and an AppImage for Linux x64. The release workflow is disabled; new
-builds and checks run locally. A release tag must match the Cargo, frontend, and Tauri
+[v0.3.1](v0.3.1.md) is the published preview: DMGs for both kinds of Mac, a Windows x64
+installer and portable ZIP, and DEB, RPM, AppImage and tar.gz for Linux x64 and ARM64. The
+release workflow is disabled and is enabled only for an authorized tag; checks run locally.
+A release tag must match the Cargo, frontend, and Tauri
 versions.
 
 These unsigned previews are separate from the signed production distribution
@@ -189,7 +190,9 @@ further update.
 The Mac update is the `.app.tar.gz` that `collect` makes.
 
 Upload `update.json` with the packages. Until a release has it, installed versions find nothing
-new and say nothing.
+new and say nothing. The same is true for a release marked as pre-release: GitHub leaves it out of
+`releases/latest`, where MobaRust looks. Announce a version with
+`gh release edit vX.Y.Z --prerelease=false --latest`.
 
 ## Cross-platform package layout contract
 

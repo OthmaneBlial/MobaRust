@@ -1,19 +1,17 @@
 # Migrate from MobaXterm
 
-This guide follows `main`. Version 0.3.0 has the import of MobaXterm files, folders and SSH
-sessions; the parts marked **newer** come with the next version.
+This guide is for version 0.3.1.
 
 ## Install and keep a copy of your export
 
 1. Download the installer for your operating system and processor. The download
    notes explain installation, SHA-256 checks and the security prompts you may
-   see with a preview build. [Install MobaRust v0.3.0](release/preview-notes.md#downloads)
+   see with a preview build. [Install MobaRust v0.3.1](release/preview-notes.md#downloads)
 2. In MobaXterm, right-click the sessions folder and choose **Export sessions
    from this folder**. Keep the `.mxtsessions` file and the original private
    keys you use. [MobaXterm export documentation](https://mobaxterm.mobatek.net/documentation.html)
 3. In MobaRust, choose **Import sessions** in the session sidebar, or **Manage →
-   Import from MobaXterm, PuTTY, SecureCRT or CSV** (**Import MobaXterm sessions**
-   in v0.3.0). Pick your `.mxtsessions` export, a single-session `.moba` file or
+   Import from MobaXterm, PuTTY, SecureCRT or CSV**. Pick your `.mxtsessions` export, a single-session `.moba` file or
    `MobaXterm.ini` up to 1 MiB. Review the folders, targets and skipped entries before
    clicking **Import**. For a duplicate, choose **Skip**, **Keep both** or
    **Replace**. The importer accepts Windows-1252, UTF-8 and UTF-16 with a BOM.
@@ -74,7 +72,7 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
   to write a log of every terminal. One session can have its own choice in its editor.
 - Fonts, colors and what a right click does are under **Settings**.
   [Keyboard shortcuts](keyboard-shortcuts.md)
-- **Newer:** mark a folder as production, so MobaRust asks before a broadcast or a command there.
+- Mark a folder as production, so MobaRust asks before a broadcast or a command there.
   Save the open tabs as a workspace. Run one command on several servers.
 
 ## Troubleshoot a connection
@@ -131,7 +129,7 @@ the catalog is from a newer release, open it with a compatible version.
 
 ## From PuTTY, SecureCRT or a spreadsheet
 
-These are **newer** than v0.3.0. The same preview shows what will be imported,
+The same preview shows what will be imported,
 finds duplicates and counts passwords without reading them.
 
 | From | What to choose |

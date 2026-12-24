@@ -1,59 +1,167 @@
 # MobaRust roadmap
 
-**Updated 24 December 2026.** The published version is
-[v0.3.0](https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.0), a preview. `main` holds much
-more and has not been released yet. The checklist up to v0.3.0 is in
-[the roadmap of that version](https://github.com/OthmaneBlial/MobaRust/blob/v0.3.0/ROADMAP.md).
-
 **Positioning:** always keep **Free, open-source MobaXterm alternative built with Rust**.
 
-## On `main`, after v0.3.0
+What works today is in the [README](README.md). This page lists what is missing, in the order it will
+be done, and what each part needs before it is finished. It has no dates on purpose.
 
-| Area | What is there |
-| --- | --- |
-| **Terminal** | Search with regular expressions, colored words, paste review, session logs, prompt marks and command history, links, broadcast in panes, fonts and color schemes, ZMODEM transfers, installed shells |
-| **SSH** | Port forwards in sessions and on their own, SOCKS5, HTTP and program proxies, saved logins, Bitwarden, 1Password and KeePassXC, certificates, agent forwarding, keys and known hosts, old algorithms by choice, sign-in steps for routers and root shells, Mosh |
-| **Files** | Two panels, checked and resumable copies, attributes, encodings, your own editor, drag out of the window, FTP and FTPS, servers without SFTP |
-| **Work on many servers** | Panes from any tab, environments with warnings, workspaces, folders, PuTTY, SecureCRT and CSV import, a command on several servers, server overview, network tools, AI tools with approval |
-| **Other protocols** | Web pages of devices, RDP and VNC in tabs, serial consoles with BREAK and presets |
-| **The app** | Update check with signed information, local problem reports, settings search, nine languages, portable folder |
+| | Missing | Main thing it needs |
+| --- | --- | --- |
+| 1 | [Signed installers](#1-signed-installers) | Certificates that only the maintainer can get |
+| 2 | [Tries on real computers](#2-tries-on-real-computers) | People with Windows, Linux and real servers |
+| 3 | [Sound from a remote desktop](#3-sound-from-a-remote-desktop) | Code in the RDP helper |
+| 4 | [Unix commands on Windows](#4-unix-commands-on-windows) | A package that MobaRust can offer to install |
+| 5 | [A built-in X server](#5-a-built-in-x-server) | A separate server program for Windows |
+| 6 | [Package managers](#6-package-managers) | Signed installers, then a submission to each store |
 
-The [README](README.md) describes each of them and the [test matrix](docs/TEST_MATRIX.md) says how
-each was checked.
+## 1. Signed installers
 
-## Next, in order
+**Today:** Windows shows SmartScreen and macOS blocks the first start, because no installer carries
+the signature of a known publisher. Every release has SHA-256 checksums. `update.json` is signed, but
+that protects updates inside the app and not the first download.
 
-1. **Try `main` on real Windows, Linux and Mac computers.** Almost all new work was tried in the
-   Linux app in a container and on an isolated Mac copy. On Windows it was compiled, not run.
-2. **Release it.** The [packaging guide](docs/release/packaging.md) has the commands, also for the
-   signed update information. The workflows stay disabled: use them only for an authorized tag.
-3. **Sign the installers.** A Windows publisher certificate and an Apple Developer ID need accounts
-   that only the maintainer can open.
-4. **Submit the recipes** for Homebrew, Scoop, WinGet, Chocolatey and AUR once a release has the files.
-5. **Have native speakers read the translations.**
+### Mac
 
-## Not checked yet
+- [ ] Maintainer: join the Apple Developer Program and create a **Developer ID Application** certificate
+- [ ] Maintainer: create an App Store Connect API key for notarization
+- [ ] Sign both remote desktop helpers, then the app, with the hardened runtime
+- [ ] Add only the entitlements that a test shows to be necessary
+- [ ] Notarize the app and the DMG for both kinds of Mac, and staple the tickets
+- [ ] Sign the `.app.tar.gz` of the update the same way
 
-- Real devices: switches and routers with old algorithms, BusyBox and Dropbear, serial adapters,
-  controllers with web pages, printers with FTP, a sleeping computer on a cable
-- Real servers: Windows Remote Desktop, RD Gateway, GNOME Remote Desktop, macOS Screen Sharing,
-  FileZilla Server, IIS
-- Files written by MobaXterm, SecureCRT and PuTTY themselves; the tests use files made from
-  descriptions of the formats
-- Accounts at 1Password, `cloudflared` and `aws ssm`, and AI tools other than the test client
-- PowerShell, cmd and WSL on `main`, native file dialogs on Linux, several monitors, a screen reader
-- Weeks of daily use, and transfers of hundreds of gigabytes
+**Finished when** a downloaded DMG opens on a Mac that never had MobaRust, without a detour through
+System Settings, `spctl --assess` accepts the app, and RDP and VNC still open in the signed app.
 
-## Ideas without a date
+### Windows
 
-- Sound and printers in remote desktops
-- Edit the host and port of a saved session, and keep the old output when a terminal connects again
-- XMODEM and YMODEM, once a maintained library with a permissive license exists
-- Terminals that keep running after the window closes
+- [ ] Maintainer: choose where the certificate comes from
+
+  | Way | Good to know |
+  | --- | --- |
+  | [SignPath Foundation](https://signpath.org/terms) | Free for open source. The publisher shown is SignPath Foundation. It needs an automatic build from this repository, and it refuses tools that look for security holes, so ask first about the port check in the network tools. |
+  | [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/quickstart) | Paid every month. Open to organizations in a list of countries, and to single developers only in the United States and Canada. |
+  | A certificate from a certificate authority | Paid every year. The key stays on a hardware token or in a cloud service. |
+
+- [ ] Sign `mobarust.exe`, both helpers, the setup and the uninstaller, with a timestamp
+- [ ] Put the same signed files into the portable ZIP
+
+**Finished when** Windows shows the name of the publisher for each of these files and `signtool verify`
+accepts them. SmartScreen can still warn at first: it
+[learns to trust a publisher](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
+from downloads, and no certificate skips that.
+
+### Linux
+
+- [ ] Maintainer: create a release key and publish its public half on the website and in this repository
+- [ ] Sign the RPMs, the AppImages and the checksum files with it
+
+**Finished when** `rpm -K` accepts the RPMs, and the install page shows how to check the other files.
+
+### All systems
+
+- [ ] Keep every certificate and key out of the repository, the logs and the packages
+- [ ] Make the release stop when a signature is missing
+- [ ] Remove "not signed" from the README, the website and the release notes
+
+## 2. Tries on real computers
+
+**Today:** most work was tried in the Linux app in a container and on a Mac. On Windows the newest
+parts were compiled, and the app was only started to show its version.
+
+- [ ] **Windows:** install, open PowerShell, cmd, WSL and SSH, copy files, open a remote desktop, update, uninstall
+- [ ] **Linux:** the same on Ubuntu and Fedora, with Wayland and X11, and with the native file dialogs
+- [ ] **Mac:** the same on Apple silicon and Intel
+- [ ] **Remote desktops:** Windows, RD Gateway, GNOME Remote Desktop, macOS Screen Sharing
+- [ ] **Devices:** switches and routers with old algorithms or only an RSA host key, BusyBox, Dropbear, serial adapters
+- [ ] **File servers:** FileZilla Server, IIS, printers with FTP, and copies of hundreds of gigabytes
+- [ ] **Imports:** files that MobaXterm, SecureCRT and PuTTY wrote themselves, not files made for the tests
+- [ ] **Password managers and proxies:** 1Password, `cloudflared` and `aws ssm` with real accounts
+- [ ] **AI tools:** each client in the [guide](docs/ai-tools.md)
+- [ ] **Comfort:** several monitors, a screen reader, sleep and wake, weeks of daily use
+- [ ] **Languages:** a native speaker reads each translation
+
+**Finished when** each line has a result with system and version in the
+[test matrix](docs/TEST_MATRIX.md). You can help: try one line and
+[open an issue](https://github.com/OthmaneBlial/MobaRust/issues) with what happened.
+
+## 3. Sound from a remote desktop
+
+**Today:** RDP opens in a tab with picture, keyboard, mouse, clipboard and files. Sound is refused. The
+RDP library that MobaRust uses can already receive it.
+
+- [ ] Turn on the sound channel in the RDP helper and play the sound there, on Windows, Mac and Linux
+- [ ] Leave the microphone out. The same part of the library brings it, and it needs its own decision
+- [ ] Check the license and the known problems of the audio library that this adds
+- [ ] Add a switch per session, off by default, and a mute button in the tab
+- [ ] Keep only a short piece of sound in memory, so a slow line skips instead of falling behind
+- [ ] Keep the desktop running when the computer has no sound device or it disappears
+- [ ] Test with a disposable xrdp server, then with a real Windows server
+
+**Finished when** a video on a Windows server plays with sound in the tab on all three systems, and mute,
+reconnect and a removed headset do not disturb the picture.
+
+VNC stays silent: the protocol has no common way to send sound.
+
+## 4. Unix commands on Windows
+
+**Today:** MobaRust offers WSL, Git Bash, MSYS2 and Cygwin as terminals when they are installed. A plain
+Windows has no `ls`, `grep` or `awk`.
+
+- [ ] Take a maintained set with a free license as the base.
+      [Coreutils for Windows](https://learn.microsoft.com/windows/core-utils/overview) from Microsoft has
+      `ls`, `cat`, `find`, `grep` and many more, under the MIT license
+- [ ] Find the parts it lacks, such as `sed`, `awk`, `less`, `rsync` and a shell, and decide for each one
+- [ ] Offer the set as an optional download, checked by its hash, so the installer stays small
+- [ ] Put the commands on the `PATH` of MobaRust terminals only, and leave Windows as it is
+- [ ] Add **Unix commands** to the list of terminals, and a button that updates or removes the set
+- [ ] List the licenses in the [notices](NOTICE)
+
+**Finished when** a new Windows computer without WSL gets a terminal in which
+`ls -la | grep log | sort` works after one click, and removing the set leaves nothing behind.
+
+## 5. A built-in X server
+
+**Today:** X11 forwarding works with a server that you install: VcXsrv on Windows, XQuartz on a Mac, and
+the one that Linux already has.
+
+- [ ] Windows: offer VcXsrv as an optional download. It has the GPL 3 license, so it stays a separate
+      program with its own license and a link to its source
+- [ ] Mac: XQuartz has its own installer, so guide people to it and find it after the installation
+- [ ] Start the server with the first session that needs it, and stop it with the last one
+- [ ] Give each start its own access cookie and accept connections from this computer only
+- [ ] Share the clipboard only after a yes, and draw sharply on screens with scaling
+- [ ] Say clearly what is wrong when the server is missing, busy or has crashed
+- [ ] Write down the decision, as [ADR 0031](docs/adr/0031-explicit-x11-forwarding.md) asks
+
+**Finished when** `xclock`, a terminal and a large program such as an IDE open from a Linux server on a
+new Windows computer after one click, and no server keeps running after MobaRust closes.
+
+## 6. Package managers
+
+**Today:** recipes for Homebrew, Scoop, WinGet, Chocolatey and the Arch User Repository are ready. None
+was submitted.
+
+- [ ] Sign the installers first. The main Homebrew list takes only notarized apps
+- [ ] Fill in the recipes from the release and run the check of each store, as in the
+      [packaging guide](docs/release/packaging.md)
+- [ ] Maintainer: submit them with an account at each store
+
+**Finished when** `brew`, `winget`, `scoop`, `choco` and an AUR helper install MobaRust, and the
+[README](README.md) shows the five commands.
+
+## Smaller things
+
+- Printers and drives in a remote desktop. Files go through the clipboard today.
+- Edit the host and port of a saved session, and keep the old output when a terminal connects again.
+- XMODEM and YMODEM, once a maintained library with a free license exists.
+- Terminals that keep running after the window closes.
+
+Not planned: TFTP, HTTP or FTP servers inside the app, and reading the passwords in a MobaXterm export.
 
 ## Rules
 
-- GitHub Quality and Release workflows stay disabled. Run `cargo xtask check` and
-  `cargo xtask pre-push-check` on your computer before a push.
+- A box is ticked after somebody saw it work. Compiled is not tested.
+- Run `cargo xtask check` and `cargo xtask pre-push-check` on your computer before a push.
+- The GitHub workflows stay disabled. Enable "Release installers" only for an authorized tag, then
+  disable it again.
 - Tests use disposable servers on this computer, never personal SSH settings, keys or agents.
-- A line in a document says what was checked and where. Compiled is not tested.
