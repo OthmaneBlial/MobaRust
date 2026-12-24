@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { formatShortcut, matchesShortcut, shortcutFromText, shortcutToText } from "../src/keyboard-shortcuts.ts";
+import { fixedShortcuts, formatShortcut, matchesShortcut, shortcutFromText, shortcutToText, terminalShortcut } from "../src/keyboard-shortcuts.ts";
+import { defaultSettings } from "../src/settings-model.ts";
 
 const key = (key, extra = {}) => ({ key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...extra });
 
@@ -19,4 +20,7 @@ for (const [platform, expected, other] of [
   assert.equal(formatShortcut("Mod+K"), expected === "metaKey" ? "⌘ K" : "Ctrl K");
   assert.equal(shortcutToText("Mod+Shift+P"), expected === "metaKey" ? "Cmd+Shift+P" : "Ctrl+Shift+P");
   for (const stored of ["Mod+N", "Mod+Shift+ArrowRight", "Escape", "Mod"]) assert.equal(shortcutFromText(shortcutToText(stored)), stored);
+  // In a terminal on Windows and Linux, Mod+K is reached as Ctrl+Shift+K.
+  const fixed = fixedShortcuts().map(([, keys]) => keys);
+  for (const shortcut of Object.values(defaultSettings.keyboard)) assert.ok(!fixed.includes(formatShortcut(terminalShortcut(shortcut))), `${platform}: ${shortcut} is taken twice`);
 }

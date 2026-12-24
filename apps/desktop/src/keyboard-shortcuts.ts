@@ -54,7 +54,7 @@ export function terminalShortcut(shortcut: string): string {
 export const matchesTerminalShortcut = (event: KeyboardEvent, shortcut: string) => matchesShortcut(event, terminalShortcut(shortcut));
 
 export const TWO_PANELS_SHORTCUT = "Mod+Shift+E";
-export const WHERE_SHORTCUT = "Mod+Shift+K";
+export const WHERE_SHORTCUT = "Mod+Shift+L";
 
 /** On a Mac the menu of the app has this one. */
 export const fullScreenShortcut = () => usesMacShortcuts() ? "Ctrl+Mod+F" : "F11";
