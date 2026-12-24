@@ -19,7 +19,7 @@
     <meta property="og:video" content="https://othmaneblial.github.io/MobaRust/media/mobarust-film.mp4">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="preload" href="fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
     <script type="application/ld+json">{
         "@context": "https://schema.org",
@@ -30,7 +30,7 @@
         "operatingSystem": "macOS, Windows, Linux",
         "url": "https://othmaneblial.github.io/MobaRust/",
         "downloadUrl": "https://github.com/OthmaneBlial/MobaRust/releases",
-        "softwareVersion": "0.3.0",
+        "softwareVersion": "0.3.1",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
@@ -93,7 +93,7 @@ Somewhere a timeout is not 30.</p>
         <div class="wrap">
           <div class="film-head">
             <h2>It’s 02:47. Watch it get fixed.</h2>
-            <p class="lede">68 seconds, best with sound. The app you see is the real one, connected to 24 test servers. It is the version that comes after 0.3.0.</p>
+            <p class="lede">68 seconds, best with sound. The app you see is the real one, connected to 24 test servers.</p>
           </div>
           <div class="screen">
             <video controls playsinline preload="none" poster="media/film-poster.jpg" width="1920" height="1080" aria-label="The MobaRust film, 68 seconds with narration">
@@ -109,19 +109,19 @@ Somewhere a timeout is not 30.</p>
         <div class="wrap">
           <h2 style="margin-bottom:clamp(32px,4vw,60px)">Four minutes, step by step</h2>
           <article class="beat">
-            <div><time>02:47</time><h3>Open the folder</h3><p>One click connects to every server in it, four at a time. If one fails, you retry that one.</p><p class="since"><span class="lamp" data-on="green"></span>In version 0.3.0</p></div>
+            <div><time>02:47</time><h3>Open the folder</h3><p>One click connects to every server in it, four at a time. If one fails, you retry that one.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
             <div class="shot"><img src="media/open.webp" width="2080" height="1280" loading="lazy" alt="MobaRust connecting to the Production folder: 12 of 24 servers are connected, four are connecting"></div>
           </article>
           <article class="beat">
-            <div><time>02:48</time><h3>Check who answers</h3><p>New servers show their fingerprints, all in one question. Next time MobaRust knows them, and it refuses to connect if a key has changed.</p><p class="since"><span class="lamp" data-on="green"></span>In version 0.3.0</p></div>
+            <div><time>02:48</time><h3>Check who answers</h3><p>New servers show their fingerprints, all in one question. Next time MobaRust knows them, and it refuses to connect if a key has changed.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
             <div class="shot shot-long"><img src="media/keys.webp" width="1220" height="1200" loading="lazy" alt="One question that lists the fingerprints of 24 new servers"></div>
           </article>
           <article class="beat">
-            <div><time>02:49</time><h3>Ask them one thing</h3><p>You type a command once. Equal answers are put together, so the odd one stands alone: 23 servers say 30, web-14 says 3.</p><p class="since"><span class="lamp" data-on="amber"></span>In the next version</p></div>
+            <div><time>02:49</time><h3>Ask them one thing</h3><p>You type a command once. Equal answers are put together, so the odd one stands alone: 23 servers say 30, web-14 says 3.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
             <div class="shot"><img src="media/result.webp" width="1963" height="835" loading="lazy" alt="The result of one command: 23 servers answer timeout = 30, and web-14 answers timeout = 3"></div>
           </article>
           <article class="beat">
-            <div><time>02:50</time><h3>Fix the line</h3><p>The files of a server sit right next to its terminal. Double-click one, change the line, save it. Because this server is marked as Production, MobaRust asks first.</p><p class="since"><span class="lamp" data-on="green"></span>Files and editor in version 0.3.0</p><p class="since" style="margin-top:8px"><span class="lamp" data-on="amber"></span>Production marks in the next version</p></div>
+            <div><time>02:50</time><h3>Fix the line</h3><p>The files of a server sit right next to its terminal. Double-click one, change the line, save it. Because this server is marked as Production, MobaRust asks first.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
             <div class="pair"><div class="shot"><img src="media/editor.webp" width="1996" height="1040" loading="lazy" alt="app.conf open in the built-in editor with timeout = 30"></div><div class="shot"><img src="media/ask.webp" width="1459" height="540" loading="lazy" alt="A question before saving: Production, are you sure?"></div></div>
           </article>
         </div>
@@ -141,11 +141,11 @@ Somewhere a timeout is not 30.</p>
           <h2>The rest of the job is one turn away</h2>
           <div class="selector-grid">
             <fieldset class="dial" data-dial><legend>Choose what to look at</legend><label style="--x:-148px;--y:20px"><input type="radio" name="view" value="terminals" data-turn="-104deg" checked>Terminals</label><label style="--x:-112px;--y:-112px"><input type="radio" name="view" value="files" data-turn="-48deg">Files</label><label style="--x:0px;--y:-148px"><input type="radio" name="view" value="tunnels" data-turn="0deg">Tunnels</label><label style="--x:118px;--y:-108px"><input type="radio" name="view" value="desktop" data-turn="48deg">Desktops</label><label style="--x:130px;--y:28px"><input type="radio" name="view" value="serial" data-turn="104deg">Serial</label></fieldset>
-            <div class="views"><div class="view is-on" id="view-terminals"><div class="shot"><img src="media/terminals.webp" width="2160" height="1350" loading="lazy" alt="MobaRust in its light theme with four terminals in a grid and the files of a server beside them"></div><p><strong>Terminals.</strong> Split the window as you like, zoom one pane, or move a terminal to a window of its own. The files of the server stay beside it.</p><p class="since"><span class="lamp" data-on="green"></span>In version 0.3.0</p></div>
-            <div class="view" id="view-files"><div class="shot"><img src="media/files.webp" width="2160" height="1350" loading="lazy" alt="Two file panels side by side, this computer and web-14"></div><p><strong>Files.</strong> This computer on the left, the server on the right, over the connection you already have. Copies are checked before they take the place of a file.</p><p class="since"><span class="lamp" data-on="amber"></span>In the next version</p></div>
-            <div class="view" id="view-tunnels"><div class="shot"><img src="media/tunnels.webp" width="2160" height="1350" loading="lazy" alt="Three open tunnels: a SOCKS proxy, a cache and a database"></div><p><strong>Tunnels.</strong> Reach the database behind a server from your own computer: local, remote and SOCKS5. The next version can also start them with the app.</p><p class="since"><span class="lamp" data-on="green"></span>In version 0.3.0</p></div>
-            <div class="view" id="view-desktop"><div class="shot"><img src="media/desktop.webp" width="2160" height="1350" loading="lazy" alt="A Linux desktop in a MobaRust tab over RDP"></div><p><strong>Remote desktops.</strong> Windows, Linux and VNC screens in a tab, also through an SSH session. The certificate is checked before your password is sent.</p><p class="since"><span class="lamp" data-on="amber"></span>In the next version</p></div>
-            <div class="view" id="view-serial"><div class="shot"><img src="media/serial.webp" width="2160" height="1350" loading="lazy" alt="The console of a network switch that lists its ports"></div><p><strong>Serial consoles.</strong> Switches and routers on a cable. Serial lines work in 0.3.0. Presets for the common brands, BREAK and a log come next.</p><p class="since"><span class="lamp" data-on="amber"></span>In the next version</p></div>
+            <div class="views"><div class="view is-on" id="view-terminals"><div class="shot"><img src="media/terminals.webp" width="2160" height="1350" loading="lazy" alt="MobaRust in its light theme with four terminals in a grid and the files of a server beside them"></div><p><strong>Terminals.</strong> Split the window as you like, zoom one pane, or move a terminal to a window of its own. The files of the server stay beside it.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
+            <div class="view" id="view-files"><div class="shot"><img src="media/files.webp" width="2160" height="1350" loading="lazy" alt="Two file panels side by side, this computer and web-14"></div><p><strong>Files.</strong> This computer on the left, the server on the right, over the connection you already have. Copies are checked before they take the place of a file.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
+            <div class="view" id="view-tunnels"><div class="shot"><img src="media/tunnels.webp" width="2160" height="1350" loading="lazy" alt="Three open tunnels: a SOCKS proxy, a cache and a database"></div><p><strong>Tunnels.</strong> Reach the database behind a server from your own computer: local, remote and SOCKS5. They can start with the app.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
+            <div class="view" id="view-desktop"><div class="shot"><img src="media/desktop.webp" width="2160" height="1350" loading="lazy" alt="A Linux desktop in a MobaRust tab over RDP"></div><p><strong>Remote desktops.</strong> Windows, Linux and VNC screens in a tab, also through an SSH session. The certificate is checked before your password is sent.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
+            <div class="view" id="view-serial"><div class="shot"><img src="media/serial.webp" width="2160" height="1350" loading="lazy" alt="The console of a network switch that lists its ports"></div><p><strong>Serial consoles.</strong> Switches and routers on a cable, with presets for the common brands, BREAK and a log.</p><p class="since"><span class="lamp" data-on="green"></span>Works today</p></div>
             </div>
           </div>
         </div>
@@ -163,9 +163,9 @@ Somewhere a timeout is not 30.</p>
           </div>
           <div class="shot"><img src="media/import.webp" width="1716" height="1362" loading="lazy" alt="The import window with 13 sessions, their folders and addresses, before anything is saved"></div>
           <dl class="sort">
-            <div><dt>Comes along</dt><dd>SSH and SFTP sessions, folders, gateways, login commands and key file names.</dd></div>
+            <div><dt>Comes along</dt><dd>SSH, SFTP, Telnet, serial, RDP and VNC sessions, folders, gateways, login commands and key file names.</dd></div>
             <div><dt>Stays behind</dt><dd>Passwords, proxies, fonts and colors. Passwords are never read.</dd></div>
-            <div><dt>Files it opens</dt><dd><code>.mxtsessions</code>, <code>.moba</code> and <code>MobaXterm.ini</code>. The next version also reads PuTTY, SecureCRT and CSV.</dd></div>
+            <div><dt>Files it opens</dt><dd><code>.mxtsessions</code>, <code>.moba</code> and <code>MobaXterm.ini</code>. Also PuTTY, SecureCRT and CSV files.</dd></div>
           </dl>
         </div>
       </section>
@@ -175,7 +175,7 @@ Somewhere a timeout is not 30.</p>
           <h2>What it refuses to do</h2>
           <ul>
             <li><strong>Connect when a server’s key has changed</strong><span>It stops and tells you. There is no button to ignore it in a hurry.</span></li>
-            <li><strong>Keep passwords in your session list</strong><span>They go to the keychain of your system, never into a plain file.</span></li>
+            <li><strong>Keep passwords in your session list</strong><span>They go to the keychain of your system, or to an encrypted vault with your own passphrase.</span></li>
             <li><strong>Save over someone else’s work</strong><span>Before it saves a file on a server, it checks that nobody changed it since you opened it.</span></li>
             <li><strong>Ask you to make an account</strong><span>There is none, and no cloud. Nothing about you or your servers is sent to us.</span></li>
           </ul>
@@ -185,10 +185,10 @@ Somewhere a timeout is not 30.</p>
       <section class="ready" id="ready">
         <div class="wrap">
           <h2>Can you delete MobaXterm?</h2>
-          <p class="lede" style="margin-top:22px">If you mostly use SSH and files, try MobaRust next to it for a week. It is a preview, so here is what works in version 0.3.0 and what does not.</p>
+          <p class="lede" style="margin-top:22px">If you mostly use SSH and files, try MobaRust next to it for a week. It is still a preview, so here is an honest list.</p>
           <div class="ready-grid">
-            <div><h3>Works today</h3><ul><li><span class="lamp" data-on="green"></span>SSH with passwords, keys, agents and jump hosts</li><li><span class="lamp" data-on="green"></span>RSA, Ed25519, ECDSA and PuTTY keys</li><li><span class="lamp" data-on="green"></span>SFTP and SCP file transfers</li><li><span class="lamp" data-on="green"></span>Local, remote and SOCKS tunnels</li><li><span class="lamp" data-on="green"></span>Tabs, split views, snippets and macros</li><li><span class="lamp" data-on="green"></span>Telnet and serial connections</li></ul></div>
-            <div><h3>Not in 0.3.0</h3><ul><li><span class="lamp" data-on="amber"></span>Remote desktops in the installers. Next version.</li><li><span class="lamp" data-on="amber"></span>Servers that only offer an RSA host key. Next version.</li><li><span class="lamp"></span>Sound from a remote desktop</li><li><span class="lamp"></span>A built-in X server for graphical Linux apps</li><li><span class="lamp"></span>The Unix commands MobaXterm adds to Windows</li><li><span class="lamp"></span>Signed installers</li></ul></div>
+            <div><h3>Works today</h3><ul><li><span class="lamp" data-on="green"></span>SSH with passwords, keys, certificates, agents and jump hosts</li><li><span class="lamp" data-on="green"></span>Files over SFTP, SCP, FTP and FTPS</li><li><span class="lamp" data-on="green"></span>Local, remote and SOCKS tunnels</li><li><span class="lamp" data-on="green"></span>Remote desktops over RDP and VNC</li><li><span class="lamp" data-on="green"></span>One command on many servers</li><li><span class="lamp" data-on="green"></span>Tabs, split views, snippets and macros</li><li><span class="lamp" data-on="green"></span>Telnet and serial consoles</li><li><span class="lamp" data-on="green"></span>Password managers and an encrypted vault</li></ul></div>
+            <div><h3>Still missing</h3><ul><li><span class="lamp"></span>Signed installers</li><li><span class="lamp"></span>Sound from a remote desktop</li><li><span class="lamp"></span>A built-in X server for graphical Linux apps</li><li><span class="lamp"></span>The Unix commands MobaXterm adds to Windows</li></ul><p style="margin-top:24px"><a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">The roadmap</a> says what each of them needs to be finished.</p></div>
           </div>
         </div>
       </section>
@@ -196,15 +196,16 @@ Somewhere a timeout is not 30.</p>
       <section class="download" id="download">
         <div class="wrap">
           <h2>Take it. It’s free.</h2>
-          <p class="lede">Version 0.3.0, a preview. No account, no trial, no paid edition.</p>
+          <p class="lede">Version 0.3.1, a preview. No account, no trial, no paid edition.</p>
           <div class="get" data-downloads>
-            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
-            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
-            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
-            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
-            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
           </div>
-          <p class="after">The installers are not signed yet, so your system may show a warning. <a href="docs.html#install">How to open them safely</a></p>
+          <p class="after">Also as a portable ZIP for Windows, as RPM and tar.gz, and for Linux on ARM64: <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.1">all files</a>.</p>
+          <p class="after" style="margin-top:10px">The installers are not signed yet, so your system may show a warning. <a href="docs.html#install">How to open them safely</a></p>
         </div>
       </section>
 
@@ -230,6 +231,7 @@ Somewhere a timeout is not 30.</p>
           <nav aria-label="Footer">
             <a href="docs.html">Docs</a>
             <a href="https://github.com/OthmaneBlial/MobaRust">Source</a>
+            <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">Roadmap</a>
             <a href="https://github.com/OthmaneBlial/MobaRust/issues">Report a problem</a>
             <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/LICENSE">Apache 2.0</a>
           </nav>

@@ -5,15 +5,14 @@ setting, and MobaRust finds it. The film, the panel at the top and the README us
 the same story. The look is the app's own Instrument Panel (`DESIGN.md`).
 
 - **Color.** Aluminium pages, graphite bands, orange for the main action and the
-  download. Lamps carry meaning: green is in the published version, amber comes
-  with the next one, grey is missing. Tokens are in `site/styles.css`.
-- **Type.** Host Grotesk for everything, JetBrains Mono for commands. Sentence case.
+  download. Lamps carry meaning: green works, grey is missing. Amber is only for
+  a server that is being asked. Tokens are in `site/styles.css`.
+- **Type.** Newsreader, a book serif, for everything. JetBrains Mono for commands. Sentence case.
 - **Panel.** A small model of 24 servers in plain JavaScript (`site/app.js`). It is
   a game, not the app, and works with the keyboard and with reduced motion.
 - **Pictures.** The real interface, connected to disposable test servers, captured
   as pages and drawn again in a browser at the needed size. No mockups.
-- **Honesty.** Say what does not work yet, and say when a picture shows something
-  newer than the published installer.
+- **Honesty.** Say what does not work yet and link the roadmap.
 
 | File | Source |
 | --- | --- |

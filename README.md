@@ -13,7 +13,7 @@ Terminals, files, tunnels and remote desktops in one window. Your MobaXterm sess
 
 <a href="https://othmaneblial.github.io/MobaRust/#film"><img src="site/media/preview.webp" alt="Silent preview of the film: a folder opens, 24 lamps turn green, one command goes to every server, web-14 answers timeout = 3, and after the fix all lamps are green" width="100%" /></a>
 
-<sub>The real app with 24 test servers. The film has sound and takes 68 seconds. It shows the code in this repository, which is newer than version 0.3.0.</sub>
+<sub>The real app with 24 test servers. The film has sound and takes 68 seconds.</sub>
 
 </div>
 
@@ -24,15 +24,13 @@ The shop is slow. You have 24 servers, and one of them has the wrong setting.
 <table>
 <tr>
 <td width="50%" valign="top"><strong>02:47 · Open the folder</strong> 🟢<br>One click connects to every server in it.<br><br><img src="site/media/open.webp" alt="MobaRust connecting to a folder of 24 servers, 12 are connected" /></td>
-<td width="50%" valign="top"><strong>02:49 · Ask them one thing</strong> 🟡<br>Equal answers are put together. The odd one stands alone.<br><br><img src="site/media/result.webp" alt="23 servers answer timeout = 30 and web-14 answers timeout = 3" /></td>
+<td width="50%" valign="top"><strong>02:49 · Ask them one thing</strong> 🟢<br>Equal answers are put together. The odd one stands alone.<br><br><img src="site/media/result.webp" alt="23 servers answer timeout = 30 and web-14 answers timeout = 3" /></td>
 </tr>
 <tr>
 <td valign="top"><strong>02:50 · Fix the line</strong> 🟢<br>Files sit next to the terminal. Change one and save it back.<br><br><img src="site/media/editor.webp" alt="app.conf open in the built-in editor with timeout = 30" /></td>
-<td valign="top"><strong>02:50 · Think for a second</strong> 🟡<br>A server marked Production asks before a file is replaced.<br><br><img src="site/media/ask.webp" alt="A question before saving: Production, are you sure?" /></td>
+<td valign="top"><strong>02:50 · Think for a second</strong> 🟢<br>A server marked Production asks before a file is replaced.<br><br><img src="site/media/ask.webp" alt="A question before saving: Production, are you sure?" /></td>
 </tr>
 </table>
-
-🟢 in version 0.3.0 &nbsp; 🟡 in the code here, and in the next version
 
 ## Bring your MobaXterm sessions
 
@@ -43,52 +41,54 @@ The shop is slow. You have 24 servers, and one of them has the wrong setting.
 
 <img src="site/media/import.webp" alt="The import window with 13 sessions, their folders and addresses, before anything is saved" width="100%" />
 
-The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gateways and common problems. PuTTY, SecureCRT and CSV files work too 🟡.
+The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gateways and common problems. PuTTY, SecureCRT and CSV files work too.
 
 ## What is in the window
 
 <img src="site/media/terminals.webp" alt="Four terminals in a grid in the light theme, with the files of a server beside them" width="100%" />
 
+Everything with a green light works today. What is missing is in the [roadmap](ROADMAP.md).
+
 ### Terminals
 
-- **Arrange them.** 🟢 Tabs, splits, zoom, and a window of its own for another screen. 🟡 Up to nine sessions in one grid, pinned and colored tabs, and workspaces that open a whole set again.
-- **Type in several at once.** 🟢 Pick the terminals and type. Escape stops it. 🟡 Each pane says whether it receives.
-- **Find what you saw.** 🟢 Search the terminal. 🟡 Regular expressions with every match counted, jumps from prompt to prompt ([setup](docs/shell-integration.md)), colored errors, and a list of what you typed (`Mod+Shift+H`), kept only in memory.
-- **Paste without surprises.** 🟡 See the lines first, with hidden characters named.
-- **Use your shell.** 🟡 bash, zsh, fish, Nushell, PowerShell 7, cmd, WSL, Git Bash, MSYS2 and Cygwin.
-- **Make it yours.** 🟢 Dark and light. 🟡 High contrast, any fixed-width font, color schemes, also from iTerm2 and Windows Terminal, and nine languages. [Corrections are welcome](CONTRIBUTING.md#correct-a-translation).
+- 🟢 **Arrange them.** Tabs, splits, zoom, up to nine sessions in one grid, pinned and colored tabs, and a window of its own for another screen. Workspaces open a whole set again.
+- 🟢 **Type in several at once.** Pick the terminals and type. Escape stops it, and each pane says whether it receives.
+- 🟢 **Find what you saw.** Text or regular expressions with every match counted, jumps from prompt to prompt ([setup](docs/shell-integration.md)), colored errors, and a list of what you typed (`Mod+Shift+H`), kept only in memory.
+- 🟢 **Paste without surprises.** See the lines first, with hidden characters named.
+- 🟢 **Use your shell.** bash, zsh, fish, Nushell, PowerShell 7, cmd, WSL, Git Bash, MSYS2 and Cygwin.
+- 🟢 **Make it yours.** Dark, light and high contrast, any fixed-width font, color schemes, also from iTerm2 and Windows Terminal, and nine languages. [Corrections are welcome](CONTRIBUTING.md#correct-a-translation).
 
 ### Files
 
-- **Beside the terminal.** 🟢 SFTP and SCP, whole folders, progress and cancel. Double-click a file to change it.
-- **Two panels.** 🟡 This computer on the left, the server on the right. `F5` copies, `F6` changes sides.
-- **Copies you can trust.** 🟡 Broken copies resume, SHA-256 sums are compared, dates and permissions are kept.
-- **Your own editor.** 🟡 MobaRust asks before it uploads a save, and warns when the copy on the server changed.
-- **More ways in.** 🟡 FTP and FTPS, `sz` and `rz`, servers with SCP only, and dragging files out to the desktop.
+- 🟢 **Beside the terminal.** SFTP and SCP, whole folders, progress and cancel. Double-click a file to change it.
+- 🟢 **Two panels.** This computer on the left, the server on the right. `F5` copies, `F6` changes sides.
+- 🟢 **Copies you can trust.** Broken copies resume, SHA-256 sums are compared, dates and permissions are kept.
+- 🟢 **Your own editor.** MobaRust asks before it uploads a save, and warns when the copy on the server changed.
+- 🟢 **More ways in.** FTP and FTPS, `sz` and `rz`, servers with SCP only, and dragging files out to the desktop.
 
 ### Many servers
 
-- **A folder in one click.** 🟢 Four connections at a time. Retry the ones that fail.
-- **One command everywhere.** 🟡 See the exact command and the servers first, try one, then the rest. Equal results are grouped.
-- **One overview.** 🟢 Processor, memory and disk of a server. 🟡 All open servers side by side, with alerts from Nagios, Icinga 2, Splunk, PRTG and Netdata.
-- **Know where you are.** 🟡 Mark servers as Production, Staging, Lab or your own name. Production asks before you paste, broadcast, close or replace. `Mod+Shift+L` shows the server name large.
+- 🟢 **A folder in one click.** Four connections at a time. Retry the ones that fail.
+- 🟢 **One command everywhere.** See the exact command and the servers first, try one, then the rest. Equal results are grouped.
+- 🟢 **One overview.** Processor, memory and disk of all open servers, with alerts from Nagios, Icinga 2, Splunk, PRTG and Netdata.
+- 🟢 **Know where you are.** Mark servers as Production, Staging, Lab or your own name. Production asks before you paste, broadcast, close or replace. `Mod+Shift+L` shows the server name large.
 
 ### Connections
 
-- **SSH.** 🟢 Passwords, RSA, Ed25519, ECDSA and PuTTY `.ppk` keys, agents, jump hosts and X11 forwarding to a server you install. 🟡 Certificates, agent forwarding, Mosh, proxies such as `cloudflared`, and old algorithms by choice.
-- **Tunnels.** 🟢 Local, remote and SOCKS5. 🟡 In a session, or on their own so that they start with the app.
-- **Remote desktops.** 🟡 Windows, Linux and VNC screens in a tab, also through SSH, with clipboard, files and full screen.
-- **Serial and Telnet.** 🟢 Basic consoles. 🟡 Presets for Cisco, Juniper, Arista and FortiGate, BREAK, and a clear message when the port is busy.
-- **Web pages of devices.** 🟡 The page of a switch or firewall in a closed tab of its own, also through SSH.
-- **Network tools.** 🟢 Ping, traceroute and ports. 🟡 DNS, TLS certificates, Wake-on-LAN and subnets.
+- 🟢 **SSH.** Passwords, RSA, Ed25519, ECDSA and PuTTY `.ppk` keys, certificates, agents and agent forwarding, jump hosts, Mosh, proxies such as `cloudflared`, X11 forwarding to a server you install, and old algorithms by choice.
+- 🟢 **Tunnels.** Local, remote and SOCKS5, in a session, or on their own so that they start with the app.
+- 🟢 **Remote desktops.** Windows, Linux and VNC screens in a tab, also through SSH, with clipboard, files and full screen.
+- 🟢 **Serial and Telnet.** Presets for Cisco, Juniper, Arista and FortiGate, BREAK, and a clear message when the port is busy.
+- 🟢 **Web pages of devices.** The page of a switch or firewall in a closed tab of its own, also through SSH.
+- 🟢 **Network tools.** Ping, traceroute, ports, DNS, TLS certificates, Wake-on-LAN and subnets.
 
 ### Safety
 
-- **A changed key stops the connection.** 🟢 Always.
-- **Secrets stay in the keychain.** 🟢 Never in a file. 🟡 Or in an encrypted vault you can carry, or read from Bitwarden, Vaultwarden, 1Password or KeePassXC.
-- **One login, many sessions.** 🟡 A new password applies to every session that uses it.
-- **Anything that opens a door is off.** 🟡 Agent forwarding, clipboard access for servers, session logs and AI tools wait until you turn them on.
-- **AI tools have to ask.** 🟡 Claude Code, OpenCode and others can propose a command on a server you allowed for a while. You see each one and decide. Never for production. [Set it up](docs/ai-tools.md)
+- 🟢 **A changed key stops the connection.** Always.
+- 🟢 **Secrets stay out of files.** They are in the keychain of your system, in an encrypted vault you can carry, or read from Bitwarden, Vaultwarden, 1Password or KeePassXC.
+- 🟢 **One login, many sessions.** A new password applies to every session that uses it.
+- 🟢 **Anything that opens a door is off.** Agent forwarding, clipboard access for servers, session logs and AI tools wait until you turn them on.
+- 🟢 **AI tools have to ask.** Claude Code, OpenCode and others can propose a command on a server you allowed for a while. You see each one and decide. Never for production. [Set it up](docs/ai-tools.md)
 
 ## Can you delete MobaXterm?
 
@@ -97,7 +97,8 @@ If you mostly use SSH and file transfers, try MobaRust next to it for a week. Ke
 - sound from a remote desktop
 - a built-in X server (MobaRust forwards X11 to one you install, such as XQuartz)
 - the Unix commands MobaXterm adds to Windows
-- servers that only offer an RSA host key (the version after 0.3.0 connects to them)
+
+The [roadmap](ROADMAP.md) says what is needed to finish each of them.
 
 MobaRust is a preview. Most hands-on testing so far has been on a Mac, and on Linux in a container. The newest parts were only compiled on Windows, not tried there. The [test matrix](docs/TEST_MATRIX.md) lists what was checked on each system.
 
@@ -105,21 +106,20 @@ MobaRust is a preview. Most hands-on testing so far has been on a Mac, and on Li
 
 Free, no account, no paid edition.
 
-| Your computer | Version 0.3.0 |
+| Your computer | Version 0.3.1 |
 | --- | --- |
-| Mac with Apple silicon | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-arm64.dmg) |
-| Mac with Intel | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-x64.dmg) |
-| Windows, 64-bit | [Installer](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-windows-x64.exe) |
-| Ubuntu or Debian, x64 | [DEB](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.deb) |
-| Other Linux, x64 | [AppImage](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.AppImage) |
+| Mac with Apple silicon | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-macos-arm64.dmg) |
+| Mac with Intel | [DMG](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-macos-x64.dmg) |
+| Windows, 64-bit | [Installer](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-windows-x64.exe) · [portable ZIP](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-windows-x64.zip) |
+| Ubuntu or Debian | [DEB x64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.deb) · [DEB ARM64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-arm64.deb) |
+| Fedora | [RPM x64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.rpm) · [RPM ARM64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-arm64.rpm) |
+| Other Linux | [AppImage x64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.AppImage) · [AppImage ARM64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-arm64.AppImage) · [tar.gz x64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.tar.gz) · [tar.gz ARM64](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-arm64.tar.gz) |
 
-The installers are not signed, so your system may show a warning. [How to open them](docs/release/preview-notes.md)
-
-The next version also comes as an RPM, a `tar.gz` and a portable ZIP for Windows, and for Linux on ARM64. [Packages and recipes](docs/release/packaging.md)
+The installers are not signed yet, so your system may show a warning. [How to open them](docs/release/preview-notes.md). Signing is the [first thing on the roadmap](ROADMAP.md#1-signed-installers).
 
 ### Keep your data with the app
 
-After version 0.3.0, MobaRust can keep its sessions and settings in a folder you choose, for example on a USB stick or in your backups. It uses the first of these:
+MobaRust can keep its sessions and settings in a folder you choose, for example on a USB stick or in your backups. It uses the first of these:
 
 1. The folder you give it: `mobarust -p /path/to/folder`
 2. A folder named `portable-data` next to the app, if you create one

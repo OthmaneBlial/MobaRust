@@ -15,7 +15,7 @@
     <meta property="og:image" content="https://othmaneblial.github.io/MobaRust/media/og.png">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="preload" href="fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
@@ -63,13 +63,13 @@
           <article class="doc">
             <section id="install" aria-labelledby="install-title">
               <h2 id="install-title">Install the preview</h2>
-              <p>Choose the installer for your computer. This is version 0.3.0, a preview. The <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.0">release page</a> has checksums.</p>
+              <p>Choose the installer for your computer. This is version 0.3.1, a preview. The <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.1">release page</a> has checksums, and more files: a portable ZIP for Windows, RPM, tar.gz, and packages for Linux on ARM64.</p>
               <div class="get">
-            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
-            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
-            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
-            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
-            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-macos-arm64.dmg"><strong>Mac with Apple silicon</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="mac" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-macos-x64.dmg"><strong>Mac with Intel</strong><span>DMG</span><b>Download</b></a>
+            <a data-os="windows" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-windows-x64.exe"><strong>Windows</strong><span>Installer for 64-bit Windows</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.deb"><strong>Ubuntu and Debian</strong><span>DEB for x64</span><b>Download</b></a>
+            <a data-os="linux" href="https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.1/MobaRust-0.3.1-linux-x64.AppImage"><strong>Other Linux</strong><span>AppImage for x64</span><b>Download</b></a>
           </div>
               <p class="callout">macOS may block the first launch because the app is ad hoc signed and not notarized, and Windows may show SmartScreen. Use your system's per-app review flow only if you trust the download, and never turn off system security globally. Checksums detect a corrupted download; they do not prove who published it.</p>
             </section>
@@ -81,10 +81,10 @@
                 <thead><tr><th scope="col">Item</th><th scope="col">What happens</th></tr></thead>
                 <tbody>
                   <tr><td>Files</td><td><code>.mxtsessions</code>, single-session <code>.moba</code> files and <code>MobaXterm.ini</code>, in Windows-1252, UTF-8 or UTF-16, with Windows or Unix line endings.</td></tr>
-                  <tr><td>Imported</td><td>SSH and SFTP bookmarks with name, nested folder, host, port, username, login command, comment and SSH gateways (as jump hosts).</td></tr>
+                  <tr><td>Imported</td><td>SSH, SFTP, Telnet, serial, RDP and VNC bookmarks with name, nested folder, host, port, username, login command, comment and SSH gateways (as jump hosts).</td></tr>
                   <tr><td>Keys</td><td>A path such as <code>C:\Users\you\.ssh\server_key</code> becomes <code>~/.ssh/server_key</code> when that file exists. Otherwise the SSH agent is used and the session notes say which file to copy. PuTTY <code>.ppk</code> keys work as they are.</td></tr>
                   <tr><td>Never read</td><td>Passwords and every credential section of the file.</td></tr>
-                  <tr><td>Not imported</td><td>X11, proxy, terminal, font and colour settings. RDP, VNC, Telnet and serial bookmarks are listed as skipped.</td></tr>
+                  <tr><td>Not imported</td><td>X11, proxy, terminal, font and color settings.</td></tr>
                   <tr><td>Duplicates</td><td>Review the preview and choose <strong>Keep both</strong>, <strong>Replace</strong> or <strong>Skip</strong> for each duplicate. The import is written in one step, so a failure leaves your sessions unchanged.</td></tr>
                 </tbody>
               </table>
@@ -95,20 +95,20 @@
 
             <section id="workflows" aria-labelledby="workflows-title">
               <h2 id="workflows-title">What it does</h2>
-              <p>The third column is finished in the source and comes with the version after 0.3.0.</p>
+              <p>All of this is in version 0.3.1.</p>
               <table>
-                <thead><tr><th scope="col">Area</th><th scope="col">In 0.3.0</th><th scope="col">Next version</th></tr></thead>
+                <thead><tr><th scope="col">Area</th><th scope="col">What you get</th></tr></thead>
                 <tbody>
-                  <tr><td>SSH</td><td>Host-key verification, password, key and agent sign-in, jump hosts, reconnect and X11 forwarding.</td><td>Port forwards and proxies per session, saved logins, Bitwarden, 1Password and KeePassXC, certificates, agent forwarding, old algorithms by choice, and Mosh.</td></tr>
-                  <tr><td>Groups</td><td>Nested folders, open all or selected hosts, four connections at a time, cancel and retry, pinned groups, <code>--open-group</code>.</td><td>Environments that ask before risky work, workspaces, and one command on several servers with grouped results.</td></tr>
-                  <tr><td>Files</td><td>SFTP and SCP browser, recursive transfers, progress, cancellation and explicit overwrite.</td><td>Two panels, resumed and checked copies, drag in and out, your own editor, FTP and FTPS.</td></tr>
-                  <tr><td>Sessions</td><td>Folders, tags, favorites, recents, search, import from OpenSSH and MobaXterm, export without secrets.</td><td>Import from PuTTY, SecureCRT and CSV, drag and drop, icons, and a folder that keeps all data.</td></tr>
-                  <tr><td>Terminals</td><td>Tabs, splits, focus mode, zoom and detached windows.</td><td>Broadcast in panes, search with regular expressions, colored words, session logs, command history, ZMODEM, fonts and color schemes.</td></tr>
-                  <tr><td>Tools</td><td>Tunnels, SOCKS5, snippets, macros, network diagnostics and monitoring.</td><td>DNS records, certificates, Wake-on-LAN, subnets, an overview of all servers, and AI tools that ask before each command.</td></tr>
-                  <tr><td>Telnet and serial</td><td>Telnet, and serial lines without a hardware check.</td><td>BREAK, presets, line endings and log for consoles. Telnet stays unencrypted.</td></tr>
-                  <tr><td>Remote desktops</td><td>Experiments that need a separate helper.</td><td>RDP and VNC in a tab, also through SSH, with clipboard, files and full screen.</td></tr>
-                  <tr><td>Web pages</td><td>Not there</td><td>The page of a switch or controller in an isolated tab, also through SSH.</td></tr>
-                  <tr><td>The app</td><td>Dark and light.</td><td>High contrast, nine languages, signed update information and problem reports that stay on your computer.</td></tr>
+                  <tr><td>SSH</td><td>Host-key verification, passwords, keys, certificates and agents, jump hosts, proxies, reconnect, X11 and agent forwarding, saved logins, Bitwarden, 1Password and KeePassXC, old algorithms by choice, and Mosh.</td></tr>
+                  <tr><td>Groups</td><td>Nested folders, open all or selected hosts, four connections at a time, cancel and retry, <code>--open-group</code>, environments that ask before risky work, workspaces, and one command on several servers with grouped results.</td></tr>
+                  <tr><td>Files</td><td>SFTP, SCP, FTP and FTPS, two panels, whole folders, resumed and checked copies, drag in and out, your own editor, and explicit overwrite.</td></tr>
+                  <tr><td>Sessions</td><td>Folders, tags, favorites, icons, search, import from OpenSSH, MobaXterm, PuTTY, SecureCRT and CSV, export without secrets, and a folder that keeps all data.</td></tr>
+                  <tr><td>Terminals</td><td>Tabs, splits, zoom, detached windows, broadcast in panes, search with regular expressions, colored words, session logs, command history, ZMODEM, fonts and color schemes.</td></tr>
+                  <tr><td>Tools</td><td>Tunnels, SOCKS5, snippets, macros, network diagnostics, DNS records, certificates, Wake-on-LAN, subnets, monitoring of all servers, and AI tools that ask before each command.</td></tr>
+                  <tr><td>Telnet and serial</td><td>Presets, line endings, BREAK and a log for consoles. Telnet stays unencrypted.</td></tr>
+                  <tr><td>Remote desktops</td><td>RDP and VNC in a tab, also through SSH, with clipboard, files and full screen.</td></tr>
+                  <tr><td>Web pages</td><td>The page of a switch or controller in an isolated tab, also through SSH.</td></tr>
+                  <tr><td>The app</td><td>Dark, light and high contrast, nine languages, signed update information, and problem reports that stay on your computer.</td></tr>
                 </tbody>
               </table>
             </section>
@@ -133,11 +133,11 @@
                 <li>Installers are built on GitHub's native runners. They have no publisher signature, and the Mac packages are ad hoc signed and not notarized.</li>
                 <li>A tunnel forwarding attempt with an uncertain outcome closes its SSH connection and ends other work on it. <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/testing/native-tunnels-v0.1.31.md">Details</a>.</li>
                 <li>A successful build does not prove clean-install behavior or compatibility with every SSH server.</li>
-                <li>Version 0.3.0 does not connect to servers that only offer an RSA host key. The next version can, per session. RSA keys for signing in work.</li>
-                <li>In 0.3.0, RDP and VNC are experiments and RDP is not packaged. VNC over TCP has no transport encryption.</li>
+                <li>Servers with an RSA host key work. Very old ones that can only sign with SHA-1 need the switch <strong>RSA host key with SHA-1</strong> in the session. It is off by default.</li>
+                <li>Remote desktops have no sound yet. VNC over TCP has no transport encryption unless you send it through SSH.</li>
                 <li>Windows and Linux hardware, WSL, clipboard and serial devices need testing on those systems.</li>
               </ul>
-              <p>MobaRust is independent and not affiliated with Mobatek or MobaXterm. It does not claim feature-for-feature parity. See the <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">roadmap</a> for what comes next.</p>
+              <p>MobaRust is independent and not affiliated with Mobatek or MobaXterm. It does not claim feature-for-feature parity. See the <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">roadmap</a> for what is missing and what each part needs.</p>
             </section>
 
             <section id="source" aria-labelledby="source-title">
@@ -161,7 +161,7 @@ pnpm --dir apps/desktop tauri dev</pre>
               <ul>
                 <li><a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/TEST_MATRIX.md">Test matrix</a>: what is tested against real local OpenSSH, what uses fixtures, and what is still open.</li>
                 <li><a href="https://github.com/OthmaneBlial/MobaRust/blob/main/benchmarks/2026-11-19-native-macos.md">Native macOS benchmark</a>: launch time, idle CPU and memory, and clean shutdown of the release build on an Apple M2.</li>
-                <li>Published installers, platform requirements, signatures and checksums. <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.0">v0.3.0 release notes</a></li>
+                <li>Published installers, platform requirements, signatures and checksums. <a href="https://github.com/OthmaneBlial/MobaRust/releases/tag/v0.3.1">v0.3.1 release notes</a></li>
               </ul>
               <p>Report bugs in <a href="https://github.com/OthmaneBlial/MobaRust/issues">GitHub Issues</a> with your system, architecture and steps. Remove credentials, hostnames, IP addresses and private details first.</p>
             </section>
@@ -176,6 +176,7 @@ pnpm --dir apps/desktop tauri dev</pre>
         <nav aria-label="Footer">
           <a href="docs.html">Docs</a>
           <a href="https://github.com/OthmaneBlial/MobaRust">Source</a>
+          <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">Roadmap</a>
           <a href="https://github.com/OthmaneBlial/MobaRust/issues">Report a problem</a>
           <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/LICENSE">Apache 2.0</a>
         </nav>
