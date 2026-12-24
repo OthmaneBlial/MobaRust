@@ -32,7 +32,8 @@ export type DetachedMessage =
   | { kind: "input"; data: string }
   | { kind: "paste"; text: string }
   | { kind: "resize"; cols: number; rows: number }
-  | { kind: "zoom"; action: "increase" | "decrease" | "reset" };
+  | { kind: "zoom"; action: "increase" | "decrease" | "reset" }
+  | { kind: "interfaceZoom"; action: "increase" | "decrease" | "reset" };
 
 const LABEL_PREFIX = "detached-";
 export const DETACHED_MESSAGE = "detached://message";

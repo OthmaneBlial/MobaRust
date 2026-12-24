@@ -2099,7 +2099,7 @@
  "In file lists": "在文件列表中",
  "Shift ↑ ↓, Space, F2, F5 copy to the other side, F6 other side": "Shift ↑ ↓、空格、F2、F5 复制到另一侧、F6 切换到另一侧",
  "Terminal text size": "终端文字大小",
- "{value} scroll, {value2} + / − / 0": "{value} 滚轮，{value2} + / − / 0",
+ "{value} scroll": "{value} 滚轮",
  "Previous / next prompt": "上一个 / 下一个提示符",
  "Open a link in the terminal": "打开终端中的链接",
  "{value} click": "{value} 点击",

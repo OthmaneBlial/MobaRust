@@ -2284,7 +2284,7 @@
  "In file lists": "في قوائم الملفات",
  "Shift ↑ ↓, Space, F2, F5 copy to the other side, F6 other side": "Shift ↑ ↓ والمسافة وF2 وF5 للنسخ إلى الجانب الآخر وF6 للجانب الآخر",
  "Terminal text size": "حجم نص الطرفية",
- "{value} scroll, {value2} + / − / 0": "{value} مع التمرير، {value2} + / − / 0",
+ "{value} scroll": "{value} مع التمرير",
  "Previous / next prompt": "المحثّ السابق / التالي",
  "Open a link in the terminal": "فتح رابط في الطرفية",
  "{value} click": "{value} مع النقر",

@@ -11,6 +11,7 @@ import { Modal } from "./Modal";
 import { defaultSettings, type AppSettings, type PortableVaultStatus, type TerminalPreferences } from "./settings-model";
 import { DefaultShellField } from "./DefaultShellField";
 import { middleClickPastes } from "./terminal-behavior";
+import { INTERFACE_SIZES } from "./terminal-zoom";
 import { UpdateSettingsFields } from "./UpdateNotice";
 import { USUAL_UPDATES, type Updates } from "./updates";
 import { terminalAppearanceFromPrefs, terminalTheme, themeLabels, type Look, type ThemePreference } from "./theme";
@@ -36,7 +37,6 @@ const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
 ];
 
 const DEFAULTS: Draft = { settings: { ...defaultSettings, updates: USUAL_UPDATES }, look: { ...terminalAppearanceFromPrefs(null, null), rightClickPaste: false, language: "en" } };
-const INTERFACE_SIZES = [100, 110, 125, 150, 175, 200];
 
 export function SettingsDialog({ settings, look, terminalAppearance, error, initialSection, updates, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
   settings: AppSettings;
@@ -61,10 +61,16 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
   const [portablePassphrase, setPortablePassphrase] = useState("");
   const [portableBusy, setPortableBusy] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  const previousInterfaceSizeRef = useRef(settings.appearance.interfaceSize);
   const update = <Part extends "general" | "appearance" | "terminal" | "keyboard" | "ssh" | "network">(part: Part, change: Partial<AppSettings[Part]>) =>
     setDraft((current) => ({ ...current, [part]: { ...current[part], ...change } }));
 
   useEffect(() => { errorRef.current?.focus(); }, [error]);
+  useEffect(() => {
+    if (previousInterfaceSizeRef.current === settings.appearance.interfaceSize) return;
+    previousInterfaceSizeRef.current = settings.appearance.interfaceSize;
+    setDraft((current) => ({ ...current, appearance: { ...current.appearance, interfaceSize: settings.appearance.interfaceSize } }));
+  }, [settings.appearance.interfaceSize]);
 
   const close = () => {
     setPortablePassphrase("");

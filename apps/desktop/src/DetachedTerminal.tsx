@@ -144,7 +144,7 @@ export function DetachedTerminal({ id }: { id: string }) {
       if (!action) return;
       event.preventDefault();
       event.stopPropagation();
-      void send({ kind: "zoom", action });
+      void send({ kind: "interfaceZoom", action });
     };
     const onWheel = createWheelZoom(mac, (action) => void send({ kind: "zoom", action }));
     host.addEventListener("wheel", onWheel, { capture: true, passive: false });
