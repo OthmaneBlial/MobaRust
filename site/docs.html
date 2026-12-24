@@ -94,17 +94,20 @@
 
             <section id="workflows" aria-labelledby="workflows-title">
               <h2 id="workflows-title">What it does</h2>
+              <p>The third column is finished in the source and comes with the version after 0.3.0.</p>
               <table>
-                <thead><tr><th scope="col">Area</th><th scope="col">Available</th><th scope="col">Boundary</th></tr></thead>
+                <thead><tr><th scope="col">Area</th><th scope="col">In 0.3.0</th><th scope="col">Next version</th></tr></thead>
                 <tbody>
-                  <tr><td>SSH</td><td>Host-key verification, agent, password and key authentication, PTY resize, keepalives, bounded reconnect and jump hosts.</td><td>Verify the fingerprint before trusting a new host.</td></tr>
-                  <tr><td>Groups</td><td>Nested folders, open all or selected hosts, four connections at a time, cancel and retry, pinned groups, <code>--open-group</code>.</td><td>Imported sessions need their host key trusted once.</td></tr>
-                  <tr><td>SFTP / SCP</td><td>File browser, streaming and recursive SFTP transfers, progress, cancellation, explicit overwrite and mode preservation.</td><td>Recursive SCP is not supported.</td></tr>
-                  <tr><td>Sessions</td><td>Folders, tags, favorites, recents, search, OpenSSH config import, MobaXterm import and secret-free export.</td><td>Profiles keep credential references, not secrets.</td></tr>
-                  <tr><td>Terminals</td><td>Native PTY, tabs, splits, focus mode, search, zoom and UTF-8 streaming.</td><td>Broader Windows and Linux GUI testing is open.</td></tr>
-                  <tr><td>Operator tools</td><td>Tunnels, SOCKS5, snippets, cancellable macros, explicit multi-exec, diagnostics and optional monitoring.</td><td>Broadcast targets must be selected explicitly.</td></tr>
-                  <tr><td>Telnet / serial</td><td>Telnet negotiation and serial lifecycle controls.</td><td>Telnet is unencrypted. Serial hardware coverage is incomplete.</td></tr>
-                  <tr><td>RDP / VNC</td><td>Isolated experimental helpers.</td><td>RDP is not in installers. VNC over TCP is unencrypted and opt-in.</td></tr>
+                  <tr><td>SSH</td><td>Host-key verification, password, key and agent sign-in, jump hosts, reconnect and X11 forwarding.</td><td>Port forwards and proxies per session, saved logins, Bitwarden, 1Password and KeePassXC, certificates, agent forwarding, old algorithms by choice, and Mosh.</td></tr>
+                  <tr><td>Groups</td><td>Nested folders, open all or selected hosts, four connections at a time, cancel and retry, pinned groups, <code>--open-group</code>.</td><td>Environments that ask before risky work, workspaces, and one command on several servers with grouped results.</td></tr>
+                  <tr><td>Files</td><td>SFTP and SCP browser, recursive transfers, progress, cancellation and explicit overwrite.</td><td>Two panels, resumed and checked copies, drag in and out, your own editor, FTP and FTPS.</td></tr>
+                  <tr><td>Sessions</td><td>Folders, tags, favorites, recents, search, import from OpenSSH and MobaXterm, export without secrets.</td><td>Import from PuTTY, SecureCRT and CSV, drag and drop, icons, and a folder that keeps all data.</td></tr>
+                  <tr><td>Terminals</td><td>Tabs, splits, focus mode, zoom and detached windows.</td><td>Broadcast in panes, search with regular expressions, colored words, session logs, command history, ZMODEM, fonts and color schemes.</td></tr>
+                  <tr><td>Tools</td><td>Tunnels, SOCKS5, snippets, macros, network diagnostics and monitoring.</td><td>DNS records, certificates, Wake-on-LAN, subnets, an overview of all servers, and AI tools that ask before each command.</td></tr>
+                  <tr><td>Telnet and serial</td><td>Telnet, and serial lines without a hardware check.</td><td>BREAK, presets, line endings and log for consoles. Telnet stays unencrypted.</td></tr>
+                  <tr><td>Remote desktops</td><td>Experiments that need a separate helper.</td><td>RDP and VNC in a tab, also through SSH, with clipboard, files and full screen.</td></tr>
+                  <tr><td>Web pages</td><td>Not there</td><td>The page of a switch or controller in an isolated tab, also through SSH.</td></tr>
+                  <tr><td>The app</td><td>Dark and light.</td><td>High contrast, nine languages, signed update information and problem reports that stay on your computer.</td></tr>
                 </tbody>
               </table>
             </section>
@@ -129,8 +132,8 @@
                 <li>Installers are built on GitHub's native runners. They have no publisher signature, and the Mac packages are ad hoc signed and not notarized.</li>
                 <li>A tunnel forwarding attempt with an uncertain outcome closes its SSH connection and ends other work on it. <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/docs/testing/native-tunnels-v0.1.31.md">Details</a>.</li>
                 <li>A successful build does not prove clean-install behavior or compatibility with every SSH server.</li>
-                <li>Servers that only offer an RSA host key are not supported. RSA keys for signing in work.</li>
-                <li>RDP and VNC are experiments. RDP is not packaged, and VNC over TCP has no transport encryption.</li>
+                <li>Version 0.3.0 does not connect to servers that only offer an RSA host key. The next version can, per session. RSA keys for signing in work.</li>
+                <li>In 0.3.0, RDP and VNC are experiments and RDP is not packaged. VNC over TCP has no transport encryption.</li>
                 <li>Windows and Linux hardware, WSL, clipboard and serial devices need testing on those systems.</li>
               </ul>
               <p>MobaRust is independent and not affiliated with Mobatek or MobaXterm. It does not claim feature-for-feature parity. See the <a href="https://github.com/OthmaneBlial/MobaRust/blob/main/ROADMAP.md">roadmap</a> for what comes next.</p>

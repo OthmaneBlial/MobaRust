@@ -832,3 +832,22 @@ Each time is the middle of five, from the action until the page has drawn the re
 Two things were slow before and are fixed. A blurred background made each key in a dialog take 300 to
 700 ms without a graphics card. The palette drew every match; it now draws the first 60 and says so.
 macOS and Windows were not measured.
+
+## Packages, checked on 24 December 2026
+
+`tools/linux-packages.sh arm64` built the packages of one commit in a container with Ubuntu 22.04.
+The checksums matched. Each package then started in a container that had never seen the project.
+
+| Package | What was done |
+| --- | --- |
+| DEB, Linux ARM64 | Installed on Ubuntu 24.04 with its dependencies, version, window with a working shell, removed without leftovers |
+| RPM, Linux ARM64 | Installed on Fedora 43 with its dependencies, version, window with a working shell |
+| `tar.gz`, Linux ARM64 | Unpacked and started from any folder. A real RDP and a real VNC server opened with the helpers in the package |
+| AppImage, Linux ARM64 | Unpacked by itself and started. Mounting it was not possible in the container |
+| AUR recipe | `makepkg` built the package from the real `tar.gz` on Ubuntu. It was not installed on Arch |
+| WinGet and Scoop recipes | Valid against the official schemas, filled with sample files |
+| Homebrew and Chocolatey recipes | Syntax only |
+
+Not built or tried: the Windows ZIP and installer, the macOS archive of the app, Linux x64 with this
+script, and every installation through a package manager. The recipes point to files that a release
+must publish first.

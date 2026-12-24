@@ -1,6 +1,7 @@
 # Migrate from MobaXterm
 
-Everything here is in v0.3.0.
+This guide follows `main`. Version 0.3.0 has the import of MobaXterm files, folders and SSH
+sessions; the parts marked **newer** come with the next version.
 
 ## Install and keep a copy of your export
 
@@ -27,11 +28,9 @@ vault**, or choose them from Bitwarden or Vaultwarden there. Host trust and term
 The import preview also offers direct Telnet, basic serial,
 direct RDP and direct VNC bookmarks. Telnet is unencrypted. Imported serial profiles use
 8 data bits, no parity, 1 stop bit and no flow control. Check the device path
-and settings on the current machine. RDP and VNC are experimental. RDP keeps a
-supported resolution, color depth, username and domain. Select a vault
-credential before connecting. The RDP helper is excluded from normal installers.
-Routed bookmarks with unsupported proxies, gateways or security options are
-reported with a reason. [Telnet export converter](https://gist.github.com/findix/0625591aa6d3452d2d5ea124de34d97c) · [Serial field reference](https://github.com/chardonnay/korTTY/blob/40deebb67306c3efcf6eb7981d6b0588e1a1a4d3/src/main/java/de/kortty/persistence/importer/MobaXTermImporter.java)
+and settings on the current machine. RDP keeps a supported resolution, color depth, username
+and domain, and asks for the password when you connect. Bookmarks with gateways or security
+options that MobaRust does not have are reported with a reason.
 
 The import tests use generated files based on the community format study.
 An imported gateway was used to connect to a real local OpenSSH server.
@@ -69,14 +68,14 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
   mark its row and tabs with a color on this device. Choose **Edit saved
   sessions** in the sidebar to move selected profiles or update their SSH
   username or private-key reference together.
-- Choose **Configure broadcast input** and select the
-  terminals you want to receive input. The grid identifies the recipients.
-  Press Escape to stop.
-- Open the terminal tab menu to **Save terminal output…**.
-- Turn on **Settings → Session logs** to write a log of every terminal, or choose
-  it for one session in its editor.
-  Font, palette and right-click paste are under **Settings**. Right-click
-  paste is enabled explicitly. [Keyboard shortcuts](keyboard-shortcuts.md)
+- Split the window and choose **Broadcast** in the terminal bar. The marked panes get what you
+  type, and Escape stops it.
+- Open the terminal tab menu to **Save terminal output…**, or turn on **Settings → Session logs**
+  to write a log of every terminal. One session can have its own choice in its editor.
+- Fonts, colors and what a right click does are under **Settings**.
+  [Keyboard shortcuts](keyboard-shortcuts.md)
+- **Newer:** mark a folder as production, so MobaRust asks before a broadcast or a command there.
+  Save the open tabs as a workspace. Run one command on several servers.
 
 ## Troubleshoot a connection
 
@@ -89,14 +88,26 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
 | The remote file changed during an edit | Keep a copy of the draft, then use **Reload from server** to review the current file before overwriting it. There is also a **Save local draft…** action that writes a new UTF-8 file even when the SSH connection is unavailable. |
 | The saved profile changed while its editor was open | Copy the edits you want to keep, then reopen the profile to work from the latest settings. |
 
-### Forward an X11 application over SSH
+### Programs with windows from a server (X11)
 
-Start an X server on your computer. On macOS, XQuartz provides one. Enable
-**SSH X11 forwarding** in **New connection** and enter the actual address your
-X server listens on. Use a numeric loopback address like
-`tcp://127.0.0.1:6000`, or an absolute `unix://` socket path on macOS and Linux.
-The terminal explains when the local display is unavailable.
-[XQuartz](https://www.xquartz.org/) · [X.Org transports](https://www.x.org/guide/communication/)
+MobaXterm brings its own X server. MobaRust uses one that you install: XQuartz on macOS, VcXsrv or
+WSLg on Windows, and the one of your desktop on Linux. Turn on **X11 forwarding** in the session.
+MobaRust finds the display. If it does not, enter the address, such as `tcp://127.0.0.1:6000`, or a
+`unix://` path on macOS and Linux. Programs on the server get limited access to your screen unless
+you allow more. [XQuartz](https://www.xquartz.org/)
+
+### Where things are
+
+| MobaXterm | MobaRust |
+| --- | --- |
+| MultiExec | **Broadcast**, or **Tools → Run a command on several servers** (newer) |
+| MobaSSHTunnel | **Tunnels** at the top of the window |
+| Session, Settings, Macros | Right click on a session, **Settings**, **Tools → Macros** |
+| Remote monitoring bar | **Monitor** at the top of the window |
+| Network tools | **Tools → Network diagnostics** |
+| Portable edition | `mobarust -p <folder>`, or a folder `portable-data` next to the program (newer) |
+| Follow terminal folder | The same choice in the menu of the file panel (newer) |
+| Browser, Mosh and FTP sessions | **New connection → Protocol** (newer) |
 
 ## Import an OpenSSH configuration
 
@@ -120,7 +131,7 @@ the catalog is from a newer release, open it with a compatible version.
 
 ## From PuTTY, SecureCRT or a spreadsheet
 
-These are on `main` and not in v0.3.0. The same preview shows what will be imported,
+These are **newer** than v0.3.0. The same preview shows what will be imported,
 finds duplicates and counts passwords without reading them.
 
 | From | What to choose |

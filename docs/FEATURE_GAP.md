@@ -1,30 +1,43 @@
-# Feature gap: MobaXterm workflows vs MobaRust
+# Feature gap: MobaXterm workflows and MobaRust
 
-MobaXterm behaviour below comes from its public documentation and widely
-described behaviour, not from running it (it is Windows-only and not installed
-here). Tabby notes (Tabby 1.0.238, from its public docs) are in
-[TABBY_UX_STUDY.md](TABBY_UX_STUDY.md).
+**Updated 24 December 2026**, for `main`. MobaXterm behaviour comes from its public documentation,
+not from running it. How each part was checked is in the [test matrix](TEST_MATRIX.md).
 
-| MobaXterm workflow | MobaRust state | Proposed / done | Priority | Verification |
-|---|---|---|---|---|
-| Large tabbed terminal | Was capped at ~half the window | Full-height terminal, focus mode, hideable rail | P0 | Browser preview; native pending |
-| Close tab / close others | Close only | Middle-click, context menu, close others, reopen closed (`Mod+Shift+T`) | P0 | Browser preview |
-| Split terminals | Right/down splits with draggable dividers | Keep | P1 | Existing |
-| Session tree with nested folders | Flat folder labels | Nested collapsible tree from `A/B` paths | P0 | Browser preview |
-| Open a whole folder of sessions | Missing | "Open all" (4 concurrent), progress, cancel, retry, `--open-group` | P0 | Unit + real local sshd (14 sessions) |
-| Import MobaXterm sessions | SSH, SFTP, direct Telnet, basic serial and direct RDP/VNC | `.mxtsessions`, `.moba` or `MobaXterm.ini` with a preview and merge choices. Windows-1252, UTF-8 and UTF-16 | P0 | Fixture import and saved-catalog checks, plus a local OpenSSH connection through an imported gateway. Import with a file written by MobaXterm remains open |
-| Import passwords from MobaXterm | Not supported | Deliberately not imported (encrypted, not portable) | — | By design |
-| Private-key path, gateway, X11 from MobaXterm bookmarks | Key and gateway imported. Other route settings are reported | Key paths, including `.ppk`, map to the matching file name under `~/.ssh`. SSH gateways become jump hosts | P2 | Community format study and local OpenSSH gateway test |
-| PuTTY private keys | Ed25519 and ECDSA in PPK v2 and v3 | Choose the file for SSH private-key authentication. Encrypted keys use a vault passphrase | P2 | Real PuTTYgen output verified with both versions and password states. [Decoder details](../vendor/ssh-key/MOBARUST_PATCH.md) |
-| SFTP side browser | Docked beside the active SSH terminal | Uses the same SSH connection. Resizable, remembers its width and visibility, and accepts file and folder drops | P1 | Native OpenSSH directory listing and Chromium layout and drop routing checks. Finder drag remains open |
-| SSH tunnels | Local/remote/dynamic with manager | Keep; UI polish | P1 | Existing sshd tests |
-| Multi-exec | Show explicitly selected terminals in a grid, broadcast input and stop with Escape | Keep | P1 | Browser and input-queue checks; native interaction pending |
-| Syntax highlighting of terminal output | Missing | Sets for generic text, Linux logs and network devices, own rules, per session and per tab. Off by default | P1 | Unit tests, native Linux |
-| Warn before pasting several lines | Only asked, without showing the text | Numbered preview with hidden characters named, editable, also for hidden characters in one line | P1 | Unit tests, native Linux |
-| Log terminal output to a file | Only saving what a terminal still held | Automatic logs for every terminal or chosen sessions as text, HTML or raw, with file names, times, parts and a size limit. Off by default | P1 | Unit tests, native macOS and Linux |
-| Macros / snippets | Present | Keep | P2 | Existing |
-| Open selected sessions | Done (browser preview) | Group picker: tick sessions, open N, 4 at a time | P1 | — |
-| Workspace restore | Done (browser preview) | Opt-in from the tab menu; stores only saved-session ids and plain local shells | P2 | — |
-| Favorite (pinned) groups | Done (browser preview) | Star on a group pins it above the tree with Open all / choose; stored per device | P2 | — |
-| X server | X11 forwarding to an X server you install | Finds XQuartz, Xorg, XWayland, WSLg or VcXsrv. Limited or full access per session. The terminal gives a next step when there is none. | — | Loopback display fixture, Xvfb and socket failure tests |
-| Remote desktops | Experimental RDP and VNC | Quick Connect labels both protocols as experimental. RDP needs a separately supplied helper. | P2 | Helper and protocol fixtures. Connection to an installed RDP or VNC server remains open. |
+## Works in MobaRust
+
+| MobaXterm workflow | In MobaRust |
+| --- | --- |
+| Tabs, splits, detached tabs | Tabs with rename, colors, pins and drag. Panes from any tab, moved, swapped and resized with keys. A terminal in its own window. Workspaces keep a set of tabs. |
+| Session tree | Nested folders with drag and drop, tags, icons, colors, environments, favorites and recent sessions |
+| Open a whole folder | Four at a time, with progress, cancel and retry, or only the ones you choose |
+| Import of MobaXterm sessions | `.mxtsessions`, `.moba` and `MobaXterm.ini` with a preview. Also PuTTY, SecureCRT, CSV and OpenSSH |
+| MultiExec | Broadcast to panes you choose, with a warning for production. A command on several servers with grouped results |
+| SFTP browser beside the terminal | Beside the terminal or in two panels, follows the folder of the terminal, checked and resumable copies, drag in and out, your own editor |
+| FTP | FTP and FTPS |
+| SSH tunnels | Local, remote and SOCKS5, in a session or on their own, with a manager |
+| SSH gateways and proxies | Jump hosts, SOCKS5, HTTP and proxy programs |
+| Passwords and keys | System keychain or encrypted vault, saved logins, Bitwarden, 1Password, KeePassXC, PuTTY keys, certificates, agent and agent forwarding |
+| Syntax highlighting | Sets for logs and network devices, and your own rules |
+| Terminal logs | Text, HTML or raw, with file names and a size limit |
+| Macros | Recorded or written, with a question before each run. Snippets with variables |
+| X11 forwarding | To an X server that you install. MobaRust finds it |
+| RDP and VNC | In a tab, also through SSH, with size, clipboard, files and full screen |
+| Mosh, Telnet, serial | Mosh with the client you install. Telnet. Serial with BREAK and presets |
+| Browser sessions | Web pages of devices in isolated tabs |
+| Network tools | Ping, traceroute, port scan, DNS, certificates, Wake-on-LAN, subnets |
+| Remote monitoring | For one server or many, with alarms of Prometheus, Zabbix, Checkmk and others |
+| Portable edition | A folder next to the program |
+
+## Missing
+
+| MobaXterm workflow | State |
+| --- | --- |
+| A built-in X server | MobaRust uses one that you install, such as VcXsrv or XQuartz |
+| Unix commands on Windows (Cygwin) | Use WSL or an installed Git Bash or Cygwin. MobaRust offers them as terminals |
+| Sound, printers and drives in RDP | Files go over the clipboard only |
+| Servers such as TFTP, HTTP or FTP inside the app | Not planned |
+| Passwords of a MobaXterm export | Left out on purpose. They are encrypted for one computer |
+| SecureCRT scripts | Not imported |
+
+MobaRust has things MobaXterm does not describe: macOS and Linux versions, review of pasted text,
+approval of the commands of AI tools, and signed updates without an account.

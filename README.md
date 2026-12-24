@@ -41,7 +41,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 | **Move files with `sz` and `rz`** | Also over Telnet and on a serial console. MobaRust asks first and never replaces a file. |
 | **Broadcast a command** | Pick several terminals and type once. Escape stops it. Each pane says whether it receives. |
 | **Know where you are** | Mark sessions or folders as Production, Staging, Lab or your own name. The name is on the pane, the tab and the list. Production asks before you paste, broadcast, close, reconnect, delete or replace a file. |
-| **Who and where** | The status bar names the user, the server and the folder of the pane you type in. `Mod+Shift+K` shows it large, with jump hosts and the proxy. |
+| **Who and where** | The status bar names the user, the server and the folder of the pane you type in. `Mod+Shift+L` shows it large, with jump hosts and the proxy. |
 | **Keep a set of tabs** | Save tabs, splits and names as a workspace. Open it later with every tab connected, or waiting until you need it. |
 | **Arrange tabs** | Drag a tab beside another one and back. Splits stay together. Pin and color tabs, or open up to nine sessions as one grid. |
 | **Detach a terminal** | Move a tab to its own window, for example on another screen, and bring it back. |
@@ -87,9 +87,9 @@ If you mostly use SSH and file transfers, try MobaRust for a week. Keep MobaXter
 - sound from a remote desktop
 - a built-in X server (MobaRust forwards X11 to one you install, such as XQuartz)
 - the Unix commands MobaXterm adds to Windows
-- servers that only offer an RSA host key
+- servers that only offer an RSA host key (the version after 0.3.0 connects to them)
 
-MobaRust is a preview. Most hands-on testing so far has been on a Mac. The [test matrix](docs/TEST_MATRIX.md) lists what was checked on each system.
+MobaRust is a preview. Most hands-on testing so far has been on a Mac, and on Linux in a container. The newest parts were only compiled on Windows, not tried there. The [test matrix](docs/TEST_MATRIX.md) lists what was checked on each system.
 
 ## Download
 
@@ -102,6 +102,8 @@ MobaRust is a preview. Most hands-on testing so far has been on a Mac. The [test
 | Other Linux, x64 | [AppImage](https://github.com/OthmaneBlial/MobaRust/releases/download/v0.3.0/MobaRust-0.3.0-linux-x64.AppImage) |
 
 The installers are not signed, so your system may show a warning. [How to open them](docs/release/preview-notes.md)
+
+The next version also comes as an RPM, a `tar.gz` and a portable ZIP for Windows, and for Linux on ARM64. [Packages and recipes](docs/release/packaging.md)
 
 ### Keep your data with the app
 

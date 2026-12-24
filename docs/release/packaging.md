@@ -2,11 +2,10 @@
 
 ## Downloadable previews
 
-The v0.1.12 preview has Windows x64 NSIS, Linux x64 Debian/AppImage, and macOS
-ARM64/x64 DMG packages. The newer [v0.1.26 preview](v0.1.26.md) updates only
-the two Mac DMGs using local builds. The release workflow is disabled; new
-builds and checks run locally. A release tag must match the Cargo, frontend,
-and Tauri versions.
+[v0.3.0](v0.3.0.md) is the published preview: DMGs for both kinds of Mac, a Windows x64
+installer, and a DEB and an AppImage for Linux x64. The release workflow is disabled; new
+builds and checks run locally. A release tag must match the Cargo, frontend, and Tauri
+versions.
 
 These unsigned previews are separate from the signed production distribution
 gates below. They do not establish publisher authenticity, notarization, full
