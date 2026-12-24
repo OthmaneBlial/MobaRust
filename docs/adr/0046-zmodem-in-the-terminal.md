@@ -43,6 +43,8 @@ file or network access. Files, names, limits and the way to the session are ours
 
 - Blocks of at most 1 KB, so `sz -8` ends with an explanation.
 - Files under 4 GB, and 16 files at once when sending.
+- If `rz` is killed on the server in the middle of a large file, its shell can stay busy
+  for minutes with the rest as one long line. Nothing of it runs. Close the tab.
 - An interrupted transfer starts again from the beginning.
 - Local terminals have no ZMODEM. Their files are on this computer already.
 - **No XMODEM and YMODEM.** None of the crates that we read was good enough: one never

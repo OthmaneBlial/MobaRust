@@ -814,3 +814,21 @@ A test compares the source with the eight files: 2,425 texts, with every plural 
 
 Not tested: the translations by native speakers, languages on macOS and Windows, and a screen
 reader.
+
+## Large lists, checked on 24 December 2026
+
+The Linux app had 602 saved sessions in 72 folders, in a container without a graphics card.
+Each time is the middle of five, from the action until the page has drawn the result.
+
+| Action | Time |
+| --- | --- |
+| Search in the session list, open a folder, scroll | 12, 28 and 6 ms |
+| Open the command palette, type, move with the arrows | 94, 17 and 5 ms |
+| Open **New connection**, type a host | 33 and 24 ms |
+| Open the session editor | 75 ms |
+| **Run a command on several servers**: open, tick a server, type | 190, 20 and 16 ms |
+| Choose what to open in a folder | 34 ms |
+
+Two things were slow before and are fixed. A blurred background made each key in a dialog take 300 to
+700 ms without a graphics card. The palette drew every match; it now draws the first 60 and says so.
+macOS and Windows were not measured.

@@ -4791,11 +4791,14 @@ function HelpModal({ keyboard, onClose }: { keyboard: AppSettings["keyboard"]; o
   </Modal>;
 }
 
+/** A longer list is slow to draw and nobody walks through it. */
+const PALETTE_ROWS = 60;
+
 function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWslTerminal, onQuickConnect, onOpenFiles, onOpenSettings, onOpenCredentials, onOpenSnippets, onOpenMacros, onOpenAudit, onToggleSidebar, onFocusPane, onSaveTerminalOutput, actions, sessions }: { actions: Array<{ label: string; hint: string; icon: LucideIcon; run: () => void }>; sessions: Array<{ label: string; hint: string; icon: LucideIcon; run: () => void }>; keyboard: AppSettings["keyboard"]; onClose: () => void; onNewTerminal: () => void; onNewShell: (shell: LocalShellChoice) => void; onNewWslTerminal: () => void; onQuickConnect: () => void; onOpenFiles: () => void; onOpenSettings: () => void; onOpenCredentials: () => void; onOpenSnippets: () => void; onOpenMacros: () => void; onOpenAudit: () => void; onToggleSidebar: () => void; onFocusPane: () => void; onSaveTerminalOutput: () => void }) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const shells = useInstalledShells();
-  const commands = [
+  const matches = [
     ...quickActions(keyboard, shells)
       .filter((action) => action.label !== t("Command palette"))
       .map((action) => ({
@@ -4817,6 +4820,7 @@ function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWsl
     ...actions,
     ...(query.trim() ? sessions : []),
   ].filter((action) => action.label.toLowerCase().includes(query.trim().toLowerCase()));
+  const commands = matches.slice(0, PALETTE_ROWS);
 
   useEffect(() => setActiveIndex(0), [query]);
   useEffect(() => document.getElementById(`command-${activeIndex}`)?.scrollIntoView({ block: "nearest" }), [activeIndex]);
@@ -4844,7 +4848,7 @@ function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWsl
     }
   };
 
-  return <Modal label={t("Command palette")} onClose={onClose}><section className="command-palette"><div className="palette-search"><Search size={17} /><input data-initial-focus value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={handleKeyDown} placeholder={t("Search commands and sessions")} aria-label={t("Search commands and sessions")} aria-controls="command-palette-list" aria-activedescendant={commands[activeIndex] ? `command-${activeIndex}` : undefined} /><kbd>ESC</kbd></div><div className="palette-section-label">{t("Actions")}</div>{commands.length > 0 ? <div id="command-palette-list" role="listbox" aria-label={t("Available commands")}>{commands.map((action, index) => { const ActionIcon = action.icon; return <button key={`${index}:${action.label}`} id={`command-${index}`} type="button" role="option" aria-selected={index === activeIndex} className={`palette-item ${index === activeIndex ? "active" : ""}`} onMouseEnter={() => setActiveIndex(index)} onClick={() => execute(index)}><ActionIcon size={16} /><span>{action.label}</span><kbd>{action.hint}</kbd></button>; })}</div> : <div className="palette-empty">{t("No matching commands")}</div>}<div className="palette-footer"><span>{t("Navigate")} <b>↑ ↓</b></span><span>{t("Run")} <b>↵</b></span><span>{t("Close")} <b>{t("esc")}</b></span></div></section></Modal>;
+  return <Modal label={t("Command palette")} onClose={onClose}><section className="command-palette"><div className="palette-search"><Search size={17} /><input data-initial-focus value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={handleKeyDown} placeholder={t("Search commands and sessions")} aria-label={t("Search commands and sessions")} aria-controls="command-palette-list" aria-activedescendant={commands[activeIndex] ? `command-${activeIndex}` : undefined} /><kbd>ESC</kbd></div><div className="palette-section-label">{t("Actions")}</div>{commands.length > 0 ? <div id="command-palette-list" role="listbox" aria-label={t("Available commands")}>{commands.map((action, index) => { const ActionIcon = action.icon; return <button key={`${index}:${action.label}`} id={`command-${index}`} type="button" role="option" aria-selected={index === activeIndex} className={`palette-item ${index === activeIndex ? "active" : ""}`} onMouseEnter={() => setActiveIndex(index)} onClick={() => execute(index)}><ActionIcon size={16} /><span>{action.label}</span><kbd>{action.hint}</kbd></button>; })}</div> : <div className="palette-empty">{t("No matching commands")}</div>}{matches.length > commands.length && <div className="palette-empty" role="status">{t("The first {count} are shown. Type a name to find the others.", { count: PALETTE_ROWS })}</div>}<div className="palette-footer"><span>{t("Navigate")} <b>↑ ↓</b></span><span>{t("Run")} <b>↵</b></span><span>{t("Close")} <b>{t("esc")}</b></span></div></section></Modal>;
 }
 
 function WslTerminalDialog({ onClose, onSelect }: { onClose: () => void; onSelect: (distribution: string) => void }) {
