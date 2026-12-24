@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: OthmaneBlial.MobaRust
+PackageVersion: {{version}}
+PackageLocale: en-US
+Publisher: Othmane Blial
+PublisherUrl: https://github.com/OthmaneBlial
+PublisherSupportUrl: https://github.com/OthmaneBlial/MobaRust/issues
+PackageName: MobaRust
+PackageUrl: https://github.com/OthmaneBlial/MobaRust
+License: Apache-2.0
+LicenseUrl: https://github.com/OthmaneBlial/MobaRust/blob/v{{version}}/LICENSE
+ShortDescription: Terminal and remote sessions over SSH, SFTP, RDP and VNC
+Moniker: mobarust
+Tags:
+  - rdp
+  - sftp
+  - ssh
+  - telnet
+  - terminal
+  - vnc
+ReleaseNotesUrl: https://github.com/OthmaneBlial/MobaRust/releases/tag/v{{version}}
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

@@ -1,0 +1,17 @@
+# Builds the Linux packages on any computer with Podman or Docker: tools/linux-packages.sh
+# Ubuntu 22.04 has the oldest system libraries with WebKitGTK 4.1, so the result runs on newer systems too.
+FROM docker.io/library/node:22-bullseye AS node
+FROM docker.io/library/rust:1.95-bullseye AS rust
+FROM docker.io/library/ubuntu:22.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl file git libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+      libudev-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf pkg-config wget xdg-utils \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin
+RUN node /usr/local/lib/node_modules/npm/bin/npm-cli.js install --global pnpm@10.15.0
+COPY build.sh /build.sh
+CMD ["sh", "/build.sh"]

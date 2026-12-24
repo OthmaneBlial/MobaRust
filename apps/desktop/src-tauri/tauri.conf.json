@@ -26,6 +26,11 @@
   },
   "bundle": {
     "active": true,
+    "category": "DeveloperTool",
+    "homepage": "https://github.com/OthmaneBlial/MobaRust",
+    "license": "Apache-2.0",
+    "shortDescription": "Terminal and remote sessions over SSH, SFTP, RDP and VNC",
+    "longDescription": "MobaRust keeps terminals, files, tunnels and remote desktops of your servers in one window. Passwords stay in the keychain of the system or in an encrypted vault.",
     "resources": ["helpers/*"],
     "icon": ["icons/icon.png", "icons/icon.icns"]
   },

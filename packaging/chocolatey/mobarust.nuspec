@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>mobarust</id>
+    <version>{{version}}</version>
+    <packageSourceUrl>https://github.com/OthmaneBlial/MobaRust/tree/main/packaging/chocolatey</packageSourceUrl>
+    <owners>OthmaneBlial</owners>
+    <title>MobaRust</title>
+    <authors>Othmane Blial</authors>
+    <projectUrl>https://github.com/OthmaneBlial/MobaRust</projectUrl>
+    <licenseUrl>https://github.com/OthmaneBlial/MobaRust/blob/v{{version}}/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/OthmaneBlial/MobaRust</projectSourceUrl>
+    <bugTrackerUrl>https://github.com/OthmaneBlial/MobaRust/issues</bugTrackerUrl>
+    <tags>mobarust ssh sftp terminal rdp vnc telnet</tags>
+    <summary>Terminal and remote sessions over SSH, SFTP, RDP and VNC</summary>
+    <description>MobaRust keeps terminals, files, tunnels and remote desktops of your servers in one window. It is a preview. Passwords stay in the credential manager of Windows or in an encrypted vault.</description>
+    <releaseNotes>https://github.com/OthmaneBlial/MobaRust/releases/tag/v{{version}}</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

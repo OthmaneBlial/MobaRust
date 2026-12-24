@@ -1,0 +1,26 @@
+{
+  "version": "{{version}}",
+  "description": "Terminal and remote sessions over SSH, SFTP, RDP and VNC",
+  "homepage": "https://github.com/OthmaneBlial/MobaRust",
+  "license": "Apache-2.0",
+  "notes": "MobaRust needs the WebView2 runtime of Microsoft Edge, which is part of Windows 11.",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/OthmaneBlial/MobaRust/releases/download/v{{version}}/MobaRust-{{version}}-windows-x64.zip",
+      "hash": "{{sha256 windows-x64.zip}}",
+      "extract_dir": "MobaRust-{{version}}-windows-x64"
+    }
+  },
+  "post_install": "Remove-Item \"$dir\\portable-data\" -Recurse -ErrorAction SilentlyContinue",
+  "bin": "mobarust.exe",
+  "shortcuts": [["mobarust.exe", "MobaRust"]],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/OthmaneBlial/MobaRust/releases/download/v$version/MobaRust-$version-windows-x64.zip",
+        "extract_dir": "MobaRust-$version-windows-x64"
+      }
+    }
+  }
+}

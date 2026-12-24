@@ -41,8 +41,8 @@ Intel VNC helper for the Intel package; use it with the matching Tauri target:
 
 ```bash
 cd apps/desktop
-CI=true TAURI_BUNDLER_DMG_IGNORE_CI=false pnpm tauri build --bundles dmg --config src-tauri/tauri.release.conf.json -- --locked
-CI=true TAURI_BUNDLER_DMG_IGNORE_CI=false MOBARUST_PACKAGE_TARGET=x86_64-apple-darwin pnpm tauri build --target x86_64-apple-darwin --bundles dmg --config src-tauri/tauri.release.conf.json -- --locked
+CI=true TAURI_BUNDLER_DMG_IGNORE_CI=false pnpm tauri build --bundles app,dmg --config src-tauri/tauri.release.conf.json -- --locked
+CI=true TAURI_BUNDLER_DMG_IGNORE_CI=false MOBARUST_PACKAGE_TARGET=x86_64-apple-darwin pnpm tauri build --target x86_64-apple-darwin --bundles app,dmg --config src-tauri/tauri.release.conf.json -- --locked
 ```
 
 These process-local variables select headless DMG assembly and skip
@@ -62,10 +62,18 @@ output directory for local releases. The collector refuses an output directory
 containing installers from another version, preserving those files for review
 instead of mixing them into a new upload.
 It requires exactly one installer of each target format before writing any
-output: EXE for Windows, DMG for macOS, and both DEB and AppImage for Linux.
-Two DEBs or two AppImages cannot substitute for the Linux pair or overwrite
+output: EXE for Windows, DMG for macOS, and DEB, RPM and AppImage for Linux.
+Two DEBs or two AppImages cannot substitute for the others or overwrite
 the same canonical output with duplicate checksum entries. These collection
 checks do not establish the package's contents or runtime behavior.
+From the same build it packs one more file without an installer:
+
+| Target | File | Contents |
+| --- | --- | --- |
+| Windows | `MobaRust-<version>-windows-x64.zip` | A portable copy: the program, the helpers and an empty `portable-data` folder, so the sessions stay next to the program. It needs the WebView2 runtime, which is part of Windows 11. |
+| Linux | `MobaRust-<version>-linux-{x64,arm64}.tar.gz` | `bin`, `lib` and `share`. Unpack it anywhere, or copy the three into `/usr/local`. It needs WebKitGTK 4.1 and GTK 3. |
+| macOS | `MobaRust-<version>-macos-{arm64,x64}.app.tar.gz` | The app, for updates |
+
 The source installer names must also match the configured product and version
 and the requested architecture before canonical release names are assigned.
 For MobaRust, the current Tauri filename patterns are:
@@ -73,7 +81,8 @@ For MobaRust, the current Tauri filename patterns are:
 | Target | Source installer names |
 | --- | --- |
 | Windows x64 | `MobaRust_<version>_x64-setup.exe` |
-| Linux x64 | `MobaRust_<version>_amd64.deb` and `MobaRust_<version>_amd64.AppImage` |
+| Linux x64 | `MobaRust_<version>_amd64.deb`, `MobaRust_<version>_amd64.AppImage` and `MobaRust-<version>-1.x86_64.rpm` |
+| Linux ARM64 | `MobaRust_<version>_arm64.deb`, `MobaRust_<version>_aarch64.AppImage` and `MobaRust-<version>-1.aarch64.rpm` |
 | macOS ARM64 | `MobaRust_<version>_aarch64.dmg` |
 | macOS x64 | `MobaRust_<version>_x64.dmg` |
 
@@ -129,6 +138,39 @@ Unsigned local smoke artifacts are expected to fail this release-gate check.
 Signing and notarization therefore remain external release evidence, and no
 certificate or private signing key belongs in this repository.
 
+## Linux packages in a container
+
+```bash
+tools/linux-packages.sh
+```
+
+This builds the DEB, RPM, AppImage and tar.gz of the current commit in an Ubuntu 22.04 container
+with Podman or Docker, and puts them with their checksums into `target/release-assets`. It works on
+a Mac too. Without an argument it builds for the processor of the computer. `arm64` or `amd64`
+chooses one, but the other kind runs in emulation and takes hours. Set `CONTAINER_ENGINE` to use
+another engine or connection.
+
+## Recipes for package managers
+
+`packaging/` holds recipes for Homebrew, Scoop, WinGet, Chocolatey and the Arch User Repository.
+With all packages of a release in one folder, fill in the version and the checksums:
+
+```bash
+node tools/package-recipes.mjs release-assets
+```
+
+The result is in `target/package-recipes`. The command says which files are missing for a recipe
+and submits nothing. No recipe has been submitted to a store. Before the first submission, check
+each one with the tool of its store:
+
+| Store | Check | Notes |
+| --- | --- | --- |
+| Homebrew | `brew audit --cask --new`, `brew install --cask ./mobarust.rb` | The app is not notarized, so it fits an own tap and not the main one. |
+| Scoop | `scoop install .\mobarust.json` | Uses the portable ZIP without its `portable-data` folder, so an update keeps the sessions. |
+| WinGet | `winget validate`, `winget install --manifest` | Installs for one user, with the Windows setup. |
+| Chocolatey | `choco pack`, `choco install mobarust -s .` | Downloads the Windows setup and checks it. |
+| AUR | `namcap PKGBUILD`, `makepkg --printsrcinfo > .SRCINFO` | `mobarust-bin`, from the tar.gz. |
+
 ## Update information
 
 MobaRust looks for `update.json` in the latest release
@@ -145,11 +187,7 @@ releases. It prints no key. On another system, set `TAURI_SIGNING_PRIVATE_KEY` f
 command. Keep a copy of the key in a password manager: without it, installed versions accept no
 further update.
 
-The Mac update is a compressed copy of the app. Pack it from the app that is in the DMG:
-
-```bash
-COPYFILE_DISABLE=1 tar -czf release-assets/MobaRust-vX.Y.Z-macos-arm64.app.tar.gz -C target/release/bundle/macos MobaRust.app
-```
+The Mac update is the `.app.tar.gz` that `collect` makes.
 
 Upload `update.json` with the packages. Until a release has it, installed versions find nothing
 new and say nothing.

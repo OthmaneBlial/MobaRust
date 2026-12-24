@@ -19,13 +19,16 @@ jobs:
             bundles: nsis
           - runner: ubuntu-22.04
             platform: linux-x64
-            bundles: deb,appimage
+            bundles: deb,rpm,appimage
+          - runner: ubuntu-22.04-arm
+            platform: linux-arm64
+            bundles: deb,rpm,appimage
           - runner: macos-15
             platform: macos-arm64
-            bundles: dmg
+            bundles: app,dmg
           - runner: macos-15-intel
             platform: macos-x64
-            bundles: dmg
+            bundles: app,dmg
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5

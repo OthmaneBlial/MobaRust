@@ -1,0 +1,27 @@
+# Maintainer: Othmane Blial <https://github.com/OthmaneBlial>
+pkgname=mobarust-bin
+pkgver={{version}}
+pkgrel=1
+pkgdesc='Terminal and remote sessions over SSH, SFTP, RDP and VNC'
+arch=('x86_64' 'aarch64')
+url='https://github.com/OthmaneBlial/MobaRust'
+license=('Apache-2.0')
+depends=('gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1')
+optdepends=('mosh: terminals that survive a change of network'
+            'org.freedesktop.secrets: saved passwords in the system keychain')
+provides=('mobarust')
+conflicts=('mobarust')
+options=('!strip')
+source_x86_64=("$url/releases/download/v$pkgver/MobaRust-$pkgver-linux-x64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/MobaRust-$pkgver-linux-arm64.tar.gz")
+sha256sums_x86_64=('{{sha256 linux-x64.tar.gz}}')
+sha256sums_aarch64=('{{sha256 linux-arm64.tar.gz}}')
+
+package() {
+  local kind=x64
+  [[ $CARCH == aarch64 ]] && kind=arm64
+  cd "MobaRust-$pkgver-linux-$kind"
+  install -d "$pkgdir/usr"
+  cp -r bin lib share "$pkgdir/usr/"
+  install -Dm644 lib/MobaRust/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
