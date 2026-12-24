@@ -24,7 +24,7 @@ import type { SearchQuery } from "./terminal-search";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 import { terminalBufferText } from "./terminal-output";
 import { transferItems } from "./terminal-transfer";
-import { terminalFontSizeAfterZoom } from "./terminal-zoom";
+import { interfaceSizeAfterZoom, terminalFontSizeAfterZoom } from "./terminal-zoom";
 import { focusConnectedTerminal } from "./terminal-focus";
 import { clipboardShortcut, formatShortcut, fullScreenShortcut, matchesShortcut, usesMacShortcuts, fixedShortcuts, matchesTerminalShortcut, terminalShortcut, TWO_PANELS_SHORTCUT, WHERE_SHORTCUT } from "./keyboard-shortcuts";
 import { createSshAuthHandler, type SshAuthEvent } from "./ssh-authentication";
@@ -1232,6 +1232,7 @@ function App() {
     // The separate window already asked about several lines.
     if (message.kind === "paste") void handleTerminalPaste(id, nativeId, message.text, false, true);
     if (message.kind === "zoom") adjustTerminalFontSize(message.action);
+    if (message.kind === "interfaceZoom") adjustInterfaceSize(message.action);
     if (message.kind === "resize") {
       const { cols, rows } = message;
       setTerminalTabs((tabs) => tabs.some((terminal) => terminal.id === id && terminal.detached && (terminal.detached.cols !== cols || terminal.detached.rows !== rows))
@@ -1710,6 +1711,31 @@ function App() {
         .catch((error) => setConnectionError(t("Terminal zoom could not be saved: {error}", { error: String(error) })));
     }, 250);
     setSessionNotice(t("Terminal font size: {fontSize}px.", { fontSize }));
+  }, []);
+
+  const adjustInterfaceSize = useCallback((action: "increase" | "decrease" | "reset") => {
+    const current = settingsRef.current;
+    const currentSize = current.appearance.interfaceSize ?? 100;
+    const nextSize = interfaceSizeAfterZoom(currentSize, action);
+    if (nextSize === currentSize) return;
+    const next = {
+      ...current,
+      appearance: { ...current.appearance, interfaceSize: nextSize },
+    };
+    settingsRef.current = next;
+    setSettings(next);
+    if (zoomPersistTimerRef.current !== null) window.clearTimeout(zoomPersistTimerRef.current);
+    zoomPersistTimerRef.current = window.setTimeout(() => {
+      zoomPersistTimerRef.current = null;
+      if (!IS_TAURI) return;
+      void settingsCommand("settings_save", { settings: settingsRef.current })
+        .then((saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        })
+        .catch((error) => setConnectionError(t("Settings could not be saved: {error}", { error: String(error) })));
+    }, 250);
+    setSessionNotice(`${t("Size of the interface")}: ${nextSize} %`);
   }, []);
 
   useEffect(() => () => {
@@ -3573,6 +3599,16 @@ function App() {
     const inDesktop = (event: KeyboardEvent) => event.target instanceof HTMLElement && event.target.matches(".desktop-typing");
     const isEmergency = (event: KeyboardEvent) => event.key === "Escape" || matchesShortcut(event, settings.keyboard.emergencyBroadcastDisable);
     const onEmergencyKeyDown = (event: KeyboardEvent) => {
+      const zoomModifier = usesMacShortcuts() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (zoomModifier && !event.altKey && !inDesktop(event)) {
+        const zoomAction = event.key === "=" || event.key === "+" ? "increase" : event.key === "-" ? "decrease" : event.key === "0" ? "reset" : null;
+        if (zoomAction) {
+          event.preventDefault();
+          event.stopPropagation();
+          adjustInterfaceSize(zoomAction);
+          return;
+        }
+      }
       if (!isEmergency(event) && !broadcastOpen && !editingRemoteFile && !document.querySelector("dialog[open]")
           && inTerminal(event)
           && (matchesShortcut(event, settings.keyboard.nextTab) || matchesShortcut(event, settings.keyboard.previousTab))) {
@@ -3619,24 +3655,6 @@ function App() {
       const captured = terminalTarget || inDesktop(event);
       const matches = (shortcut: string) => matchesTerminalShortcut(event, shortcut) || (!captured && matchesShortcut(event, shortcut));
       if (isEditableKeyboardTarget(event.target) && !captured) return;
-      const zoomModifier = usesMacShortcuts() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-      if (terminalTarget && zoomModifier && !event.altKey) {
-        if (event.key === "=" || event.key === "+") {
-          event.preventDefault();
-          adjustTerminalFontSize("increase");
-          return;
-        }
-        if (event.key === "-") {
-          event.preventDefault();
-          adjustTerminalFontSize("decrease");
-          return;
-        }
-        if (event.key === "0") {
-          event.preventDefault();
-          adjustTerminalFontSize("reset");
-          return;
-        }
-      }
       const mac = usesMacShortcuts();
       if (terminalTarget && !mac && matchesShortcut(event, "Ctrl+Shift+C")) {
         event.preventDefault();
@@ -3786,7 +3804,7 @@ function App() {
       window.removeEventListener("keydown", onTerminalKeyDown, true);
       window.removeEventListener("keydown", onPageKeyDown);
     };
-  }, [setTerminalLayout, changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestClose, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
+  }, [setTerminalLayout, changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustInterfaceSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestClose, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
 
   const rowFolder = (row: SessionListItem) => normalizeFolder(row.folder, "Unfiled");
   const remoteFolders = useMemo(() => folderTree(sessionRows.filter((row) => row.type !== "LOCAL").map((row) => normalizeFolder(row.folder, "Unfiled")), createdFolders), [createdFolders, sessionRows]);

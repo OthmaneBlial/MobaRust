@@ -2173,7 +2173,7 @@
  "In file lists": "Dans les listes de fichiers",
  "Shift ↑ ↓, Space, F2, F5 copy to the other side, F6 other side": "Maj ↑ ↓, Espace, F2, F5 copier de l’autre côté, F6 autre côté",
  "Terminal text size": "Taille du texte du terminal",
- "{value} scroll, {value2} + / − / 0": "{value} molette, {value2} + / − / 0",
+ "{value} scroll": "{value} molette",
  "Previous / next prompt": "Invite précédente / suivante",
  "Open a link in the terminal": "Ouvrir un lien du terminal",
  "{value} click": "{value} clic",
