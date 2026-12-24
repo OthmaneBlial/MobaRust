@@ -131,6 +131,7 @@ import { KeyManager } from "./KeyManager";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
+import { filterAndRankByFuzzy } from "./fuzzy-search";
 import { useSessionLogs } from "./session-logs";
 import {
   Download,
@@ -3959,14 +3960,15 @@ function App() {
 
   // Typing stays instant: the list catches up with the deferred query.
   const deferredSearch = useDeferredValue(search);
+  const searching = deferredSearch.trim().length > 0;
   const filteredSessions = useMemo(() => {
-    const matching = sessionRows.filter((session) => {
-      const matchesSearch = `${session.name} ${session.detail} ${session.type} ${session.tags.join(" ")}`.toLowerCase().includes(deferredSearch.toLowerCase());
-      return matchesSearch && (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null);
-    });
-    return recentOnly ? matching.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(matching, sessionOrder);
-  }, [deferredSearch, favoritesOnly, recentOnly, sessionOrder, sessionRows]);
-  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : configSessions.map(toSessionListItem).filter((row) => `${row.name} ${row.detail}`.toLowerCase().includes(deferredSearch.toLowerCase())), [configSessions, deferredSearch, favoritesOnly, recentOnly]);
+    const base = sessionRows.filter((session) => (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null));
+    if (searching) {
+      return filterAndRankByFuzzy(base, deferredSearch, (session) => `${session.name} ${session.detail} ${session.folder} ${session.type} ${session.tags.join(" ")}`);
+    }
+    return recentOnly ? base.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(base, sessionOrder);
+  }, [deferredSearch, favoritesOnly, recentOnly, searching, sessionOrder, sessionRows]);
+  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : filterAndRankByFuzzy(configSessions.map(toSessionListItem), deferredSearch, (row) => `${row.name} ${row.detail}`), [configSessions, deferredSearch, favoritesOnly, recentOnly]);
   // A string, so that the list is only built again when another session opens or closes.
   const openKey = terminalTabs.filter((tab) => tab.status !== "closed" && tab.status !== "error").flatMap((tab) => tab.savedId ?? tab.profileId ?? []).sort().join(" ");
   const openCounts = useMemo(() => {
@@ -4003,6 +4005,14 @@ function App() {
             {(remoteSessionCount > 0 || shownFolders.length > 0) && <div className="folder-heading muted-folder"><ChevronDown size={13} /> {t("Servers")} <span>{remoteSessionCount}</span></div>}
             {(() => {
               const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "FTP" || session.type === "WEB" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
+              if (searching) {
+                const items: VirtualItem[] = remoteRows.map((session) => ({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: 0, node: rowOf(session) }));
+                for (const row of configRows) {
+                  const session = configSessions.find(({ id }) => id === row.id)!;
+                  items.push({ key: `config:${row.id}`, height: SESSION_ITEM_HEIGHT, depth: 0, node: <SessionRow {...row} active={row.id === activeSavedId} open={openCounts.get(row.id ?? "") ?? 0} onSelect={() => void sessionActionsRef.current.openSavedSession(session)} onOpenAnother={() => void sessionActionsRef.current.openAnother(session)} /> });
+                }
+                return <VirtualRows items={items} />;
+              }
               const grouped = new Map(groupSessionsByFolder(remoteRows).map(([folder, sessions]) => [normalizeFolder(folder, "Unfiled"), sessions] as const));
               const nodes = folderTree(remoteRows.map((session) => normalizeFolder(session.folder, "Unfiled")), shownFolders);
               const sshIdsByFolder = sshSessionIdsByFolder(remoteRows);
@@ -4058,7 +4068,7 @@ function App() {
               </>;
             })()}
     </>;
-  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
+  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, searching, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const tunnelTab = activeTerminal?.remoteProtocol === "ssh" && remoteSessionId ? { terminalId: remoteSessionId, label: activeTerminal.label, connected: terminalStatus === "connected", session: savedSessions.find(({ id }) => id === activeTerminal.savedId) } : null;
   // The proxy of a web page belongs to its tab.
