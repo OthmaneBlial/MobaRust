@@ -93,8 +93,9 @@ export function pushClosed<T>(stack: T[], item: T): T[] {
 export type FolderNode = { path: string; name: string; depth: number; total: number };
 
 /** Every folder path (including ancestors of "A/B/C") with its subtree size.
- * `created` lists folders to show even while they hold no session. */
-export function folderTree(folders: string[], created: string[] = []): FolderNode[] {
+ * `created` lists folders to show even while they hold no session.
+ * `order` lists folder paths placed by hand; siblings follow that order first, then name. */
+export function folderTree(folders: string[], created: string[] = [], order: string[] = []): FolderNode[] {
   const totals = new Map<string, number>();
   const count = (folder: string, sessions: number) => {
     const parts = folder.split("/").map((part) => part.trim()).filter(Boolean);
@@ -105,12 +106,38 @@ export function folderTree(folders: string[], created: string[] = []): FolderNod
   };
   for (const folder of folders) count(folder, 1);
   for (const folder of created) count(folder, 0);
-  return [...totals.entries()]
-    .sort(([first], [second]) => first.localeCompare(second, undefined, { sensitivity: "base" }))
-    .map(([path, total]) => {
-      const parts = path.split("/");
-      return { path, name: parts[parts.length - 1], depth: parts.length - 1, total };
-    });
+
+  const children = new Map<string, string[]>();
+  for (const path of totals.keys()) {
+    const slash = path.lastIndexOf("/");
+    const parent = slash >= 0 ? path.slice(0, slash) : "";
+    const list = children.get(parent);
+    if (list) list.push(path);
+    else children.set(parent, [path]);
+  }
+
+  const places = new Map(order.map((path, index) => [path, index]));
+  const placeOf = (path: string) => places.get(path) ?? Number.MAX_SAFE_INTEGER;
+  const nameOf = (path: string) => {
+    const slash = path.lastIndexOf("/");
+    return slash >= 0 ? path.slice(slash + 1) : path;
+  };
+  const compare = (first: string, second: string) =>
+    placeOf(first) - placeOf(second)
+    || nameOf(first).localeCompare(nameOf(second), undefined, { sensitivity: "base" });
+
+  const result: FolderNode[] = [];
+  const visit = (parent: string, depth: number) => {
+    const list = children.get(parent);
+    if (!list) return;
+    list.sort(compare);
+    for (const path of list) {
+      result.push({ path, name: nameOf(path), depth, total: totals.get(path) ?? 0 });
+      visit(path, depth + 1);
+    }
+  };
+  visit("", 0);
+  return result;
 }
 
 export function normalizeFolder(folder: string | null | undefined, fallback: string): string {
