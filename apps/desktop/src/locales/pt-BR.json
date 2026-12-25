@@ -2599,5 +2599,10 @@
  "Keystroke": "Tecla",
  "Serial number": "Número de série",
  "Broadcast address": "Endereço de broadcast",
- "Switch terminal": "Trocar de terminal"
+ "Switch terminal": "Trocar de terminal",
+ "Return this remote desktop to the main window. The session keeps running.": "Retornar esta área de trabalho remota à janela principal. A sessão continua em execução.",
+ "Attaching remote desktop…": "Conectando área de trabalho remota…",
+ "The remote desktop window could not be opened: {message}": "A janela da área de trabalho remota não pôde ser aberta: {message}",
+ "Bring remote desktop back to this window": "Trazer área de trabalho remota de volta para esta janela",
+ "Move remote desktop to its own window": "Mover área de trabalho remota para janela própria"
 }

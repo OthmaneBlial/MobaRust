@@ -2731,5 +2731,10 @@
  "Keystroke": "مفتاح",
  "Serial number": "الرقم التسلسلي",
  "Broadcast address": "عنوان البث",
- "Switch terminal": "تبديل الطرفية"
+ "Switch terminal": "تبديل الطرفية",
+ "Return this remote desktop to the main window. The session keeps running.": "إعادة سطح المكتب البعيد هذا إلى النافذة الرئيسية. تبقى الجلسة قيد التشغيل.",
+ "Attaching remote desktop…": "جارٍ ربط سطح المكتب البعيد…",
+ "The remote desktop window could not be opened: {message}": "تعذر فتح نافذة سطح المكتب البعيد: {message}",
+ "Bring remote desktop back to this window": "إعادة سطح المكتب البعيد إلى هذه النافذة",
+ "Move remote desktop to its own window": "نقل سطح المكتب البعيد إلى نافذة مستقلة"
 }

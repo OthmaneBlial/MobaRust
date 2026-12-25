@@ -2643,5 +2643,10 @@
  "Keystroke": "Клавіша",
  "Serial number": "Серійний номер",
  "Broadcast address": "Широкомовна адреса",
- "Switch terminal": "Інший термінал"
+ "Switch terminal": "Інший термінал",
+ "Return this remote desktop to the main window. The session keeps running.": "Повернути цей віддалений робочий стіл до головного вікна. Сеанс продовжує роботу.",
+ "Attaching remote desktop…": "Підключення віддаленого робочого столу…",
+ "The remote desktop window could not be opened: {message}": "Не вдалося відкрити вікно віддаленого робочого столу: {message}",
+ "Bring remote desktop back to this window": "Повернути віддалений робочий стіл у це вікно",
+ "Move remote desktop to its own window": "Винести віддалений робочий стіл в окреме вікно"
 }
