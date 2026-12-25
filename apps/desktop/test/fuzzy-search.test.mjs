@@ -66,6 +66,25 @@ assert.equal(fuzzyScore("GARCI", "jj-garci-prod", { matchCase: true }), null);
 assert.equal(fuzzyScore("garci", "jj-GARCI-prod", { matchCase: true }), null);
 assert.notEqual(fuzzyScore("GARCI", "jj-GARCI-prod", { matchCase: true }), null);
 
+// Multi-select modes combine with OR; empty array falls back to default whole-word.
+assert.equal(fuzzyScore("sheet", "jj-timesheets-01-ec2", { modes: [] }), null);
+assert.notEqual(fuzzyScore("ai", "jj-prod-ai-linux-03-ec2", { modes: [] }), null);
+assert.notEqual(fuzzyScore("sheet", "jj-timesheets-01-ec2", { modes: ["word", "substring"] }), null);
+const wordOverSub = filterAndRankByFuzzy(
+  [{ text: "timesheets" }, { text: "jj-sheet-01" }],
+  "sheet",
+  (x) => x.text,
+  { modes: ["word", "substring"] },
+);
+assert.equal(wordOverSub[0].text, "jj-sheet-01");
+assert.deepEqual(filterAndRankByFuzzy(sample, "k33 lw", haystack, { modes: ["word", "fuzzy"] }).map((x) => x.name), ["K-33 (op) (lightwhale)"]);
+assert.deepEqual(filterAndRankByFuzzy(sample, "k33 lw", haystack, { modes: ["substring", "fuzzy"] }).map((x) => x.name), ["K-33 (op) (lightwhale)"]);
+// Negated term under multi-mode excludes if it matches any checked mode.
+assert.deepEqual(filterAndRankByFuzzy(sample, "lightwhale !k33", haystack, { modes: ["word", "fuzzy"] }).map((x) => x.name), ["K-25 (op) (lightwhale)"]);
+// matchCase combines with multi-select modes.
+assert.equal(fuzzyScore("SHEET", "jj-timesheets-01-ec2", { modes: ["word", "substring"], matchCase: true }), null);
+assert.notEqual(fuzzyScore("SHEET", "jj-timesheets-01-ec2", { modes: ["word", "substring"], matchCase: false }), null);
+
 // Ranking in fuzzy mode: exact / word-boundary matches rank above loose subsequence matches.
 const ranked = filterAndRankByFuzzy(
   [

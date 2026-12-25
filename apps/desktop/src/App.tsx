@@ -479,8 +479,11 @@ function App() {
   const [terminalSearchQuery, setTerminalSearchQuery] = useState<SearchQuery>({ text: "", regex: false, caseSensitive: false });
   const [search, setSearch] = useState("");
   const sessionSearchRef = useRef<HTMLInputElement>(null);
-  const [searchMode, setSearchMode] = useState<SearchMode>("word");
+  const [searchModes, setSearchModes] = useState<SearchMode[]>([]);
   const [searchMatchCase, setSearchMatchCase] = useState(false);
+  const toggleSearchMode = useCallback((mode: SearchMode) => {
+    setSearchModes((current) => current.includes(mode) ? current.filter((item) => item !== mode) : [...current, mode]);
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickConnect, setQuickConnect] = useState<QuickConnectPreset | null>(null);
   const [wslTerminalOpen, setWslTerminalOpen] = useState(false);
@@ -3971,14 +3974,14 @@ function App() {
       return filterAndRankByFuzzyFields(base, deferredSearch, (session) => ({
         exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
         fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
-      }), { mode: searchMode, matchCase: searchMatchCase });
+      }), { modes: searchModes, matchCase: searchMatchCase });
     }
     return recentOnly ? base.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(base, sessionOrder);
-  }, [deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchMode, searching, sessionOrder, sessionRows]);
+  }, [deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchModes, searching, sessionOrder, sessionRows]);
   const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : filterAndRankByFuzzyFields(configSessions.map(toSessionListItem), deferredSearch, (row) => ({
     exact: [row.name, row.detail],
     fuzzy: [row.name, ...detailSearchSegments(row.detail)],
-  }), { mode: searchMode, matchCase: searchMatchCase }), [configSessions, deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchMode]);
+  }), { modes: searchModes, matchCase: searchMatchCase }), [configSessions, deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchModes]);
   // A string, so that the list is only built again when another session opens or closes.
   const openKey = terminalTabs.filter((tab) => tab.status !== "closed" && tab.status !== "error").flatMap((tab) => tab.savedId ?? tab.profileId ?? []).sort().join(" ");
   const openCounts = useMemo(() => {
@@ -4275,19 +4278,21 @@ function App() {
             <input ref={sessionSearchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} aria-label={t("Search sessions")} title={t("Operators: 'substring ^prefix suffix$ !exclude")} />
             <div className="search-mode-toggles">
               {search && <button type="button" className="search-mode-button" onClick={() => { setSearch(""); sessionSearchRef.current?.focus(); }} aria-label={t("Clear search")} title={t("Clear search")}><X size={12} /></button>}
-              <span className="search-options-wrap" data-modified={searchMode !== "word" || searchMatchCase || undefined} title={t("Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude", {
-                mode: searchMode === "word" ? t("Whole word") : searchMode === "substring" ? t("Contains text") : t("Fuzzy match"),
+              <span className="search-options-wrap" data-modified={searchMatchCase || searchModes.some((mode) => mode !== "word") || undefined} title={t("Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude", {
+                mode: searchModes.length === 0
+                  ? t("Whole word")
+                  : searchModes.map((mode) => mode === "word" ? t("Whole word") : mode === "substring" ? t("Contains text") : t("Fuzzy match")).join(" + "),
                 caseMode: searchMatchCase ? t("Match case") : t("Ignore case"),
               })}>
                 <MenuButton
                   className="search-mode-button"
                   label={t("Search options")}
                   items={[
-                    { label: t("Whole word"), hint: "\\b", checked: searchMode === "word", onSelect: () => setSearchMode("word") },
-                    { label: t("Contains text"), hint: "'text", checked: searchMode === "substring", onSelect: () => setSearchMode("substring") },
-                    { label: t("Fuzzy match"), hint: "~", checked: searchMode === "fuzzy", onSelect: () => setSearchMode("fuzzy") },
-                    { label: t("Match case"), hint: "Aa", checked: searchMatchCase, separated: true, onSelect: () => setSearchMatchCase((on) => !on) },
-                    { label: t("Reset to defaults"), separated: true, disabled: searchMode === "word" && !searchMatchCase, onSelect: () => { setSearchMode("word"); setSearchMatchCase(false); } },
+                    { label: t("Whole word"), hint: "\\b", checked: searchModes.includes("word"), keepOpen: true, onSelect: () => toggleSearchMode("word") },
+                    { label: t("Contains text"), hint: "'text", checked: searchModes.includes("substring"), keepOpen: true, onSelect: () => toggleSearchMode("substring") },
+                    { label: t("Fuzzy match"), hint: "~", checked: searchModes.includes("fuzzy"), keepOpen: true, onSelect: () => toggleSearchMode("fuzzy") },
+                    { label: t("Match case"), hint: "Aa", checked: searchMatchCase, keepOpen: true, separated: true, onSelect: () => setSearchMatchCase((on) => !on) },
+                    { label: t("Reset to defaults"), separated: true, disabled: searchModes.length === 0 && !searchMatchCase, onSelect: () => { setSearchModes([]); setSearchMatchCase(false); } },
                   ]}
                 ><SlidersHorizontal size={13} /></MenuButton>
               </span>
@@ -4321,7 +4326,7 @@ function App() {
             {sessionTree}
             {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">
               <span>{t("No matching sessions")}</span>
-              {search.trim().length > 0 && searchMode === "word" && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchMode("substring")}>{t("Search partial words")}</button>}
+              {search.trim().length > 0 && !searchModes.includes("substring") && !searchModes.includes("fuzzy") && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchModes((current) => current.includes("substring") ? current : [...current, "substring"])}>{t("Search partial words")}</button>}
               {search.trim().length > 0 && searchMatchCase && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchMatchCase(false)}>{t("Ignore case")}</button>}
             </div>}
             {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.every((session) => session.protocol === "LOCAL") && !search && !favoritesOnly && !recentOnly && <div className="first-run">

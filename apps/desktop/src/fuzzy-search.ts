@@ -21,6 +21,8 @@ export type SearchMode = "word" | "substring" | "fuzzy";
 export type FuzzySearchOptions = {
   /** Matching mode for bare terms (defaults to `"word"`). */
   mode?: SearchMode;
+  /** Multiple active matching modes combined with OR; when empty or omitted, falls back to `mode ?? "word"`. */
+  modes?: SearchMode[];
   /** `true` enforces case-sensitive matching, `false` ignores case, `undefined` uses smart case. */
   matchCase?: boolean;
 };
@@ -240,7 +242,7 @@ function scoreSingleTermFields(
   fuzzyFields: string[],
   lowerFuzzyFields: string[],
   term: ParsedTerm,
-  defaultMode: SearchMode,
+  activeModes: SearchMode[],
 ): number | null {
   const exactTargets = term.caseSensitive ? exactFields : lowerExactFields;
   const fuzzyTargets = term.caseSensitive ? fuzzyFields : lowerFuzzyFields;
@@ -262,26 +264,30 @@ function scoreSingleTermFields(
       const score = scoreSuffix(field, pattern);
       if (score !== null && (best === null || score > best)) best = score;
     }
-  } else if (defaultMode === "word") {
-    for (const field of exactTargets) {
-      const score = scoreWholeWord(field, pattern);
-      if (score !== null && (best === null || score > best)) best = score;
-    }
-  } else if (defaultMode === "substring") {
-    for (const field of exactTargets) {
-      const score = scoreContiguous(field, pattern);
-      if (score !== null && (best === null || score > best)) best = score;
-    }
   } else {
-    // Allow contiguous matches on unsplit fields (e.g. `op@192.168`),
-    // and restrict non-contiguous subsequence matching to tighter fuzzy segments.
-    for (const field of exactTargets) {
-      const score = scoreContiguous(field, pattern);
-      if (score !== null && (best === null || score > best)) best = score;
-    }
-    for (const field of fuzzyTargets) {
-      const score = scoreSubsequence(field, pattern);
-      if (score !== null && (best === null || score > best)) best = score;
+    for (const mode of activeModes) {
+      if (mode === "word") {
+        for (const field of exactTargets) {
+          const score = scoreWholeWord(field, pattern);
+          if (score !== null && (best === null || score > best)) best = score;
+        }
+      } else if (mode === "substring") {
+        for (const field of exactTargets) {
+          const score = scoreContiguous(field, pattern);
+          if (score !== null && (best === null || score > best)) best = score;
+        }
+      } else {
+        // Allow contiguous matches on unsplit fields (e.g. `op@192.168`),
+        // and restrict non-contiguous subsequence matching to tighter fuzzy segments.
+        for (const field of exactTargets) {
+          const score = scoreContiguous(field, pattern);
+          if (score !== null && (best === null || score > best)) best = score;
+        }
+        for (const field of fuzzyTargets) {
+          const score = scoreSubsequence(field, pattern);
+          if (score !== null && (best === null || score > best)) best = score;
+        }
+      }
     }
   }
 
@@ -303,7 +309,7 @@ export function fuzzyScoreFields(
   const rawTerms = query.trim().split(/\s+/).filter(Boolean);
   if (rawTerms.length === 0) return 0;
 
-  const defaultMode: SearchMode = options?.mode ?? "word";
+  const activeModes: SearchMode[] = options?.modes?.length ? options.modes : [options?.mode ?? "word"];
   const exactFields = Array.isArray(fields) ? fields : fields.exact;
   const fuzzyFields = Array.isArray(fields) ? fields : (fields.fuzzy ?? fields.exact);
   const lowerExactFields = exactFields.map((field) => field.toLowerCase());
@@ -313,7 +319,7 @@ export function fuzzyScoreFields(
   for (const raw of rawTerms) {
     const term = parseTerm(raw, options?.matchCase);
     if (!term) continue;
-    const score = scoreSingleTermFields(exactFields, lowerExactFields, fuzzyFields, lowerFuzzyFields, term, defaultMode);
+    const score = scoreSingleTermFields(exactFields, lowerExactFields, fuzzyFields, lowerFuzzyFields, term, activeModes);
     if (score === null) return null;
     total += score;
   }
