@@ -2599,5 +2599,15 @@
  "Keystroke": "Touche",
  "Serial number": "Numéro de série",
  "Broadcast address": "Adresse de diffusion",
- "Switch terminal": "Changer de terminal"
+ "Switch terminal": "Changer de terminal",
+ "Whole word": "Mot entier",
+ "Fuzzy match": "Recherche floue",
+ "Clear search": "Effacer la recherche",
+ "Search partial words": "Rechercher des mots partiels",
+ "Search options": "Options de recherche",
+ "Contains text": "Contient le texte",
+ "Ignore case": "Ignorer la casse",
+ "Reset to defaults": "Réinitialiser par défaut",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Opérateurs : 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Options de recherche : {mode} · {caseMode}. Opérateurs : 'substring ^prefix suffix$ !exclude"
 }

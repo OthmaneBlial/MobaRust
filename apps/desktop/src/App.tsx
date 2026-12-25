@@ -131,6 +131,7 @@ import { KeyManager } from "./KeyManager";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
+import { filterAndRankByFuzzyFields, type SearchMode } from "./fuzzy-search";
 import { useSessionLogs } from "./session-logs";
 import {
   Download,
@@ -171,6 +172,7 @@ import {
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Star,
   Square,
   Sun,
@@ -476,6 +478,12 @@ function App() {
   const [terminalSearchOpen, setTerminalSearchOpen] = useState(false);
   const [terminalSearchQuery, setTerminalSearchQuery] = useState<SearchQuery>({ text: "", regex: false, caseSensitive: false });
   const [search, setSearch] = useState("");
+  const sessionSearchRef = useRef<HTMLInputElement>(null);
+  const [searchModes, setSearchModes] = useState<SearchMode[]>([]);
+  const [searchMatchCase, setSearchMatchCase] = useState(false);
+  const toggleSearchMode = useCallback((mode: SearchMode) => {
+    setSearchModes((current) => current.includes(mode) ? current.filter((item) => item !== mode) : [...current, mode]);
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickConnect, setQuickConnect] = useState<QuickConnectPreset | null>(null);
   const [wslTerminalOpen, setWslTerminalOpen] = useState(false);
@@ -3959,14 +3967,21 @@ function App() {
 
   // Typing stays instant: the list catches up with the deferred query.
   const deferredSearch = useDeferredValue(search);
+  const searching = deferredSearch.trim().length > 0;
   const filteredSessions = useMemo(() => {
-    const matching = sessionRows.filter((session) => {
-      const matchesSearch = `${session.name} ${session.detail} ${session.type} ${session.tags.join(" ")}`.toLowerCase().includes(deferredSearch.toLowerCase());
-      return matchesSearch && (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null);
-    });
-    return recentOnly ? matching.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(matching, sessionOrder);
-  }, [deferredSearch, favoritesOnly, recentOnly, sessionOrder, sessionRows]);
-  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : configSessions.map(toSessionListItem).filter((row) => `${row.name} ${row.detail}`.toLowerCase().includes(deferredSearch.toLowerCase())), [configSessions, deferredSearch, favoritesOnly, recentOnly]);
+    const base = sessionRows.filter((session) => (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null));
+    if (searching) {
+      return filterAndRankByFuzzyFields(base, deferredSearch, (session) => ({
+        exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
+        fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
+      }), { modes: searchModes, matchCase: searchMatchCase });
+    }
+    return recentOnly ? base.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(base, sessionOrder);
+  }, [deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchModes, searching, sessionOrder, sessionRows]);
+  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : filterAndRankByFuzzyFields(configSessions.map(toSessionListItem), deferredSearch, (row) => ({
+    exact: [row.name, row.detail],
+    fuzzy: [row.name, ...detailSearchSegments(row.detail)],
+  }), { modes: searchModes, matchCase: searchMatchCase }), [configSessions, deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchModes]);
   // A string, so that the list is only built again when another session opens or closes.
   const openKey = terminalTabs.filter((tab) => tab.status !== "closed" && tab.status !== "error").flatMap((tab) => tab.savedId ?? tab.profileId ?? []).sort().join(" ");
   const openCounts = useMemo(() => {
@@ -4003,6 +4018,14 @@ function App() {
             {(remoteSessionCount > 0 || shownFolders.length > 0) && <div className="folder-heading muted-folder"><ChevronDown size={13} /> {t("Servers")} <span>{remoteSessionCount}</span></div>}
             {(() => {
               const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "FTP" || session.type === "WEB" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
+              if (searching) {
+                const items: VirtualItem[] = remoteRows.map((session) => ({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: 0, node: rowOf(session) }));
+                for (const row of configRows) {
+                  const session = configSessions.find(({ id }) => id === row.id)!;
+                  items.push({ key: `config:${row.id}`, height: SESSION_ITEM_HEIGHT, depth: 0, node: <SessionRow {...row} active={row.id === activeSavedId} open={openCounts.get(row.id ?? "") ?? 0} onSelect={() => void sessionActionsRef.current.openSavedSession(session)} onOpenAnother={() => void sessionActionsRef.current.openAnother(session)} /> });
+                }
+                return <VirtualRows items={items} />;
+              }
               const grouped = new Map(groupSessionsByFolder(remoteRows).map(([folder, sessions]) => [normalizeFolder(folder, "Unfiled"), sessions] as const));
               const nodes = folderTree(remoteRows.map((session) => normalizeFolder(session.folder, "Unfiled")), shownFolders);
               const sshIdsByFolder = sshSessionIdsByFolder(remoteRows);
@@ -4058,7 +4081,7 @@ function App() {
               </>;
             })()}
     </>;
-  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
+  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, searching, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const tunnelTab = activeTerminal?.remoteProtocol === "ssh" && remoteSessionId ? { terminalId: remoteSessionId, label: activeTerminal.label, connected: terminalStatus === "connected", session: savedSessions.find(({ id }) => id === activeTerminal.savedId) } : null;
   // The proxy of a web page belongs to its tab.
@@ -4250,10 +4273,31 @@ function App() {
             </button>}
           </div>
 
-          <label className="search-box">
-            <Search size={15} />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} />
-          </label>
+          <div className="search-box">
+            <Search size={15} aria-hidden="true" />
+            <input ref={sessionSearchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} aria-label={t("Search sessions")} title={t("Operators: 'substring ^prefix suffix$ !exclude")} />
+            <div className="search-mode-toggles">
+              {search && <button type="button" className="search-mode-button" onClick={() => { setSearch(""); sessionSearchRef.current?.focus(); }} aria-label={t("Clear search")} title={t("Clear search")}><X size={12} /></button>}
+              <span className="search-options-wrap" data-modified={searchMatchCase || searchModes.some((mode) => mode !== "word") || undefined} title={t("Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude", {
+                mode: searchModes.length === 0
+                  ? t("Whole word")
+                  : searchModes.map((mode) => mode === "word" ? t("Whole word") : mode === "substring" ? t("Contains text") : t("Fuzzy match")).join(" + "),
+                caseMode: searchMatchCase ? t("Match case") : t("Ignore case"),
+              })}>
+                <MenuButton
+                  className="search-mode-button"
+                  label={t("Search options")}
+                  items={[
+                    { label: t("Whole word"), hint: "\\b", checked: searchModes.includes("word"), keepOpen: true, onSelect: () => toggleSearchMode("word") },
+                    { label: t("Contains text"), hint: "'text", checked: searchModes.includes("substring"), keepOpen: true, onSelect: () => toggleSearchMode("substring") },
+                    { label: t("Fuzzy match"), hint: "~", checked: searchModes.includes("fuzzy"), keepOpen: true, onSelect: () => toggleSearchMode("fuzzy") },
+                    { label: t("Match case"), hint: "Aa", checked: searchMatchCase, keepOpen: true, separated: true, onSelect: () => setSearchMatchCase((on) => !on) },
+                    { label: t("Reset to defaults"), separated: true, disabled: searchModes.length === 0 && !searchMatchCase, onSelect: () => { setSearchModes([]); setSearchMatchCase(false); } },
+                  ]}
+                ><SlidersHorizontal size={13} /></MenuButton>
+              </span>
+            </div>
+          </div>
 
           <div className="session-filter" role="group" aria-label={t("Filter sessions")}>
             <button type="button" aria-pressed={!favoritesOnly && !recentOnly} onClick={() => { setFavoritesOnly(false); setRecentOnly(false); }}>{t("All")}</button>
@@ -4280,7 +4324,11 @@ function App() {
                 {sessionListError.canRestore && <button type="button" className="outline-button" onClick={restoreSessions}>{t("Restore export")}</button>}</div>
             </div>}
             {sessionTree}
-            {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">{t("No matching sessions")}</div>}
+            {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">
+              <span>{t("No matching sessions")}</span>
+              {search.trim().length > 0 && !searchModes.includes("substring") && !searchModes.includes("fuzzy") && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchModes((current) => current.includes("substring") ? current : [...current, "substring"])}>{t("Search partial words")}</button>}
+              {search.trim().length > 0 && searchMatchCase && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchMatchCase(false)}>{t("Ignore case")}</button>}
+            </div>}
             {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.every((session) => session.protocol === "LOCAL") && !search && !favoritesOnly && !recentOnly && <div className="first-run">
               <strong>{t("Add your servers")}</strong>
               <p>{t("Bring the sessions you already have, or connect to one now.")}</p>
@@ -4512,6 +4560,22 @@ function App() {
 
 function toggleFullScreen() {
   if (IS_TAURI) void invoke("window_toggle_full_screen").catch(() => undefined);
+}
+
+function detailSearchSegments(detail: string): string[] {
+  const parts: string[] = [];
+  for (const chunk of detail.split(/\s+·\s+|@|\s+/)) {
+    if (!chunk) continue;
+    // Separate trailing `:port` without breaking IPv6 colons (e.g. `[::1]:22`).
+    const portMatch = /^(.*):(\d+)$/.exec(chunk);
+    if (portMatch) {
+      if (portMatch[1]) parts.push(portMatch[1]);
+      parts.push(portMatch[2]);
+    } else {
+      parts.push(chunk);
+    }
+  }
+  return parts;
 }
 
 function toSessionListItem(session: SavedSession): SessionListItem {

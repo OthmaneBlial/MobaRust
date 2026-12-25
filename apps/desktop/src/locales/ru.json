@@ -1826,7 +1826,7 @@
  "Find in terminal": "Найти в терминале",
  "Search": "Поиск",
  "No match": "Нет совпадений",
- "Match case": "Учитывать регистр",
+ "Match case": "С учётом регистра",
  "Regular expression": "Регулярное выражение",
  "Previous terminal match": "Предыдущее совпадение в терминале",
  "Previous match": "Предыдущее совпадение",
@@ -2643,5 +2643,15 @@
  "Keystroke": "Клавиша",
  "Serial number": "Серийный номер",
  "Broadcast address": "Широковещательный адрес",
- "Switch terminal": "Другой терминал"
+ "Switch terminal": "Другой терминал",
+ "Whole word": "Слово целиком",
+ "Fuzzy match": "Нечёткий поиск",
+ "Clear search": "Очистить поиск",
+ "Search partial words": "Искать по части слова",
+ "Search options": "Параметры поиска",
+ "Contains text": "Содержит текст",
+ "Ignore case": "Без учёта регистра",
+ "Reset to defaults": "Сбросить по умолчанию",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Операторы: 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Параметры поиска: {mode} · {caseMode}. Операторы: 'substring ^prefix suffix$ !exclude"
 }

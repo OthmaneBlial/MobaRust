@@ -1760,7 +1760,7 @@
  "Find in terminal": "Im Terminal suchen",
  "Search": "Suche",
  "No match": "Kein Treffer",
- "Match case": "Groß-/Kleinschreibung beachten",
+ "Match case": "Groß-/Kleinschreibung",
  "Regular expression": "Regulärer Ausdruck",
  "Previous terminal match": "Vorheriger Treffer im Terminal",
  "Previous match": "Vorheriger Treffer",
@@ -2555,5 +2555,15 @@
  "Keystroke": "Taste",
  "Serial number": "Seriennummer",
  "Broadcast address": "Broadcast-Adresse",
- "Switch terminal": "Terminal wechseln"
+ "Switch terminal": "Terminal wechseln",
+ "Whole word": "Ganzes Wort",
+ "Fuzzy match": "Unscharfe Suche",
+ "Clear search": "Suche leeren",
+ "Search partial words": "Nach Wortteilen suchen",
+ "Search options": "Suchoptionen",
+ "Contains text": "Enthält Text",
+ "Ignore case": "Groß-/Kleinschreibung ignorieren",
+ "Reset to defaults": "Auf Standard zurücksetzen",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Operatoren: 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Suchoptionen: {mode} · {caseMode}. Operatoren: 'substring ^prefix suffix$ !exclude"
 }

@@ -815,7 +815,14 @@ label small { font-size: 11px; }
 .quick-connect-advanced > summary { padding: 6px 0; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .quick-connect-advanced > .quick-connect-grid { padding: 12px 0 0; }
 
-.sidebar .search-box { flex: none; }
+.sidebar .search-box { flex: none; gap: 6px; padding-inline: 8px 4px; }
+.search-mode-toggles { display: flex; flex: none; align-items: center; gap: 2px; }
+.search-mode-button { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font-family: var(--mono); font-size: 11px; line-height: 1; }
+.search-mode-button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.search-mode-button[aria-pressed="true"], .search-options-wrap[data-modified="true"] .search-mode-button { border-color: color-mix(in srgb, var(--amber) 45%, transparent); background: var(--amber-soft); color: var(--amber); font-weight: 700; }
+.search-options-wrap { display: inline-flex; }
+.empty-search { display: grid; justify-items: center; gap: 8px; }
+.empty-search-action { height: 26px; padding: 0 10px; font-size: 11.5px; }
 .session-copy strong { min-width: 0; }
 .workspace-messages .workspace-notice { justify-content: flex-start; font-family: inherit; font-size: 12px; }
 .workspace-messages .workspace-notice svg { flex: none; }

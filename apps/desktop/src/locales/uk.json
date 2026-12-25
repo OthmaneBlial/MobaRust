@@ -1826,7 +1826,7 @@
  "Find in terminal": "Знайти в терміналі",
  "Search": "Пошук",
  "No match": "Немає збігів",
- "Match case": "Враховувати регістр",
+ "Match case": "З урахуванням регістру",
  "Regular expression": "Регулярний вираз",
  "Previous terminal match": "Попередній збіг у терміналі",
  "Previous match": "Попередній збіг",
@@ -2643,5 +2643,15 @@
  "Keystroke": "Клавіша",
  "Serial number": "Серійний номер",
  "Broadcast address": "Широкомовна адреса",
- "Switch terminal": "Інший термінал"
+ "Switch terminal": "Інший термінал",
+ "Whole word": "Ціле слово",
+ "Fuzzy match": "Нечіткий пошук",
+ "Clear search": "Очистити пошук",
+ "Search partial words": "Шукати за частиною слова",
+ "Search options": "Параметри пошуку",
+ "Contains text": "Містить текст",
+ "Ignore case": "Ігнорувати регістр",
+ "Reset to defaults": "Скинути до типових",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Оператори: 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Параметри пошуку: {mode} · {caseMode}. Оператори: 'substring ^prefix suffix$ !exclude"
 }

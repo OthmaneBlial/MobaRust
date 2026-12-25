@@ -1793,7 +1793,7 @@
  "Find in terminal": "Buscar en el terminal",
  "Search": "Buscar",
  "No match": "Sin resultados",
- "Match case": "Distinguir mayúsculas",
+ "Match case": "Coincidir mayúsculas y minúsculas",
  "Regular expression": "Expresión regular",
  "Previous terminal match": "Resultado anterior en el terminal",
  "Previous match": "Resultado anterior",
@@ -2599,5 +2599,15 @@
  "Keystroke": "Tecla",
  "Serial number": "Número de serie",
  "Broadcast address": "Dirección de difusión",
- "Switch terminal": "Cambiar de terminal"
+ "Switch terminal": "Cambiar de terminal",
+ "Whole word": "Palabra completa",
+ "Fuzzy match": "Coincidencia aproximada",
+ "Clear search": "Limpiar búsqueda",
+ "Search partial words": "Buscar palabras parciales",
+ "Search options": "Opciones de búsqueda",
+ "Contains text": "Contiene texto",
+ "Ignore case": "Ignorar mayúsculas y minúsculas",
+ "Reset to defaults": "Restablecer valores predeterminados",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Operadores: 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Opciones de búsqueda: {mode} · {caseMode}. Operadores: 'substring ^prefix suffix$ !exclude"
 }

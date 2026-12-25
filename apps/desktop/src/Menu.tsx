@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
 /** `checked` makes the item a switch; `separated` starts a new group. */
-export type MenuItem = { /** Needed when two items can have the same label. */ id?: string; label: string; hint?: string; disabled?: boolean; checked?: boolean; separated?: boolean; onSelect: () => void };
+export type MenuItem = { /** Needed when two items can have the same label. */ id?: string; label: string; hint?: string; disabled?: boolean; checked?: boolean; separated?: boolean; keepOpen?: boolean; onSelect: () => void };
 
 export function MenuPopup({ label, items, x, y, trigger, onClose }: { label: string; items: MenuItem[]; x: number; y: number; trigger?: HTMLElement | null; onClose: (refocus: boolean) => void }) {
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
@@ -28,7 +28,7 @@ export function MenuPopup({ label, items, x, y, trigger, onClose }: { label: str
       const index = enabled.indexOf(document.activeElement as HTMLButtonElement);
       enabled[(index + (event.key === "ArrowDown" ? 1 : enabled.length - 1)) % enabled.length]?.focus();
     }}>
-    {items.map((item, index) => <button key={item.id ?? item.label} type="button" className={item.separated && index > 0 ? "menu-separated" : undefined} role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} autoFocus={index === items.findIndex((entry) => !entry.disabled)} disabled={item.disabled} onClick={() => { close(); item.onSelect(); }}><span>{item.checked && <Check size={13} />}{item.label}</span>{item.hint && <kbd>{item.hint}</kbd>}</button>)}
+    {items.map((item, index) => <button key={item.id ?? item.label} type="button" className={item.separated && index > 0 ? "menu-separated" : undefined} role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} autoFocus={index === items.findIndex((entry) => !entry.disabled)} disabled={item.disabled} onClick={() => { if (!item.keepOpen) close(); item.onSelect(); }}><span>{item.checked && <Check size={13} />}{item.label}</span>{item.hint && <kbd>{item.hint}</kbd>}</button>)}
   </div>, document.fullscreenElement ?? document.querySelector(".app-shell") ?? document.body);
 }
 
