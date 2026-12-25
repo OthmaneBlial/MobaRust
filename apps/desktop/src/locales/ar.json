@@ -2736,5 +2736,19 @@
  "Attaching remote desktop…": "جارٍ ربط سطح المكتب البعيد…",
  "The remote desktop window could not be opened: {message}": "تعذر فتح نافذة سطح المكتب البعيد: {message}",
  "Bring remote desktop back to this window": "إعادة سطح المكتب البعيد إلى هذه النافذة",
- "Move remote desktop to its own window": "نقل سطح المكتب البعيد إلى نافذة مستقلة"
+ "Move remote desktop to its own window": "نقل سطح المكتب البعيد إلى نافذة مستقلة",
+ "Popped-out windows": "النوافذ المنفصلة",
+ "In own window": "في نافذة مستقلة",
+ "Dock": "إرساء",
+ "Close session": "إغلاق الجلسة",
+ "All open sessions are in separate windows": "جميع الجلسات المفتوحة في نوافذ منفصلة",
+ "Pick one to focus or bring back, or open a new tab here.": "اختر واحدة للتركيز عليها أو إعادتها، أو افتح تبويبًا جديدًا هنا.",
+ "{n} popped out": {
+  "zero": "لا توجد نوافذ منفصلة",
+  "one": "نافذة واحدة منفصلة",
+  "two": "نافذتان منفصلتان",
+  "few": "{n} نوافذ منفصلة",
+  "many": "{n} نافذة منفصلة",
+  "other": "{n} نافذة منفصلة"
+ }
 }

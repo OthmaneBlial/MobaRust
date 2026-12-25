@@ -109,7 +109,7 @@ import { type ConnectionTarget, type FtpConnectRequest, type QuickConnectPreset,
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
 import { serialFrom } from "./serial";
-import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, nativeTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, isDetachedTab, nativeTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -688,7 +688,13 @@ function App() {
     );
   }, []);
 
+  const focusDetachedRef = useRef<(id: string) => void>(() => undefined);
   const showTerminalTab = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((item) => item.id === id);
+    if (tab && isDetachedTab(tab)) {
+      focusDetachedRef.current(id);
+      return;
+    }
     const targets = broadcastTargetsRef.current;
     const shown = layoutTerminalIds(tabLayoutsRef.current.shown);
     if (targets && (targets.includes(id) || (shown.includes(id) && targets.every((target) => shown.includes(target))))) {
@@ -752,8 +758,11 @@ function App() {
     };
   }, [setTerminalLayout]);
 
+  const attachedTabs = useMemo(() => terminalTabs.filter((terminal) => !isDetachedTab(terminal)), [terminalTabs]);
+  const detachedTabs = useMemo(() => terminalTabs.filter(isDetachedTab), [terminalTabs]);
   const focusedTerminalId = activeBroadcastTargets ? broadcastFocusId : activeTerminalId;
-  const activeTerminal = terminalTabs.find((terminal) => terminal.id === focusedTerminalId) ?? terminalTabs[0];
+  const focusedTab = terminalTabs.find((terminal) => terminal.id === focusedTerminalId);
+  const activeTerminal = (focusedTab && (!isDetachedTab(focusedTab) || activeBroadcastTargets?.includes(focusedTab.id)) ? focusedTab : undefined) ?? attachedTabs[0];
   const shownTabs = [...(activeBroadcastTargets ?? layoutTerminalIds(terminalLayout)), ...terminalTabs.filter((terminal) => terminal.detached).map((terminal) => terminal.id)].join(" ");
   useEffect(() => unseenOutput.show(shownTabs.split(" ")), [shownTabs, unseenOutput]);
   const selectedTerminalId = activeTerminal?.id ?? "";
@@ -898,6 +907,9 @@ function App() {
         getDesktopKeepAliveRef(workspaceId).current = false;
         desktopAttachSessionIdsRef.current.set(workspaceId, sessionId);
         setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id === workspaceId ? { ...terminal, detachedDesktop: undefined } : terminal));
+        changeLayouts((current) => showTab(current, workspaceId));
+        activeTerminalIdRef.current = workspaceId;
+        setActiveTerminalId(workspaceId);
       },
       onError: (workspaceId, message) => {
         getDesktopKeepAliveRef(workspaceId).current = false;
@@ -906,7 +918,7 @@ function App() {
     });
     detachedDesktopWindowsRef.current = windows;
     return () => windows.dispose();
-  }, [getDesktopKeepAliveRef]);
+  }, [changeLayouts, getDesktopKeepAliveRef]);
   const detachedActionsRef = useRef({ detachedOptions, onMessage: (() => undefined) as (id: string, message: DetachedMessage) => void });
   useEffect(() => {
     if (!IS_TAURI) return;
@@ -919,13 +931,16 @@ function App() {
       onMessage: (id, message) => detachedActionsRef.current.onMessage(id, message),
       onAttach: (id) => {
         setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id === id ? { ...terminal, detached: undefined } : terminal));
-        window.requestAnimationFrame(() => requestTerminalFocus(selectedTerminalIdRef.current));
+        changeLayouts((current) => showTab(current, id));
+        activeTerminalIdRef.current = id;
+        setActiveTerminalId(id);
+        window.requestAnimationFrame(() => requestTerminalFocus(id));
       },
       onError: (_id, message) => setConnectionError(t("The terminal window could not be opened: {message}", { message })),
     });
     detachedWindowsRef.current = windows;
     return () => windows.dispose();
-  }, [requestTerminalFocus]);
+  }, [changeLayouts, requestTerminalFocus]);
   useEffect(() => {
     const windows = detachedWindowsRef.current;
     if (windows) {
@@ -946,9 +961,20 @@ function App() {
     const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
     const terminal = terminalInstancesRef.current.get(id)?.terminal;
     if (!tab || !terminal || !detachedWindowsRef.current) return;
+    const wasDetached = Boolean(tab.detached);
     detachedWindowsRef.current.open(id, tab.label);
+    if (wasDetached) return;
+    const nextAttached = terminalTabsRef.current.find((item) => item.id !== id && !isDetachedTab(item))?.id ?? "";
     setTerminalTabs((tabs) => tabs.map((item) => item.id === id && !item.detached ? { ...item, detached: { cols: terminal.cols, rows: terminal.rows } } : item));
-  }, []);
+    if (!broadcastTargetsRef.current?.includes(id)) {
+      changeLayouts((current) => removeTab(current, id, nextAttached));
+      if (activeTerminalIdRef.current === id) {
+        activeTerminalIdRef.current = nextAttached;
+        setActiveTerminalId(nextAttached);
+        if (nextAttached) window.requestAnimationFrame(() => requestTerminalFocus(nextAttached));
+      }
+    }
+  }, [changeLayouts, requestTerminalFocus]);
   const desktopSessionIdOf = useCallback((terminal: WorkspaceTerminal | undefined) => (
     terminal ? (terminal.detachedDesktop?.sessionId ?? nativeTerminalIdsRef.current.get(terminal.id) ?? terminal.remoteSessionId) : null
   ), []);
@@ -966,11 +992,31 @@ function App() {
       detachedDesktopWindowsRef.current.open(id, sessionId, options);
       return;
     }
+    const nextAttached = terminalTabsRef.current.find((item) => item.id !== id && !isDetachedTab(item))?.id ?? "";
     getDesktopKeepAliveRef(id).current = true;
     desktopAttachSessionIdsRef.current.delete(id);
     detachedDesktopWindowsRef.current.open(id, sessionId, options);
     setTerminalTabs((tabs) => tabs.map((item) => item.id === id && !item.detachedDesktop ? { ...item, detachedDesktop: { sessionId } } : item));
-  }, [desktopSessionIdOf, detachedDesktopOptions, getDesktopKeepAliveRef]);
+    changeLayouts((current) => removeTab(current, id, nextAttached));
+    if (activeTerminalIdRef.current === id) {
+      activeTerminalIdRef.current = nextAttached;
+      setActiveTerminalId(nextAttached);
+      if (nextAttached) window.requestAnimationFrame(() => requestTerminalFocus(nextAttached));
+    }
+  }, [changeLayouts, desktopSessionIdOf, detachedDesktopOptions, getDesktopKeepAliveRef, requestTerminalFocus]);
+  const focusDetachedWindow = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((item) => item.id === id);
+    if (!tab) return;
+    if (tab.detachedDesktop) detachDesktop(id);
+    else if (tab.detached) detachTerminal(id);
+  }, [detachDesktop, detachTerminal]);
+  useEffect(() => { focusDetachedRef.current = focusDetachedWindow; }, [focusDetachedWindow]);
+  const attachDetachedWindow = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((item) => item.id === id);
+    if (!tab) return;
+    if (tab.detachedDesktop) detachedDesktopWindowsRef.current?.close(id);
+    else if (tab.detached) detachedWindowsRef.current?.close(id);
+  }, []);
 
   useEffect(() => document.querySelector(".terminal-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [selectedTerminalId]);
 
@@ -1504,16 +1550,17 @@ function App() {
     const remaining = tabs.filter(({ id }) => !leaving.has(id));
     terminalTabsRef.current = remaining;
     setTerminalTabs(remaining);
-    const neighbor = remaining[Math.min(firstIndex, remaining.length - 1)]?.id ?? "";
+    const remainingAttached = remaining.filter((tab) => !isDetachedTab(tab));
+    const neighbor = remainingAttached[Math.min(firstIndex, remainingAttached.length - 1)]?.id ?? "";
     changeLayouts((current) => ids.reduce((layouts, id) => removeTab(layouts, id, neighbor), current));
     let nextId = activeTerminalIdRef.current;
     if (leaving.has(nextId)) {
       const shown = layoutTerminalIds(tabLayoutsRef.current.shown);
-      nextId = shown.includes(neighbor) ? neighbor : shown[0];
+      nextId = shown.includes(neighbor) ? neighbor : (shown.find((id) => remainingAttached.some((tab) => tab.id === id)) ?? "");
       activeTerminalIdRef.current = nextId;
       setActiveTerminalId(nextId);
     }
-    window.requestAnimationFrame(() => requestTerminalFocus(nextId));
+    if (nextId) window.requestAnimationFrame(() => requestTerminalFocus(nextId));
   }, [changeLayouts, forgetTerminal, rememberClosed, requestTerminalFocus]);
   const closeTerminal = useCallback((workspaceId: string) => dropTerminals([workspaceId]), [dropTerminals]);
   closeTerminalRef.current = closeTerminal;
@@ -1548,13 +1595,13 @@ function App() {
   }, [askBeforeClosing, dropTerminals, requestTerminalFocus]);
 
   const cycleTerminal = useCallback((direction: 1 | -1) => {
-    if (terminalTabs.length < 2) return;
-    const index = Math.max(0, terminalTabs.findIndex((terminal) => terminal.id === selectedTerminalId));
-    const nextIndex = (index + direction + terminalTabs.length) % terminalTabs.length;
-    const nextId = terminalTabs[nextIndex].id;
+    if (attachedTabs.length < 2) return;
+    const index = Math.max(0, attachedTabs.findIndex((terminal) => terminal.id === selectedTerminalId));
+    const nextIndex = (index + direction + attachedTabs.length) % attachedTabs.length;
+    const nextId = attachedTabs[nextIndex].id;
     showTerminalTab(nextId);
     window.requestAnimationFrame(() => requestTerminalFocus(nextId));
-  }, [requestTerminalFocus, selectedTerminalId, showTerminalTab, terminalTabs]);
+  }, [attachedTabs, requestTerminalFocus, selectedTerminalId, showTerminalTab]);
 
   const handleWorkspaceTabKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
     const tabs = Array.from(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
@@ -4311,8 +4358,8 @@ function App() {
       ...(neighbors.length > 0 ? [{ label: t("Move to its own tab"), onSelect: () => separatePane(id) }] : []),
       { label: t("Pin tab"), checked: terminal?.pinned ?? false, onSelect: () => setTerminalTabs((tabs) => pinTab(tabs, id, !terminal?.pinned)) },
       { label: t("Color of the tab…"), onSelect: () => setTabMenu({ id, x: tabMenu?.x ?? 0, y: tabMenu?.y ?? 0, choose: "color" }) },
-      { label: t("Move tab left"), hint: formatShortcut("Ctrl+Shift+PageUp"), disabled: terminalTabs[0]?.id === id, onSelect: () => moveTerminal(id, -1) },
-      { label: t("Move tab right"), hint: formatShortcut("Ctrl+Shift+PageDown"), disabled: terminalTabs[terminalTabs.length - 1]?.id === id, onSelect: () => moveTerminal(id, 1) },
+      { label: t("Move tab left"), hint: formatShortcut("Ctrl+Shift+PageUp"), disabled: attachedTabs[0]?.id === id, onSelect: () => moveTerminal(id, -1) },
+      { label: t("Move tab right"), hint: formatShortcut("Ctrl+Shift+PageDown"), disabled: attachedTabs[attachedTabs.length - 1]?.id === id, onSelect: () => moveTerminal(id, 1) },
       { label: terminal?.cold ? t("Connect") : t("Reconnect / restart"), separated: true, onSelect: () => void reconnectTerminal(id) },
       ...(terminal?.remoteProtocol === "ssh" && terminal.remoteSessionId && terminal.reopen?.kind === "ssh" ? [{ label: t("New shell on this connection"), onSelect: () => openSharedShell(id) }] : []),
       ...(IS_TAURI && instance ? terminalOutputItems(id) : []),
@@ -4483,7 +4530,7 @@ function App() {
                   <div className="terminal-toolbar">
                     <TabStrip tabs={terminalTabs} selectedId={selectedTerminalId} unseen={unseenTabs} options={tabOptions} lookOf={lookOfTab} recent={recentSessions}
                       onOptions={(options) => { setTabOptions(options); writeTabOptions(options); }} onShow={showTerminalTab} onClose={(id) => void requestClose([id])} onMenu={(id, x, y) => setTabMenu({ id, x, y })} onDrop={dropTab}
-                      onNew={openNewTab} onNewShell={startExplicitShell} onNewConnection={() => setQuickConnect({})} />
+                      onNew={openNewTab} onNewShell={startExplicitShell} onNewConnection={() => setQuickConnect({})} onFocusDetached={focusDetachedWindow} onAttachDetached={attachDetachedWindow} />
                   <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label={t("Files beside terminal")} aria-pressed={sftpDockOpen} title={t("Files beside terminal")} onClick={toggleSftpDock}><FolderOpen size={14} /> {t("Files")}</button>}<button type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label={t("Broadcast: type in several terminals at once")} title={t("Type in several terminals at once")} onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? tn(activeBroadcastTargets.length, "{n} target", "{n} targets") : t("Broadcast")}</button><button type="button" aria-label={t("Split terminal right")} title={t("Split right")} onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label={t("Split terminal down")} title={t("Split down")} onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" aria-label={focusMode ? t("Exit focus mode") : t("Maximize terminal")} aria-pressed={focusMode} title={`${focusMode ? t("Restore layout") : t("Maximize terminal")} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><MenuButton label={t("More terminal actions")} items={[
                     ...(IS_TAURI ? [{ label: (activeTerminal?.detached || activeTerminal?.detachedDesktop) ? t("Bring back to this window") : t("Move to its own window"), disabled: !activeTerminal || (isDesktopTab && !canDetachDesktop(activeTerminal)), onSelect: () => toggleDetached(selectedTerminalId) }] : []),
                     { label: t("Find in terminal"), hint: formatShortcut(terminalShortcut(settings.keyboard.searchTerminal)), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
@@ -4520,14 +4567,30 @@ function App() {
                     <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}{item.status !== "connected" && <small>{groupStatus(item.status)}</small>}</li>)}</ul>
                   </div>}
                   <div className="terminal-workspace-content">
-                    {terminalTabs.length === 0 && <div className="terminal-empty">
+                    {attachedTabs.length === 0 && (detachedTabs.length === 0 ? <div className="terminal-empty">
                       <strong>{t("No terminal open")}</strong>
                       <div>
                         <button type="button" className="primary-button" onClick={() => startNewTerminal()}><TerminalIcon size={14} /> {t("New terminal")} <kbd>{formatShortcut(settings.keyboard.newTerminal)}</kbd></button>
                         <button type="button" className="outline-button" onClick={() => setQuickConnect({})}><Network size={14} /> {t("New connection")} <kbd>{formatShortcut(settings.keyboard.quickConnect)}</kbd></button>
                         {closedTabs.length > 0 && <button type="button" className="outline-button" onClick={reopenClosedTerminal}><RefreshCw size={14} /> {t("Reopen closed tab")} <kbd>{formatShortcut("Mod+Shift+T")}</kbd></button>}
                       </div>
-                    </div>}
+                    </div> : <div className="terminal-empty terminal-empty-detached">
+                      <strong>{t("All open sessions are in separate windows")}</strong>
+                      <p>{t("Pick one to focus or bring back, or open a new tab here.")}</p>
+                      <div className="popped-empty-list">
+                        {detachedTabs.map((tab) => <div key={tab.id} className="popped-empty-row">
+                          <span className={`terminal-tab-dot terminal-tab-dot-${tab.status}`} />
+                          <span className="popped-empty-label">{tab.label}</span>
+                          <span className="popped-popover-kind">{tab.remoteProtocol?.toUpperCase() ?? t("local")}</span>
+                          <button type="button" className="outline-button" onClick={() => focusDetachedWindow(tab.id)}>{t("Show window")}</button>
+                          <button type="button" className="primary-button" onClick={() => attachDetachedWindow(tab.id)}>{t("Bring back")}</button>
+                        </div>)}
+                      </div>
+                      <div>
+                        <button type="button" className="outline-button" onClick={() => startNewTerminal()}><TerminalIcon size={14} /> {t("New terminal")} <kbd>{formatShortcut(settings.keyboard.newTerminal)}</kbd></button>
+                        <button type="button" className="outline-button" onClick={() => setQuickConnect({})}><Network size={14} /> {t("New connection")} <kbd>{formatShortcut(settings.keyboard.quickConnect)}</kbd></button>
+                      </div>
+                    </div>)}
                     <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.cold ? <ColdPane terminal={terminal} onConnect={() => connectColdTab(terminal.id)} /> : terminal.reopen?.kind === "web" ? <WebPane key={terminal.instanceKey} workspaceId={terminal.id} web={terminal.reopen.request} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onTitle={handleTerminalTitle} onTrusted={(id, web) => void trustPage(id, web)} onNotice={setSessionNotice} /> : terminal.reopen?.kind === "desktop" ? (terminal.detachedDesktop ? <div className="terminal-detached"><strong>{t("{label} is in its own window", { label: terminal.label })}</strong><span>{t("The session keeps running. Closing that window brings it back here.")}</span><div><button type="button" className="primary-button" onClick={() => detachedDesktopWindowsRef.current?.close(terminal.id)}><PanelBottom size={14} /> {t("Bring back")}</button><button type="button" className="outline-button" onClick={() => detachDesktop(terminal.id)}><ExternalLink size={14} /> {t("Show window")}</button></div></div> : <DesktopPane key={terminal.instanceKey} workspaceId={terminal.id} savedId={terminal.savedId} attachSessionId={desktopAttachSessionIdsRef.current.get(terminal.id)} keepAliveRef={getDesktopKeepAliveRef(terminal.id)} request={terminal.reopen.request} options={terminal.reopen.options} sessions={savedSessions} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onTunnelChange={handleDesktopTunnelChange} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onLearned={(id, request, options) => void learnDesktop(id, request, options)} onNotice={setSessionNotice} onPopOut={() => detachDesktop(terminal.id)} />) : terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} stripOf={(terminal) => { const environment = environmentOfTab(terminal); return environment && <EnvironmentStrip environment={environment} place={placeOf(terminal)} />; }} leftOutBecause={leftOutBecause} onToggleTarget={(id) => void toggleBroadcastTarget(id)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>

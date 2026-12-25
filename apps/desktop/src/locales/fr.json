@@ -2604,5 +2604,16 @@
  "Attaching remote desktop…": "Rattachement du bureau à distance…",
  "The remote desktop window could not be opened: {message}": "La fenêtre du bureau à distance n'a pas pu être ouverte : {message}",
  "Bring remote desktop back to this window": "Ramener le bureau à distance dans cette fenêtre",
- "Move remote desktop to its own window": "Déplacer le bureau à distance dans sa propre fenêtre"
+ "Move remote desktop to its own window": "Déplacer le bureau à distance dans sa propre fenêtre",
+ "Popped-out windows": "Fenêtres détachées",
+ "In own window": "Dans sa propre fenêtre",
+ "Dock": "Ancrer",
+ "Close session": "Fermer la session",
+ "All open sessions are in separate windows": "Toutes les sessions ouvertes sont dans des fenêtres séparées",
+ "Pick one to focus or bring back, or open a new tab here.": "Choisissez-en une pour l'afficher ou la ramener, ou ouvrez un nouvel onglet ici.",
+ "{n} popped out": {
+  "one": "{n} détachée",
+  "many": "{n} détachées",
+  "other": "{n} détachées"
+ }
 }

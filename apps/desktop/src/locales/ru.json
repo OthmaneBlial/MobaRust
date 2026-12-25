@@ -2648,5 +2648,17 @@
  "Attaching remote desktop…": "Подключение удалённого рабочего стола…",
  "The remote desktop window could not be opened: {message}": "Не удалось открыть окно удалённого рабочего стола: {message}",
  "Bring remote desktop back to this window": "Вернуть удалённый рабочий стол в это окно",
- "Move remote desktop to its own window": "Вынести удалённый рабочий стол в отдельное окно"
+ "Move remote desktop to its own window": "Вынести удалённый рабочий стол в отдельное окно",
+ "Popped-out windows": "Отдельные окна",
+ "In own window": "В отдельном окне",
+ "Dock": "Закрепить",
+ "Close session": "Закрыть сеанс",
+ "All open sessions are in separate windows": "Все открытые сеансы находятся в отдельных окнах",
+ "Pick one to focus or bring back, or open a new tab here.": "Выберите сеанс, чтобы перейти к нему или вернуть его, либо откройте новую вкладку здесь.",
+ "{n} popped out": {
+  "one": "{n} отдельное окно",
+  "few": "{n} отдельных окна",
+  "many": "{n} отдельных окон",
+  "other": "{n} отдельного окна"
+ }
 }

@@ -68,6 +68,11 @@ export type WorkspaceTerminal = {
   cold?: boolean;
 };
 
+/** True when a terminal or remote desktop tab is shown in its own window. */
+export function isDetachedTab(tab: WorkspaceTerminal): boolean {
+  return Boolean(tab.detached || tab.detachedDesktop);
+}
+
 /** Remote desktops, web pages and FTP sessions have no text to type into. */
 export function hasTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): boolean {
   return protocol !== "rdp" && protocol !== "vnc" && protocol !== "ftp" && protocol !== "web";
