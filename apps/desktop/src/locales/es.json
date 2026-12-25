@@ -1793,7 +1793,7 @@
  "Find in terminal": "Buscar en el terminal",
  "Search": "Buscar",
  "No match": "Sin resultados",
- "Match case": "Distinguir mayúsculas",
+ "Match case": "Coincidir mayúsculas y minúsculas",
  "Regular expression": "Expresión regular",
  "Previous terminal match": "Resultado anterior en el terminal",
  "Previous match": "Resultado anterior",
@@ -2601,11 +2601,13 @@
  "Broadcast address": "Dirección de difusión",
  "Switch terminal": "Cambiar de terminal",
  "Whole word": "Palabra completa",
- "Whole word matching (on). Click to allow partial matches. Operators: 'substring ^prefix suffix$ !exclude": "Palabra completa (activado). Haz clic para permitir coincidencias parciales. Operadores: 'substring ^prefix suffix$ !exclude",
- "Whole word matching (off). Click to match whole words only. Operators: 'substring ^prefix suffix$ !exclude": "Palabra completa (desactivado). Haz clic para coincidir solo palabras completas. Operadores: 'substring ^prefix suffix$ !exclude",
  "Fuzzy match": "Coincidencia aproximada",
- "Fuzzy subsequence matching (on). Click to turn off.": "Coincidencia aproximada (activada). Haz clic para desactivar.",
- "Fuzzy subsequence matching (off). Click to allow skipped letters like k33 or lw.": "Coincidencia aproximada (desactivada). Haz clic para permitir letras omitidas como k33 o lw.",
  "Clear search": "Limpiar búsqueda",
- "Search partial words": "Buscar palabras parciales"
+ "Search partial words": "Buscar palabras parciales",
+ "Search options": "Opciones de búsqueda",
+ "Contains text": "Contiene texto",
+ "Ignore case": "Ignorar mayúsculas y minúsculas",
+ "Reset to defaults": "Restablecer valores predeterminados",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Operadores: 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Opciones de búsqueda: {mode} · {caseMode}. Operadores: 'substring ^prefix suffix$ !exclude"
 }

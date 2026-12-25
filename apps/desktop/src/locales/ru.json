@@ -1826,7 +1826,7 @@
  "Find in terminal": "Найти в терминале",
  "Search": "Поиск",
  "No match": "Нет совпадений",
- "Match case": "Учитывать регистр",
+ "Match case": "С учётом регистра",
  "Regular expression": "Регулярное выражение",
  "Previous terminal match": "Предыдущее совпадение в терминале",
  "Previous match": "Предыдущее совпадение",
@@ -2645,11 +2645,13 @@
  "Broadcast address": "Широковещательный адрес",
  "Switch terminal": "Другой терминал",
  "Whole word": "Слово целиком",
- "Whole word matching (on). Click to allow partial matches. Operators: 'substring ^prefix suffix$ !exclude": "Слово целиком (вкл.). Нажмите, чтобы разрешить частичные совпадения. Операторы: 'substring ^prefix suffix$ !exclude",
- "Whole word matching (off). Click to match whole words only. Operators: 'substring ^prefix suffix$ !exclude": "Слово целиком (выкл.). Нажмите, чтобы искать только целые слова. Операторы: 'substring ^prefix suffix$ !exclude",
  "Fuzzy match": "Нечёткий поиск",
- "Fuzzy subsequence matching (on). Click to turn off.": "Нечёткий поиск (вкл.). Нажмите, чтобы выключить.",
- "Fuzzy subsequence matching (off). Click to allow skipped letters like k33 or lw.": "Нечёткий поиск (выкл.). Нажмите, чтобы разрешить пропуск букв, например k33 или lw.",
  "Clear search": "Очистить поиск",
- "Search partial words": "Искать по части слова"
+ "Search partial words": "Искать по части слова",
+ "Search options": "Параметры поиска",
+ "Contains text": "Содержит текст",
+ "Ignore case": "Без учёта регистра",
+ "Reset to defaults": "Сбросить по умолчанию",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Операторы: 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Параметры поиска: {mode} · {caseMode}. Операторы: 'substring ^prefix suffix$ !exclude"
 }

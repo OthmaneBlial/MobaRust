@@ -2601,11 +2601,13 @@
  "Broadcast address": "Adresse de diffusion",
  "Switch terminal": "Changer de terminal",
  "Whole word": "Mot entier",
- "Whole word matching (on). Click to allow partial matches. Operators: 'substring ^prefix suffix$ !exclude": "Mot entier (activé). Cliquez pour autoriser les correspondances partielles. Opérateurs : 'substring ^prefix suffix$ !exclude",
- "Whole word matching (off). Click to match whole words only. Operators: 'substring ^prefix suffix$ !exclude": "Mot entier (désactivé). Cliquez pour rechercher uniquement des mots entiers. Opérateurs : 'substring ^prefix suffix$ !exclude",
  "Fuzzy match": "Recherche floue",
- "Fuzzy subsequence matching (on). Click to turn off.": "Recherche floue (activée). Cliquez pour désactiver.",
- "Fuzzy subsequence matching (off). Click to allow skipped letters like k33 or lw.": "Recherche floue (désactivée). Cliquez pour autoriser des lettres omises comme k33 ou lw.",
  "Clear search": "Effacer la recherche",
- "Search partial words": "Rechercher des mots partiels"
+ "Search partial words": "Rechercher des mots partiels",
+ "Search options": "Options de recherche",
+ "Contains text": "Contient le texte",
+ "Ignore case": "Ignorer la casse",
+ "Reset to defaults": "Réinitialiser par défaut",
+ "Operators: 'substring ^prefix suffix$ !exclude": "Opérateurs : 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Options de recherche : {mode} · {caseMode}. Opérateurs : 'substring ^prefix suffix$ !exclude"
 }

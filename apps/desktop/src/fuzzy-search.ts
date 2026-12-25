@@ -21,6 +21,8 @@ export type SearchMode = "word" | "substring" | "fuzzy";
 export type FuzzySearchOptions = {
   /** Matching mode for bare terms (defaults to `"word"`). */
   mode?: SearchMode;
+  /** `true` enforces case-sensitive matching, `false` ignores case, `undefined` uses smart case. */
+  matchCase?: boolean;
 };
 
 export type FuzzySearchFields = {
@@ -184,7 +186,7 @@ type ParsedTerm = {
   caseSensitive: boolean;
 };
 
-function parseTerm(raw: string): ParsedTerm | null {
+function parseTerm(raw: string, matchCase?: boolean): ParsedTerm | null {
   let token = raw;
   let negated = false;
   if (token.startsWith("!")) {
@@ -210,7 +212,7 @@ function parseTerm(raw: string): ParsedTerm | null {
     negated,
     mode,
     pattern: token,
-    caseSensitive: isSmartCaseSensitive(token),
+    caseSensitive: matchCase ?? isSmartCaseSensitive(token),
   };
 }
 
@@ -309,7 +311,7 @@ export function fuzzyScoreFields(
   let total = 0;
 
   for (const raw of rawTerms) {
-    const term = parseTerm(raw);
+    const term = parseTerm(raw, options?.matchCase);
     if (!term) continue;
     const score = scoreSingleTermFields(exactFields, lowerExactFields, fuzzyFields, lowerFuzzyFields, term, defaultMode);
     if (score === null) return null;

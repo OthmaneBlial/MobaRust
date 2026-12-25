@@ -54,10 +54,17 @@ assert.notEqual(fuzzyScore(".11$", "op@192.168.1.11 SSH"), null);
 assert.equal(fuzzyScore(".19$", "op@192.168.1.11 SSH"), null);
 assert.equal(fuzzyScore("19$", "op@192.168.1.11 SSH"), null);
 
-// Smart case: lowercase is case-insensitive, uppercase enforces case.
+// Smart case: lowercase is case-insensitive, uppercase enforces case (when matchCase is omitted).
 assert.notEqual(fuzzyScore("ssh", "personal SSH"), null);
 assert.equal(fuzzyScore("Ssh", "personal ssh"), null);
 assert.notEqual(fuzzyScore("SSH", "personal SSH"), null);
+
+// Explicit matchCase option overrides smart case across modes.
+assert.notEqual(fuzzyScore("GARCI", "jj-garci-prod", { matchCase: false }), null);
+assert.notEqual(fuzzyScore("GARCI", "jj-garci-prod", { mode: "substring", matchCase: false }), null);
+assert.equal(fuzzyScore("GARCI", "jj-garci-prod", { matchCase: true }), null);
+assert.equal(fuzzyScore("garci", "jj-GARCI-prod", { matchCase: true }), null);
+assert.notEqual(fuzzyScore("GARCI", "jj-GARCI-prod", { matchCase: true }), null);
 
 // Ranking in fuzzy mode: exact / word-boundary matches rank above loose subsequence matches.
 const ranked = filterAndRankByFuzzy(

@@ -2733,11 +2733,13 @@
  "Broadcast address": "عنوان البث",
  "Switch terminal": "تبديل الطرفية",
  "Whole word": "كلمة كاملة",
- "Whole word matching (on). Click to allow partial matches. Operators: 'substring ^prefix suffix$ !exclude": "مطابقة الكلمة الكاملة (مفعّلة). انقر للسماح بالمطابقات الجزئية. العوامل: 'substring ^prefix suffix$ !exclude",
- "Whole word matching (off). Click to match whole words only. Operators: 'substring ^prefix suffix$ !exclude": "مطابقة الكلمة الكاملة (متوقفة). انقر لمطابقة الكلمات الكاملة فقط. العوامل: 'substring ^prefix suffix$ !exclude",
  "Fuzzy match": "مطابقة تقريبية",
- "Fuzzy subsequence matching (on). Click to turn off.": "المطابقة التقريبية للأحرف (مفعّلة). انقر للإيقاف.",
- "Fuzzy subsequence matching (off). Click to allow skipped letters like k33 or lw.": "المطابقة التقريبية للأحرف (متوقفة). انقر للسماح بتخطي الأحرف مثل k33 أو lw.",
  "Clear search": "مسح البحث",
- "Search partial words": "البحث عن أجزاء الكلمات"
+ "Search partial words": "البحث عن أجزاء الكلمات",
+ "Search options": "خيارات البحث",
+ "Contains text": "يحتوي على نص",
+ "Ignore case": "تجاهل حالة الأحرف",
+ "Reset to defaults": "إعادة الضبط إلى الافتراضي",
+ "Operators: 'substring ^prefix suffix$ !exclude": "العوامل: 'substring ^prefix suffix$ !exclude",
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "خيارات البحث: {mode} · {caseMode}. العوامل: 'substring ^prefix suffix$ !exclude"
 }
