@@ -2,7 +2,7 @@
  * fzf-style extended fuzzy matcher for session search.
  *
  * Supported query syntax (space-separated AND terms):
- * - `foo`      fuzzy subsequence match (ranked by boundary/consecutive/exact bonuses)
+ * - `foo`      bounded fuzzy subsequence match (prefers contiguous exact matches)
  * - `'foo`     exact substring match
  * - `^foo`     prefix match (start of text or start of a field/word)
  * - `foo$`     suffix match (end of text or end of a field/word)
@@ -11,7 +11,24 @@
  * Smart case: case-insensitive unless a term contains an uppercase letter.
  */
 
-const WORD_BOUNDARIES = new Set([" ", "\t", "-", "_", "/", ".", "@", ":", "(", ")"]);
+const WORD_BOUNDARIES = new Set([" ", "\t", "-", "_", "/", ".", "@", ":", "(", ")", "[", "]", "\\"]);
+
+const MAX_SEPARATOR_GAP = 2;
+const MAX_SAME_WORD_GAP = 5;
+
+export type SearchMode = "word" | "substring" | "fuzzy";
+
+export type FuzzySearchOptions = {
+  /** Matching mode for bare terms (defaults to `"word"`). */
+  mode?: SearchMode;
+};
+
+export type FuzzySearchFields = {
+  /** Full strings used for whole-word, contiguous substring, `'exact`, `^prefix`, and `suffix$` matching. */
+  exact: string[];
+  /** Tighter segments used for non-contiguous fuzzy subsequence matching (defaults to `exact`). */
+  fuzzy?: string[];
+};
 
 function isBoundary(text: string, index: number): boolean {
   return index === 0 || WORD_BOUNDARIES.has(text[index - 1] ?? "");
@@ -21,53 +38,104 @@ function isEndBoundary(text: string, index: number): boolean {
   return index === text.length || WORD_BOUNDARIES.has(text[index] ?? "");
 }
 
+function hasWordBoundaryBetween(text: string, prevIndex: number, nextIndex: number): boolean {
+  for (let i = prevIndex + 1; i < nextIndex; i += 1) {
+    if (WORD_BOUNDARIES.has(text[i] ?? "")) return true;
+  }
+  return false;
+}
+
 function isSmartCaseSensitive(pattern: string): boolean {
   return /[A-Z]/.test(pattern);
+}
+
+function scoreContiguous(text: string, pattern: string): number | null {
+  if (!pattern) return 0;
+  const exactIndex = text.indexOf(pattern);
+  if (exactIndex === -1) return null;
+  let bonus = 30 + pattern.length * 4;
+  if (isBoundary(text, exactIndex)) bonus += 16;
+  if (exactIndex === 0) bonus += 8;
+  return bonus - exactIndex * 0.05 - text.length * 0.01;
 }
 
 function scoreSubsequence(text: string, pattern: string): number | null {
   if (!pattern) return 0;
 
   // Prefer contiguous exact substring matches when available.
-  const exactIndex = text.indexOf(pattern);
-  if (exactIndex !== -1) {
-    let bonus = 30 + pattern.length * 4;
-    if (isBoundary(text, exactIndex)) bonus += 16;
-    if (exactIndex === 0) bonus += 8;
-    return bonus - exactIndex * 0.05 - text.length * 0.01;
-  }
+  const contiguous = scoreContiguous(text, pattern);
+  if (contiguous !== null) return contiguous;
 
-  let score = 0;
-  let ti = 0;
-  let lastMatch = -2;
-  let firstMatch = -1;
+  const firstChar = pattern[0];
+  let bestScore: number | null = null;
+  let searchFrom = 0;
 
-  for (let pi = 0; pi < pattern.length; pi += 1) {
-    const ch = pattern[pi];
-    const found = text.indexOf(ch, ti);
-    if (found === -1) return null;
+  // Try each occurrence of the first character so an earlier decoy does not hide a tight match later.
+  while (searchFrom <= text.length - pattern.length) {
+    const firstMatch = text.indexOf(firstChar, searchFrom);
+    if (firstMatch === -1) break;
+    searchFrom = firstMatch + 1;
 
-    if (firstMatch === -1) firstMatch = found;
-    score += 4;
+    const startsAtBoundary = isBoundary(text, firstMatch);
+    let score = 4 + (startsAtBoundary ? 14 : 0);
+    let lastMatch = firstMatch;
+    let ti = firstMatch + 1;
+    let matched = true;
 
-    if (found === lastMatch + 1) {
-      score += 15;
-    } else if (lastMatch >= 0) {
-      score -= Math.min(8, found - lastMatch - 1);
+    for (let pi = 1; pi < pattern.length; pi += 1) {
+      const ch = pattern[pi];
+      let found = -1;
+      let cursor = ti;
+
+      while (cursor < text.length) {
+        const candidate = text.indexOf(ch, cursor);
+        if (candidate === -1) break;
+        const gap = candidate - lastMatch - 1;
+        if (gap <= MAX_SEPARATOR_GAP) {
+          found = candidate;
+          break;
+        }
+        if (
+          gap <= MAX_SAME_WORD_GAP &&
+          startsAtBoundary &&
+          !hasWordBoundaryBetween(text, lastMatch, candidate)
+        ) {
+          found = candidate;
+          break;
+        }
+        if (gap > MAX_SAME_WORD_GAP) break;
+        cursor = candidate + 1;
+      }
+
+      if (found === -1) {
+        matched = false;
+        break;
+      }
+
+      score += 4;
+      if (found === lastMatch + 1) {
+        score += 15;
+      } else {
+        score -= Math.min(8, found - lastMatch - 1);
+      }
+
+      if (isBoundary(text, found)) {
+        score += 8;
+      } else if (found > 0 && text[found] !== text[found].toLowerCase() && text[found - 1] === text[found - 1].toLowerCase()) {
+        score += 8;
+      }
+
+      lastMatch = found;
+      ti = found + 1;
     }
 
-    if (isBoundary(text, found)) {
-      score += pi === 0 ? 14 : 8;
-    } else if (found > 0 && text[found] !== text[found].toLowerCase() && text[found - 1] === text[found - 1].toLowerCase()) {
-      score += 8;
-    }
-
-    lastMatch = found;
-    ti = found + 1;
+    if (!matched) continue;
+    if (firstMatch === 0) score += 8;
+    const candidateScore = score - text.length * 0.01;
+    if (bestScore === null || candidateScore > bestScore) bestScore = candidateScore;
   }
 
-  if (firstMatch === 0) score += 8;
-  return score - text.length * 0.01;
+  return bestScore;
 }
 
 function scorePrefix(text: string, pattern: string): number | null {
@@ -146,37 +214,104 @@ function parseTerm(raw: string): ParsedTerm | null {
   };
 }
 
-function scoreSingleTerm(rawText: string, lowerText: string, term: ParsedTerm): number | null {
-  const text = term.caseSensitive ? rawText : lowerText;
+function scoreWholeWord(text: string, pattern: string): number | null {
+  if (!pattern) return 0;
+  let start = 0;
+  while (start <= text.length - pattern.length) {
+    const idx = text.indexOf(pattern, start);
+    if (idx === -1) return null;
+    const end = idx + pattern.length;
+    if (isBoundary(text, idx) && isEndBoundary(text, end)) {
+      let bonus = 40 + pattern.length * 4;
+      if (idx === 0) bonus += 8;
+      if (end === text.length) bonus += 4;
+      return bonus - idx * 0.05 - text.length * 0.01;
+    }
+    start = idx + 1;
+  }
+  return null;
+}
+
+function scoreSingleTermFields(
+  exactFields: string[],
+  lowerExactFields: string[],
+  fuzzyFields: string[],
+  lowerFuzzyFields: string[],
+  term: ParsedTerm,
+  defaultMode: SearchMode,
+): number | null {
+  const exactTargets = term.caseSensitive ? exactFields : lowerExactFields;
+  const fuzzyTargets = term.caseSensitive ? fuzzyFields : lowerFuzzyFields;
   const pattern = term.caseSensitive ? term.pattern : term.pattern.toLowerCase();
 
-  let matched: number | null;
-  if (term.mode === "exact") matched = scoreExact(text, pattern);
-  else if (term.mode === "prefix") matched = scorePrefix(text, pattern);
-  else if (term.mode === "suffix") matched = scoreSuffix(text, pattern);
-  else matched = scoreSubsequence(text, pattern);
+  let best: number | null = null;
+  if (term.mode === "exact") {
+    for (const field of exactTargets) {
+      const score = scoreExact(field, pattern);
+      if (score !== null && (best === null || score > best)) best = score;
+    }
+  } else if (term.mode === "prefix") {
+    for (const field of exactTargets) {
+      const score = scorePrefix(field, pattern);
+      if (score !== null && (best === null || score > best)) best = score;
+    }
+  } else if (term.mode === "suffix") {
+    for (const field of exactTargets) {
+      const score = scoreSuffix(field, pattern);
+      if (score !== null && (best === null || score > best)) best = score;
+    }
+  } else if (defaultMode === "word") {
+    for (const field of exactTargets) {
+      const score = scoreWholeWord(field, pattern);
+      if (score !== null && (best === null || score > best)) best = score;
+    }
+  } else if (defaultMode === "substring") {
+    for (const field of exactTargets) {
+      const score = scoreContiguous(field, pattern);
+      if (score !== null && (best === null || score > best)) best = score;
+    }
+  } else {
+    // Allow contiguous matches on unsplit fields (e.g. `op@192.168`),
+    // and restrict non-contiguous subsequence matching to tighter fuzzy segments.
+    for (const field of exactTargets) {
+      const score = scoreContiguous(field, pattern);
+      if (score !== null && (best === null || score > best)) best = score;
+    }
+    for (const field of fuzzyTargets) {
+      const score = scoreSubsequence(field, pattern);
+      if (score !== null && (best === null || score > best)) best = score;
+    }
+  }
 
   if (term.negated) {
-    return matched === null ? 0 : null;
+    return best === null ? 0 : null;
   }
-  return matched;
+  return best;
 }
 
 /**
- * Returns the combined fzf-style score if `text` matches all terms in `query`,
- * or `null` when it does not match.
+ * Returns the combined match score if `fields` match all terms in `query`,
+ * or `null` when any term fails to match.
  */
-export function fuzzyScore(query: string, text: string): number | null {
+export function fuzzyScoreFields(
+  query: string,
+  fields: string[] | FuzzySearchFields,
+  options?: FuzzySearchOptions,
+): number | null {
   const rawTerms = query.trim().split(/\s+/).filter(Boolean);
   if (rawTerms.length === 0) return 0;
 
-  const lowerText = text.toLowerCase();
+  const defaultMode: SearchMode = options?.mode ?? "word";
+  const exactFields = Array.isArray(fields) ? fields : fields.exact;
+  const fuzzyFields = Array.isArray(fields) ? fields : (fields.fuzzy ?? fields.exact);
+  const lowerExactFields = exactFields.map((field) => field.toLowerCase());
+  const lowerFuzzyFields = fuzzyFields === exactFields ? lowerExactFields : fuzzyFields.map((field) => field.toLowerCase());
   let total = 0;
 
   for (const raw of rawTerms) {
     const term = parseTerm(raw);
     if (!term) continue;
-    const score = scoreSingleTerm(text, lowerText, term);
+    const score = scoreSingleTermFields(exactFields, lowerExactFields, fuzzyFields, lowerFuzzyFields, term, defaultMode);
     if (score === null) return null;
     total += score;
   }
@@ -185,19 +320,45 @@ export function fuzzyScore(query: string, text: string): number | null {
 }
 
 /**
- * Filters and ranks `items` descending by fzf-style match score.
+ * Returns the combined match score if `text` matches all terms in `query`,
+ * or `null` when it does not match.
+ */
+export function fuzzyScore(query: string, text: string, options?: FuzzySearchOptions): number | null {
+  return fuzzyScoreFields(query, [text], options);
+}
+
+/**
+ * Filters and ranks `items` descending by match score across fields.
  * Returns `items` unchanged when `query` is blank.
  */
-export function filterAndRankByFuzzy<T>(items: T[], query: string, getText: (item: T) => string): T[] {
+export function filterAndRankByFuzzyFields<T>(
+  items: T[],
+  query: string,
+  getFields: (item: T) => string[] | FuzzySearchFields,
+  options?: FuzzySearchOptions,
+): T[] {
   if (!query.trim()) return items;
 
   const scored: Array<{ item: T; score: number; index: number }> = [];
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
-    const score = fuzzyScore(query, getText(item));
+    const score = fuzzyScoreFields(query, getFields(item), options);
     if (score !== null) scored.push({ item, score, index });
   }
 
   scored.sort((a, b) => b.score - a.score || a.index - b.index);
   return scored.map((entry) => entry.item);
+}
+
+/**
+ * Filters and ranks `items` descending by match score.
+ * Returns `items` unchanged when `query` is blank.
+ */
+export function filterAndRankByFuzzy<T>(
+  items: T[],
+  query: string,
+  getText: (item: T) => string,
+  options?: FuzzySearchOptions,
+): T[] {
+  return filterAndRankByFuzzyFields(items, query, (item) => [getText(item)], options);
 }

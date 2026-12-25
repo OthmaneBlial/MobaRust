@@ -2643,5 +2643,13 @@
  "Keystroke": "Клавиша",
  "Serial number": "Серийный номер",
  "Broadcast address": "Широковещательный адрес",
- "Switch terminal": "Другой терминал"
+ "Switch terminal": "Другой терминал",
+ "Whole word": "Слово целиком",
+ "Whole word matching (on). Click to allow partial matches. Operators: 'substring ^prefix suffix$ !exclude": "Слово целиком (вкл.). Нажмите, чтобы разрешить частичные совпадения. Операторы: 'substring ^prefix suffix$ !exclude",
+ "Whole word matching (off). Click to match whole words only. Operators: 'substring ^prefix suffix$ !exclude": "Слово целиком (выкл.). Нажмите, чтобы искать только целые слова. Операторы: 'substring ^prefix suffix$ !exclude",
+ "Fuzzy match": "Нечёткий поиск",
+ "Fuzzy subsequence matching (on). Click to turn off.": "Нечёткий поиск (вкл.). Нажмите, чтобы выключить.",
+ "Fuzzy subsequence matching (off). Click to allow skipped letters like k33 or lw.": "Нечёткий поиск (выкл.). Нажмите, чтобы разрешить пропуск букв, например k33 или lw.",
+ "Clear search": "Очистить поиск",
+ "Search partial words": "Искать по части слова"
 }

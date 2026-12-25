@@ -131,7 +131,7 @@ import { KeyManager } from "./KeyManager";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
-import { filterAndRankByFuzzy } from "./fuzzy-search";
+import { filterAndRankByFuzzyFields, type SearchMode } from "./fuzzy-search";
 import { useSessionLogs } from "./session-logs";
 import {
   Download,
@@ -477,6 +477,8 @@ function App() {
   const [terminalSearchOpen, setTerminalSearchOpen] = useState(false);
   const [terminalSearchQuery, setTerminalSearchQuery] = useState<SearchQuery>({ text: "", regex: false, caseSensitive: false });
   const [search, setSearch] = useState("");
+  const sessionSearchRef = useRef<HTMLInputElement>(null);
+  const [searchMode, setSearchMode] = useState<SearchMode>("word");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickConnect, setQuickConnect] = useState<QuickConnectPreset | null>(null);
   const [wslTerminalOpen, setWslTerminalOpen] = useState(false);
@@ -3964,11 +3966,17 @@ function App() {
   const filteredSessions = useMemo(() => {
     const base = sessionRows.filter((session) => (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null));
     if (searching) {
-      return filterAndRankByFuzzy(base, deferredSearch, (session) => `${session.name} ${session.detail} ${session.folder} ${session.type} ${session.tags.join(" ")}`);
+      return filterAndRankByFuzzyFields(base, deferredSearch, (session) => ({
+        exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
+        fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
+      }), { mode: searchMode });
     }
     return recentOnly ? base.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(base, sessionOrder);
-  }, [deferredSearch, favoritesOnly, recentOnly, searching, sessionOrder, sessionRows]);
-  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : filterAndRankByFuzzy(configSessions.map(toSessionListItem), deferredSearch, (row) => `${row.name} ${row.detail}`), [configSessions, deferredSearch, favoritesOnly, recentOnly]);
+  }, [deferredSearch, favoritesOnly, recentOnly, searchMode, searching, sessionOrder, sessionRows]);
+  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : filterAndRankByFuzzyFields(configSessions.map(toSessionListItem), deferredSearch, (row) => ({
+    exact: [row.name, row.detail],
+    fuzzy: [row.name, ...detailSearchSegments(row.detail)],
+  }), { mode: searchMode }), [configSessions, deferredSearch, favoritesOnly, recentOnly, searchMode]);
   // A string, so that the list is only built again when another session opens or closes.
   const openKey = terminalTabs.filter((tab) => tab.status !== "closed" && tab.status !== "error").flatMap((tab) => tab.savedId ?? tab.profileId ?? []).sort().join(" ");
   const openCounts = useMemo(() => {
@@ -4260,10 +4268,15 @@ function App() {
             </button>}
           </div>
 
-          <label className="search-box">
-            <Search size={15} />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} />
-          </label>
+          <div className="search-box">
+            <Search size={15} aria-hidden="true" />
+            <input ref={sessionSearchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} aria-label={t("Search sessions")} />
+            <div className="search-mode-toggles">
+              {search && <button type="button" className="search-mode-button" onClick={() => { setSearch(""); sessionSearchRef.current?.focus(); }} aria-label={t("Clear search")} title={t("Clear search")}><X size={12} /></button>}
+              <button type="button" className="search-mode-button" aria-pressed={searchMode === "word"} aria-label={t("Whole word")} title={searchMode === "word" ? t("Whole word matching (on). Click to allow partial matches. Operators: 'substring ^prefix suffix$ !exclude") : t("Whole word matching (off). Click to match whole words only. Operators: 'substring ^prefix suffix$ !exclude")} onClick={() => setSearchMode((mode) => mode === "word" ? "substring" : "word")}>{"\\b"}</button>
+              <button type="button" className="search-mode-button" aria-pressed={searchMode === "fuzzy"} aria-label={t("Fuzzy match")} title={searchMode === "fuzzy" ? t("Fuzzy subsequence matching (on). Click to turn off.") : t("Fuzzy subsequence matching (off). Click to allow skipped letters like k33 or lw.")} onClick={() => setSearchMode((mode) => mode === "fuzzy" ? "word" : "fuzzy")}>{"~"}</button>
+            </div>
+          </div>
 
           <div className="session-filter" role="group" aria-label={t("Filter sessions")}>
             <button type="button" aria-pressed={!favoritesOnly && !recentOnly} onClick={() => { setFavoritesOnly(false); setRecentOnly(false); }}>{t("All")}</button>
@@ -4290,7 +4303,10 @@ function App() {
                 {sessionListError.canRestore && <button type="button" className="outline-button" onClick={restoreSessions}>{t("Restore export")}</button>}</div>
             </div>}
             {sessionTree}
-            {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">{t("No matching sessions")}</div>}
+            {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">
+              <span>{t("No matching sessions")}</span>
+              {search.trim().length > 0 && searchMode === "word" && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchMode("substring")}>{t("Search partial words")}</button>}
+            </div>}
             {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.every((session) => session.protocol === "LOCAL") && !search && !favoritesOnly && !recentOnly && <div className="first-run">
               <strong>{t("Add your servers")}</strong>
               <p>{t("Bring the sessions you already have, or connect to one now.")}</p>
@@ -4522,6 +4538,22 @@ function App() {
 
 function toggleFullScreen() {
   if (IS_TAURI) void invoke("window_toggle_full_screen").catch(() => undefined);
+}
+
+function detailSearchSegments(detail: string): string[] {
+  const parts: string[] = [];
+  for (const chunk of detail.split(/\s+·\s+|@|\s+/)) {
+    if (!chunk) continue;
+    // Separate trailing `:port` without breaking IPv6 colons (e.g. `[::1]:22`).
+    const portMatch = /^(.*):(\d+)$/.exec(chunk);
+    if (portMatch) {
+      if (portMatch[1]) parts.push(portMatch[1]);
+      parts.push(portMatch[2]);
+    } else {
+      parts.push(chunk);
+    }
+  }
+  return parts;
 }
 
 function toSessionListItem(session: SavedSession): SessionListItem {

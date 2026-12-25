@@ -2511,5 +2511,13 @@
  "Keystroke": "按键",
  "Serial number": "序列号",
  "Broadcast address": "广播地址",
- "Switch terminal": "切换终端"
+ "Switch terminal": "切换终端",
+ "Whole word": "全词匹配",
+ "Whole word matching (on). Click to allow partial matches. Operators: 'substring ^prefix suffix$ !exclude": "全词匹配（已开启）。点击允许部分匹配。运算符：'substring ^prefix suffix$ !exclude",
+ "Whole word matching (off). Click to match whole words only. Operators: 'substring ^prefix suffix$ !exclude": "全词匹配（已关闭）。点击仅匹配完整词。运算符：'substring ^prefix suffix$ !exclude",
+ "Fuzzy match": "模糊匹配",
+ "Fuzzy subsequence matching (on). Click to turn off.": "模糊匹配（已开启）。点击关闭。",
+ "Fuzzy subsequence matching (off). Click to allow skipped letters like k33 or lw.": "模糊匹配（已关闭）。点击允许跳字匹配，如 k33 或 lw。",
+ "Clear search": "清除搜索",
+ "Search partial words": "搜索部分词"
 }
