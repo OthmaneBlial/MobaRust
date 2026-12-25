@@ -89,8 +89,33 @@ fn default_reconnect_attempts() -> u8 {
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDesktopConnectResponse {
     pub session_id: String,
+    pub attach_id: u64,
     pub protocol: DesktopProtocol,
     pub host: String,
+}
+
+const MAX_DETACHED_NOTICE_BYTES: usize = 4096;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum DetachedDesktopClientMessage {
+    Ready,
+    Attach,
+    SendFiles,
+    SaveFiles,
+    CancelFiles,
+    OpenOutside,
+    NeedsMainWindow,
+    Notice { message: String },
+}
+
+fn validate_detached_message(message: &DetachedDesktopClientMessage) -> Result<(), String> {
+    if let DetachedDesktopClientMessage::Notice { message } = message
+        && message.len() > MAX_DETACHED_NOTICE_BYTES
+    {
+        return Err("detached remote desktop notice is too large".into());
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,34 +291,103 @@ pub fn authorize_remote_desktop_caller(
     Err("this window is not authorized for this remote desktop session".into())
 }
 
-/// Swappable channel sink so detaching a window never kills the live helper.
+/// Verifies that `window_label` is specifically the detached desktop window
+/// owning `session_id` (and never `"main"` or another window).
+pub fn authorize_detached_desktop_window(
+    window_label: &str,
+    session_id: &str,
+) -> Result<(), String> {
+    let Some(expected) = window_label.strip_prefix(DETACHED_DESKTOP_PREFIX) else {
+        return Err("only a detached remote desktop window may send this message".into());
+    };
+    if Uuid::parse_str(expected).is_ok() && expected == session_id {
+        return Ok(());
+    }
+    Err("this window is not authorized for this remote desktop session".into())
+}
+
+struct ActiveEventSink {
+    channel: Channel,
+    owner_label: String,
+    seq: u64,
+}
+
+struct EventSinkState {
+    active: Option<ActiveEventSink>,
+    next_seq: u64,
+}
+
+impl Default for EventSinkState {
+    fn default() -> Self {
+        Self {
+            active: None,
+            next_seq: 1,
+        }
+    }
+}
+
+/// Swappable, owner-tagged channel sink so detaching a window never kills the
+/// live helper and stale unmount detaches cannot clear a newer owner.
 #[derive(Clone, Default)]
 struct EventSink {
-    inner: Arc<StdMutex<Option<Channel>>>,
+    inner: Arc<StdMutex<EventSinkState>>,
 }
 
 impl EventSink {
-    fn new(channel: Channel) -> Self {
-        Self {
-            inner: Arc::new(StdMutex::new(Some(channel))),
-        }
+    fn new(channel: Channel, owner_label: String) -> (Self, u64) {
+        let seq = 1;
+        let sink = Self {
+            inner: Arc::new(StdMutex::new(EventSinkState {
+                active: Some(ActiveEventSink {
+                    channel,
+                    owner_label,
+                    seq,
+                }),
+                next_seq: 2,
+            })),
+        };
+        (sink, seq)
     }
 
-    fn replace(&self, channel: Option<Channel>) {
-        if let Ok(mut guard) = self.inner.lock() {
-            *guard = channel;
+    fn replace(&self, channel: Channel, owner_label: String) -> u64 {
+        let mut guard = self.inner.lock().unwrap_or_else(|poison| poison.into_inner());
+        let seq = guard.next_seq;
+        guard.next_seq = guard.next_seq.wrapping_add(1).max(1);
+        guard.active = Some(ActiveEventSink {
+            channel,
+            owner_label,
+            seq,
+        });
+        seq
+    }
+
+    fn detach_if_owner(&self, owner_label: &str, attach_id: Option<u64>) -> bool {
+        let mut guard = self.inner.lock().unwrap_or_else(|poison| poison.into_inner());
+        let matches = guard.active.as_ref().is_some_and(|active| {
+            active.owner_label == owner_label
+                && attach_id.is_none_or(|expected| active.seq == expected)
+        });
+        if matches {
+            guard.active = None;
         }
+        matches
     }
 
     fn current(&self) -> Option<Channel> {
-        self.inner.lock().ok().and_then(|guard| guard.clone())
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.active.as_ref().map(|active| active.channel.clone()))
     }
 
     fn clear_if_same(&self, failed: &Channel) {
         if let Ok(mut guard) = self.inner.lock()
-            && guard.as_ref().is_some_and(|active| active.id() == failed.id())
+            && guard
+                .active
+                .as_ref()
+                .is_some_and(|active| active.channel.id() == failed.id())
         {
-            *guard = None;
+            guard.active = None;
         }
     }
 
@@ -379,16 +473,49 @@ struct ManagedSession {
     framebuffer: Arc<Mutex<PendingFramebuffer>>,
     events: EventSink,
     snapshot: Arc<Mutex<SessionSnapshot>>,
+    delivery_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Clone, Default)]
 pub struct RemoteDesktopManager {
     sessions: Arc<Mutex<HashMap<String, ManagedSession>>>,
+    main_window_sink: Arc<StdMutex<Option<Channel>>>,
 }
 
 impl RemoteDesktopManager {
+    pub fn register_main_sink(&self, channel: Channel) {
+        let mut guard = self
+            .main_window_sink
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *guard = Some(channel);
+    }
+
+    pub fn relay_detached_message(
+        &self,
+        session_id: &str,
+        message: DetachedDesktopClientMessage,
+    ) -> Result<(), String> {
+        validate_detached_message(&message)?;
+        let channel = self
+            .main_window_sink
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+            .ok_or_else(|| "main window channel is not registered".to_owned())?;
+        let mut payload = serde_json::to_value(&message)
+            .map_err(|error| format!("failed to encode detached desktop message: {error}"))?;
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("sessionId".into(), serde_json::Value::String(session_id.into()));
+        }
+        channel
+            .send(InvokeResponseBody::Json(payload.to_string()))
+            .map_err(|_| "failed to deliver detached desktop message to main window".to_owned())
+    }
+
     pub async fn start(
         &self,
+        owner_label: &str,
         events: Channel,
         program: PathBuf,
         resolver: &dyn CredentialLookup,
@@ -504,8 +631,9 @@ impl RemoteDesktopManager {
         let capabilities = Arc::new(Mutex::new(None));
         let phase = Arc::new(Mutex::new(HelperSessionPhase::Starting));
         let framebuffer = Arc::new(Mutex::new(PendingFramebuffer::default()));
-        let event_sink = EventSink::new(events);
+        let (event_sink, attach_id) = EventSink::new(events, owner_label.to_owned());
         let snapshot = Arc::new(Mutex::new(SessionSnapshot::default()));
+        let delivery_lock = Arc::new(Mutex::new(()));
         self.sessions.lock().await.insert(
             session_id.clone(),
             ManagedSession {
@@ -522,6 +650,7 @@ impl RemoteDesktopManager {
                 framebuffer: Arc::clone(&framebuffer),
                 events: event_sink.clone(),
                 snapshot: Arc::clone(&snapshot),
+                delivery_lock: Arc::clone(&delivery_lock),
             },
         );
         let sessions = Arc::clone(&self.sessions);
@@ -539,6 +668,7 @@ impl RemoteDesktopManager {
             phase,
             framebuffer,
             snapshot,
+            delivery_lock,
         };
         tokio::spawn(read_helper_events(
             event_sink,
@@ -556,21 +686,34 @@ impl RemoteDesktopManager {
 
         Ok(RemoteDesktopConnectResponse {
             session_id,
+            attach_id,
             protocol: request.protocol,
             host: request.host,
         })
     }
 
-    pub async fn detach(&self, session_id: &str) -> Result<(), String> {
+    pub async fn detach(
+        &self,
+        session_id: &str,
+        owner_label: &str,
+        attach_id: Option<u64>,
+    ) -> Result<(), String> {
         let Some(session) = self.sessions.lock().await.get(session_id).cloned() else {
             return Ok(());
         };
-        session.events.replace(None);
-        session.framebuffer.lock().await.notified = false;
+        let _delivery = session.delivery_lock.lock().await;
+        if session.events.detach_if_owner(owner_label, attach_id) {
+            session.framebuffer.lock().await.notified = false;
+        }
         Ok(())
     }
 
-    pub async fn attach(&self, session_id: &str, events: Channel) -> Result<(), String> {
+    pub async fn attach(
+        &self,
+        session_id: &str,
+        owner_label: &str,
+        events: Channel,
+    ) -> Result<u64, String> {
         let session = self
             .sessions
             .lock()
@@ -578,10 +721,13 @@ impl RemoteDesktopManager {
             .get(session_id)
             .cloned()
             .ok_or_else(|| "remote desktop session was not found".to_owned())?;
+        // Hold delivery_lock across snapshot capture, sink swap, and replay so
+        // no helper event is dropped or delivered out of order.
+        let _delivery = session.delivery_lock.lock().await;
         let capabilities = session.capabilities.lock().await.clone();
         let snapshot = session.snapshot.lock().await.clone();
         let full_frame = session.framebuffer.lock().await.request_full();
-        session.events.replace(Some(events.clone()));
+        let attach_id = session.events.replace(events.clone(), owner_label.to_owned());
 
         let mut replay = Vec::new();
         if let Some(capabilities) = capabilities {
@@ -613,7 +759,7 @@ impl RemoteDesktopManager {
         {
             session.framebuffer.lock().await.notified = false;
         }
-        Ok(())
+        Ok(attach_id)
     }
 
     pub async fn send(&self, session_id: &str, command: HelperCommand) -> Result<(), String> {
@@ -912,6 +1058,7 @@ struct HelperReaderContext {
     phase: Arc<Mutex<HelperSessionPhase>>,
     framebuffer: Arc<Mutex<PendingFramebuffer>>,
     snapshot: Arc<Mutex<SessionSnapshot>>,
+    delivery_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -955,6 +1102,7 @@ async fn read_helper_events(
         phase,
         framebuffer,
         snapshot,
+        delivery_lock,
     } = context;
     let mut progress = HelperEventProgress::default();
     let mut deadline = Instant::now() + HELPER_HANDSHAKE_TIMEOUT;
@@ -968,6 +1116,7 @@ async fn read_helper_events(
             Ok(Some(frame)) => frame,
             Ok(None) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
+                    let _delivery = delivery_lock.lock().await;
                     let event = HelperEvent::State {
                         state: mobarust_remote_desktop::HelperState::Crashed,
                     };
@@ -978,6 +1127,7 @@ async fn read_helper_events(
             }
             Err(HelperFrameReadError::HandshakeTimeout) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
+                    let _delivery = delivery_lock.lock().await;
                     let diag = HelperEvent::Diagnostic {
                         level: mobarust_remote_desktop::DiagnosticLevel::Error,
                         message: "remote desktop helper handshake timed out".into(),
@@ -996,6 +1146,7 @@ async fn read_helper_events(
             }
             Err(HelperFrameReadError::Protocol) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
+                    let _delivery = delivery_lock.lock().await;
                     let diag = HelperEvent::Diagnostic {
                         level: mobarust_remote_desktop::DiagnosticLevel::Error,
                         message: "remote desktop helper protocol failed".into(),
@@ -1017,6 +1168,7 @@ async fn read_helper_events(
             Ok(event) => event,
             Err(_) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
+                    let _delivery = delivery_lock.lock().await;
                     let diag = HelperEvent::Diagnostic {
                         level: mobarust_remote_desktop::DiagnosticLevel::Error,
                         message: "remote desktop helper sent an invalid event".into(),
@@ -1038,6 +1190,7 @@ async fn read_helper_events(
             Ok(next_progress) => progress = next_progress,
             Err(message) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
+                    let _delivery = delivery_lock.lock().await;
                     let diag = HelperEvent::Diagnostic {
                         level: mobarust_remote_desktop::DiagnosticLevel::Error,
                         message: message.into(),
@@ -1055,6 +1208,7 @@ async fn read_helper_events(
                 break;
             }
         }
+        let _delivery = delivery_lock.lock().await;
         if let HelperEvent::Capabilities {
             capabilities: reported,
         } = &event
@@ -1124,6 +1278,7 @@ async fn read_helper_events(
             // explicit remote_desktop_stop or fatal helper events end it.
             events.send_event(event);
         }
+        drop(_delivery);
         if terminal_event {
             stop_requested.store(true, Ordering::Release);
             break;
@@ -2436,6 +2591,65 @@ mod tests {
             super::authorize_remote_desktop_caller("desktop-detached-not-a-uuid", Some("not-a-uuid"), false)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn authorize_detached_desktop_window_rejects_main_and_other_sessions() {
+        let id = "11111111-2222-3333-4444-555555555555";
+        let other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let label = format!("{}{id}", super::DETACHED_DESKTOP_PREFIX);
+
+        assert!(super::authorize_detached_desktop_window(&label, id).is_ok());
+        assert!(super::authorize_detached_desktop_window("main", id).is_err());
+        assert!(super::authorize_detached_desktop_window(&label, other).is_err());
+        assert!(super::authorize_detached_desktop_window(&format!("detached-{id}"), id).is_err());
+        assert!(
+            super::authorize_detached_desktop_window("desktop-detached-not-a-uuid", "not-a-uuid")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn detached_notice_validation_enforces_size_limit() {
+        let ok = super::DetachedDesktopClientMessage::Notice {
+            message: "x".repeat(super::MAX_DETACHED_NOTICE_BYTES),
+        };
+        let too_large = super::DetachedDesktopClientMessage::Notice {
+            message: "x".repeat(super::MAX_DETACHED_NOTICE_BYTES + 1),
+        };
+        assert!(super::validate_detached_message(&ok).is_ok());
+        assert!(super::validate_detached_message(&too_large).is_err());
+        assert!(super::validate_detached_message(&super::DetachedDesktopClientMessage::CancelFiles).is_ok());
+    }
+
+    #[test]
+    fn event_sink_detach_ignores_stale_owner_or_attach_id() {
+        let ch1 = super::Channel::new(|_| Ok(()));
+        let ch2 = super::Channel::new(|_| Ok(()));
+        let (sink, seq1) = super::EventSink::new(ch1, "main".into());
+        assert_eq!(seq1, 1);
+
+        // Stale detach from wrong window is ignored.
+        assert!(!sink.detach_if_owner("desktop-detached-11111111-2222-3333-4444-555555555555", Some(seq1)));
+        assert!(sink.current().is_some());
+
+        // New window attaches and takes ownership.
+        let label = "desktop-detached-11111111-2222-3333-4444-555555555555";
+        let seq2 = sink.replace(ch2, label.into());
+        assert_ne!(seq2, seq1);
+
+        // Late detach from main cannot clear detached window's channel.
+        assert!(!sink.detach_if_owner("main", Some(seq1)));
+        assert!(!sink.detach_if_owner("main", None));
+        assert!(sink.current().is_some());
+
+        // Stale seq from same window cannot clear current owner.
+        assert!(!sink.detach_if_owner(label, Some(seq1)));
+        assert!(sink.current().is_some());
+
+        // Matching owner and seq clears cleanly.
+        assert!(sink.detach_if_owner(label, Some(seq2)));
+        assert!(sink.current().is_none());
     }
 
     #[test]

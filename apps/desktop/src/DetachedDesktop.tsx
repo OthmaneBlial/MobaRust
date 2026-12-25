@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { DesktopPane } from "./DesktopPane";
 import {
   DETACHED_DESKTOP_INIT,
-  DETACHED_DESKTOP_MESSAGE,
   DETACHED_DESKTOP_OPTIONS,
   type DetachedDesktopInit,
   type DetachedDesktopMessage,
@@ -22,8 +22,8 @@ export function DetachedDesktop({ sessionId }: { sessionId: string }) {
   const [options, setOptions] = useState<DetachedDesktopOptions | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const send = useCallback((message: DetachedDesktopMessage, workspaceId?: string) => {
-    void emitTo("main", DETACHED_DESKTOP_MESSAGE, { ...message, workspaceId, sessionId });
+  const send = useCallback((message: DetachedDesktopMessage) => {
+    void invoke("remote_desktop_window_message", { sessionId, message }).catch(() => undefined);
   }, [sessionId]);
 
   useEffect(() => {
@@ -58,7 +58,6 @@ export function DetachedDesktop({ sessionId }: { sessionId: string }) {
     };
   }, [send, sessionId]);
 
-  const workspaceId = init?.workspaceId;
   const activeOptions = options ?? init?.options;
 
   return <main className={`app-shell detached-window ${lookClass(activeOptions?.look ?? { colorTheme: "dark", highContrast: false })}`}>
@@ -69,7 +68,7 @@ export function DetachedDesktop({ sessionId }: { sessionId: string }) {
         type="button"
         className="outline-button"
         title={t("Return this remote desktop to the main window. The session keeps running.")}
-        onClick={() => send({ kind: "attach" }, workspaceId)}
+        onClick={() => send({ kind: "attach" })}
       >{t("Bring back")}</button>
     </header>
     {activeOptions?.environment && <EnvironmentStrip environment={activeOptions.environment} place={activeOptions.place} />}
@@ -89,13 +88,13 @@ export function DetachedDesktop({ sessionId }: { sessionId: string }) {
           onLearned={noop}
           onNotice={(message) => {
             setError(message);
-            send({ kind: "notice", message }, init.workspaceId);
+            send({ kind: "notice", message });
           }}
-          onRequestSendFiles={() => send({ kind: "sendFiles" }, init.workspaceId)}
-          onRequestSaveFiles={() => send({ kind: "saveFiles" }, init.workspaceId)}
-          onRequestCancelFiles={() => send({ kind: "cancelFiles" }, init.workspaceId)}
-          onRequestSystemClient={() => send({ kind: "openOutside" }, init.workspaceId)}
-          onNeedsMainWindow={() => send({ kind: "needsMainWindow" }, init.workspaceId)}
+          onRequestSendFiles={() => send({ kind: "sendFiles" })}
+          onRequestSaveFiles={() => send({ kind: "saveFiles" })}
+          onRequestCancelFiles={() => send({ kind: "cancelFiles" })}
+          onRequestSystemClient={() => send({ kind: "openOutside" })}
+          onNeedsMainWindow={() => send({ kind: "needsMainWindow" })}
         />
       ) : (
         <p className="web-waiting" role="status">{t("Attaching remote desktop…")}</p>

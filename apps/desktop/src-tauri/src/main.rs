@@ -361,7 +361,9 @@ async fn remote_desktop_start(
 ) -> Result<RemoteDesktopConnectResponse, String> {
     remote_desktop::authorize_remote_desktop_caller(window.label(), None, true)?;
     let program = helper_program(&app, request.protocol)?;
-    manager.start(on_event, program, &*resolver, request).await
+    manager
+        .start(window.label(), on_event, program, &*resolver, request)
+        .await
 }
 
 #[tauri::command]
@@ -370,9 +372,9 @@ async fn remote_desktop_attach(
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     on_event: tauri::ipc::Channel,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
-    manager.attach(&session_id, on_event).await
+    manager.attach(&session_id, window.label(), on_event).await
 }
 
 #[tauri::command]
@@ -380,9 +382,32 @@ async fn remote_desktop_detach(
     window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
+    attach_id: Option<u64>,
 ) -> Result<(), String> {
     remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
-    manager.detach(&session_id).await
+    manager.detach(&session_id, window.label(), attach_id).await
+}
+
+#[tauri::command]
+fn remote_desktop_register_main_sink(
+    window: tauri::Window,
+    manager: State<'_, RemoteDesktopManager>,
+    on_message: tauri::ipc::Channel,
+) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), None, true)?;
+    manager.register_main_sink(on_message);
+    Ok(())
+}
+
+#[tauri::command]
+fn remote_desktop_window_message(
+    window: tauri::Window,
+    manager: State<'_, RemoteDesktopManager>,
+    session_id: String,
+    message: remote_desktop::DetachedDesktopClientMessage,
+) -> Result<(), String> {
+    remote_desktop::authorize_detached_desktop_window(window.label(), &session_id)?;
+    manager.relay_detached_message(&session_id, message)
 }
 
 #[tauri::command]
@@ -3565,6 +3590,8 @@ fn main() {
             remote_desktop_start,
             remote_desktop_attach,
             remote_desktop_detach,
+            remote_desktop_register_main_sink,
+            remote_desktop_window_message,
             remote_desktop_framebuffer,
             remote_desktop_key,
             remote_desktop_pointer,

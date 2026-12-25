@@ -309,12 +309,14 @@ export function DesktopPane({
 
     const id = `desktop-${crypto.randomUUID()}`;
     const { through } = chosen;
+    let attachSeq: number | null = null;
     void (async () => {
       if (attachSessionId && round === 0) {
         session.current = attachSessionId;
         callbacks.current.onNativeTerminalId(workspaceId, attachSessionId);
-        await invoke("remote_desktop_attach", { sessionId: attachSessionId, onEvent: events });
-        if (ended) return void invoke("remote_desktop_detach", { sessionId: attachSessionId }).catch(() => undefined);
+        const seq = await invoke<number>("remote_desktop_attach", { sessionId: attachSessionId, onEvent: events });
+        attachSeq = seq;
+        if (ended) return void invoke("remote_desktop_detach", { sessionId: attachSessionId, attachId: seq }).catch(() => undefined);
         frames.refresh();
         resize();
         return;
@@ -329,7 +331,7 @@ export function DesktopPane({
       const size = measure();
       // A VNC server hears about the size only later.
       if (protocol === "rdp" && !chosen.fixed_size) asked = JSON.stringify(size);
-      const { sessionId } = await invoke<{ sessionId: string }>("remote_desktop_start", {
+      const { sessionId, attachId } = await invoke<{ sessionId: string; attachId: number }>("remote_desktop_start", {
         request: {
           ...target,
           ...!chosen.fixed_size && size && { width: size.width, height: size.height },
@@ -342,6 +344,7 @@ export function DesktopPane({
         onEvent: events,
       });
       if (ended) return void invoke("remote_desktop_stop", { sessionId }).catch(() => undefined);
+      attachSeq = attachId;
       session.current = sessionId;
       callbacks.current.onNativeTerminalId(workspaceId, sessionId);
       frames.refresh();
@@ -361,12 +364,13 @@ export function DesktopPane({
       const preserve = detached || Boolean(keepAlive?.current);
       if (session.current) {
         if (preserve) {
-          void invoke("remote_desktop_detach", { sessionId: session.current }).catch(() => undefined);
+          void invoke("remote_desktop_detach", { sessionId: session.current, attachId: attachSeq ?? undefined }).catch(() => undefined);
         } else {
           void invoke("remote_desktop_stop", { sessionId: session.current }).catch(() => undefined);
         }
       }
       session.current = null;
+      attachSeq = null;
       tunnelPort.current = undefined;
       if (!preserve) {
         callbacks.current.onNativeTerminalId(workspaceId, null);
