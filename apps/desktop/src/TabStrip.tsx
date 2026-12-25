@@ -163,14 +163,16 @@ export function TabStrip({ tabs, selectedId, unseen, options, lookOf, recent, on
       </div>;
     })}</div>
     <div className="terminal-tab-tools">
-      {detachedTabs.length > 0 && (
-        <button
+      {detachedTabs.length > 0 && (() => {
+        const poppedLabel = tn(detachedTabs.length, "{n} popped out", "{n} popped out");
+        return <button
           ref={poppedBtnRef}
           type="button"
           className="terminal-popped-pill"
+          aria-label={poppedLabel}
           aria-haspopup="dialog"
           aria-expanded={poppedPos !== null}
-          title={t("Popped-out windows")}
+          title={poppedLabel}
           onClick={() => {
             const bounds = poppedBtnRef.current?.getBoundingClientRect();
             setMenu(null);
@@ -178,9 +180,9 @@ export function TabStrip({ tabs, selectedId, unseen, options, lookOf, recent, on
           }}
         >
           <ExternalLink size={12} aria-hidden="true" />
-          <span>{tn(detachedTabs.length, "{n} popped out", "{n} popped out")}</span>
-        </button>
-      )}
+          <span>{detachedTabs.length}</span>
+        </button>;
+      })()}
       {overflows && <button type="button" aria-label={t("All {count} tabs", { count: tabs.length })} title={t("All {count} tabs", { count: tabs.length })} aria-haspopup="menu" aria-expanded={menu?.kind === "all"} onClick={(event) => open("all", event.currentTarget)}><List size={14} /></button>}
       <button type="button" className="terminal-new-tab" aria-label={t("New terminal tab")} title={options.plus === "shell" ? t("New terminal tab") : t("New tab: {value}", { value: NEW_TAB_CHOICES[options.plus] })} onClick={onNew}><Plus size={14} /></button>
       <button type="button" className="terminal-new-menu" aria-label={t("Choose what to open")} title={t("Choose what to open")} aria-haspopup="menu" aria-expanded={menu !== null && menu.kind !== "all"} onClick={(event) => open("new", event.currentTarget)}><ChevronDown size={12} /></button>

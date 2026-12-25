@@ -1203,7 +1203,7 @@ label small { font-size: 11px; }
 .terminal-tab-tools .terminal-new-menu { width: 18px; }
 .terminal-tab-tools button:hover, .terminal-tab-tools button[aria-expanded="true"] { color: var(--text); background: var(--panel-soft); }
 .terminal-tab-tools button:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
-.terminal-tab-tools .terminal-popped-pill { display: inline-flex; align-items: center; gap: 5px; width: auto; height: 24px; margin-inline-end: 4px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent); border-radius: 6px; background: var(--amber-soft); color: var(--amber); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.terminal-tab-tools .terminal-popped-pill { display: inline-flex; align-items: center; gap: 4px; width: auto; height: 24px; margin-inline-end: 4px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent); border-radius: 6px; background: var(--amber-soft); color: var(--amber); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .terminal-tab-tools .terminal-popped-pill:hover, .terminal-tab-tools .terminal-popped-pill[aria-expanded="true"] { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
 .popped-popover { position: fixed; z-index: 40; min-width: 260px; max-width: 360px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-raised); box-shadow: 0 12px 32px rgba(0, 0, 0, .28); }
 .popped-popover-title { padding: 4px 8px 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
