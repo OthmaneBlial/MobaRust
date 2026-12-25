@@ -2599,5 +2599,21 @@
  "Keystroke": "Tecla",
  "Serial number": "Número de serie",
  "Broadcast address": "Dirección de difusión",
- "Switch terminal": "Cambiar de terminal"
+ "Switch terminal": "Cambiar de terminal",
+ "Return this remote desktop to the main window. The session keeps running.": "Devolver este escritorio remoto a la ventana principal. La sesión sigue ejecutándose.",
+ "Attaching remote desktop…": "Conectando el escritorio remoto…",
+ "The remote desktop window could not be opened: {message}": "No se pudo abrir la ventana del escritorio remoto: {message}",
+ "Bring remote desktop back to this window": "Devolver el escritorio remoto a esta ventana",
+ "Move remote desktop to its own window": "Mover el escritorio remoto a su propia ventana",
+ "Popped-out windows": "Ventanas separadas",
+ "In own window": "En su propia ventana",
+ "Dock": "Acoplar",
+ "Close session": "Cerrar sesión",
+ "All open sessions are in separate windows": "Todas las sesiones abiertas están en ventanas separadas",
+ "Pick one to focus or bring back, or open a new tab here.": "Elige una para enfocarla o devolverla, o abre una nueva pestaña aquí.",
+ "{n} popped out": {
+  "one": "{n} separada",
+  "many": "{n} separadas",
+  "other": "{n} separadas"
+ }
 }

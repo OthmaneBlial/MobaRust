@@ -52,6 +52,7 @@ import { showSavedPassword } from "./credentials";
 import { RemoteMonitorView, type MonitoredTerminal } from "./RemoteMonitor";
 import type { MonitoringServer } from "./MonitoringServers";
 import { copyText, readClipboardText } from "./clipboard";
+import { DetachedDesktopWindows, type DetachedDesktopMessage, type DetachedDesktopOptions } from "./detached-desktop";
 import { DetachedWindows, type DetachedMessage, type DetachedOptions } from "./detached-windows";
 import { dropHitsPanel } from "./transfer-input";
 import { useFileActions } from "./file-copy";
@@ -108,7 +109,7 @@ import { type ConnectionTarget, type FtpConnectRequest, type QuickConnectPreset,
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
 import { serialFrom } from "./serial";
-import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, nativeTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, isDetachedTab, nativeTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -687,7 +688,13 @@ function App() {
     );
   }, []);
 
+  const focusDetachedRef = useRef<(id: string) => void>(() => undefined);
   const showTerminalTab = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((item) => item.id === id);
+    if (tab && isDetachedTab(tab)) {
+      focusDetachedRef.current(id);
+      return;
+    }
     const targets = broadcastTargetsRef.current;
     const shown = layoutTerminalIds(tabLayoutsRef.current.shown);
     if (targets && (targets.includes(id) || (shown.includes(id) && targets.every((target) => shown.includes(target))))) {
@@ -751,8 +758,11 @@ function App() {
     };
   }, [setTerminalLayout]);
 
+  const attachedTabs = useMemo(() => terminalTabs.filter((terminal) => !isDetachedTab(terminal)), [terminalTabs]);
+  const detachedTabs = useMemo(() => terminalTabs.filter(isDetachedTab), [terminalTabs]);
   const focusedTerminalId = activeBroadcastTargets ? broadcastFocusId : activeTerminalId;
-  const activeTerminal = terminalTabs.find((terminal) => terminal.id === focusedTerminalId) ?? terminalTabs[0];
+  const focusedTab = terminalTabs.find((terminal) => terminal.id === focusedTerminalId);
+  const activeTerminal = (focusedTab && (!isDetachedTab(focusedTab) || activeBroadcastTargets?.includes(focusedTab.id)) ? focusedTab : undefined) ?? attachedTabs[0];
   const shownTabs = [...(activeBroadcastTargets ?? layoutTerminalIds(terminalLayout)), ...terminalTabs.filter((terminal) => terminal.detached).map((terminal) => terminal.id)].join(" ");
   useEffect(() => unseenOutput.show(shownTabs.split(" ")), [shownTabs, unseenOutput]);
   const selectedTerminalId = activeTerminal?.id ?? "";
@@ -806,6 +816,109 @@ function App() {
     place: placeOf(terminal),
   }), [behaviorOf, environmentOfTab, look, minimumContrastRatio, settings.appearance.fontSize, settings.keyboard.searchTerminal, settings.terminal, terminalAppearance.font, terminalFont, themeOf]);
   const detachedWindowsRef = useRef<DetachedWindows | null>(null);
+  const detachedDesktopWindowsRef = useRef<DetachedDesktopWindows | null>(null);
+  const desktopKeepAliveRefs = useRef(new Map<string, { current: boolean }>());
+  const desktopAttachSessionIdsRef = useRef(new Map<string, string>());
+  const desktopTunnelsRef = useRef(new Map<string, { id: string; port: number }>());
+  const getDesktopKeepAliveRef = useCallback((id: string) => {
+    let ref = desktopKeepAliveRefs.current.get(id);
+    if (!ref) {
+      ref = { current: false };
+      desktopKeepAliveRefs.current.set(id, ref);
+    }
+    return ref;
+  }, []);
+  const handleDesktopTunnelChange = useCallback((workspaceId: string, tunnel: { id: string; port: number } | null) => {
+    if (tunnel) desktopTunnelsRef.current.set(workspaceId, tunnel);
+    else desktopTunnelsRef.current.delete(workspaceId);
+  }, []);
+  const detachedDesktopOptions = useCallback((terminal: WorkspaceTerminal): DetachedDesktopOptions | null => {
+    if (terminal.reopen?.kind !== "desktop") return null;
+    return {
+      label: terminal.label,
+      look,
+      environment: environmentOfTab(terminal),
+      place: placeOf(terminal),
+      request: terminal.reopen.request,
+      desktopOptions: terminal.reopen.options,
+    };
+  }, [environmentOfTab, look]);
+  const desktopProxyRef = useRef({
+    stopTunnel: (id: string) => tunnels.stopSaved(id),
+    onMessage: (() => undefined) as (workspaceId: string, sessionId: string, message: Exclude<DetachedDesktopMessage, { kind: "ready" } | { kind: "attach" }>) => void,
+  });
+  useEffect(() => {
+    desktopProxyRef.current = {
+      stopTunnel: (id: string) => tunnels.stopSaved(id),
+      onMessage: (workspaceId, sessionId, message) => {
+        const tab = terminalTabsRef.current.find((item) => item.id === workspaceId);
+        if (message.kind === "notice") {
+          setSessionNotice(message.message);
+          return;
+        }
+        if (message.kind === "needsMainWindow") {
+          detachedDesktopWindowsRef.current?.close(workspaceId);
+          return;
+        }
+        if (message.kind === "cancelFiles") {
+          void invoke("remote_desktop_save_files", { sessionId, folder: null }).catch(() => undefined);
+          return;
+        }
+        if (message.kind === "sendFiles") {
+          void invoke<string[]>("local_pick_upload_paths", { kind: "files" }).then((paths) => {
+            if (!paths.length) return;
+            return invoke("remote_desktop_offer_files", { sessionId, paths }).then(() => {
+              setSessionNotice(tn(paths.length, "The file is ready. Paste in a folder of the remote computer.", "{n} files are ready. Paste in a folder of the remote computer."));
+            });
+          }).catch((error) => setSessionNotice(error instanceof Error ? error.message : String(error)));
+          return;
+        }
+        if (message.kind === "saveFiles") {
+          void invoke<string | null>("local_pick_folder", { title: t("Save the remote files in") }).then((folder) => {
+            if (folder) return invoke("remote_desktop_save_files", { sessionId, folder });
+          }).catch((error) => setSessionNotice(error instanceof Error ? error.message : String(error)));
+          return;
+        }
+        if (message.kind === "openOutside" && tab?.reopen?.kind === "desktop") {
+          const { request, options } = tab.reopen;
+          const tunnel = desktopTunnelsRef.current.get(workspaceId);
+          if (options.through && !tunnel?.port) {
+            setSessionNotice(t("Connect first. The other program goes through the SSH session of this tab."));
+            return;
+          }
+          void invoke("remote_desktop_system_client", {
+            request: {
+              ...request,
+              trustedCertificate: options.trusted_certificate,
+              keyboardLayout: options.keyboard_layout,
+              viewOnly: options.view_only,
+              tunnelPort: tunnel?.port,
+            },
+          }).catch((error) => setSessionNotice(error instanceof Error ? error.message : String(error)));
+        }
+      },
+    };
+  });
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const windows = new DetachedDesktopWindows({
+      onMessage: (workspaceId, sessionId, message) => desktopProxyRef.current.onMessage(workspaceId, sessionId, message),
+      onAttach: (workspaceId, sessionId) => {
+        getDesktopKeepAliveRef(workspaceId).current = false;
+        desktopAttachSessionIdsRef.current.set(workspaceId, sessionId);
+        setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id === workspaceId ? { ...terminal, detachedDesktop: undefined } : terminal));
+        changeLayouts((current) => showTab(current, workspaceId));
+        activeTerminalIdRef.current = workspaceId;
+        setActiveTerminalId(workspaceId);
+      },
+      onError: (workspaceId, message) => {
+        getDesktopKeepAliveRef(workspaceId).current = false;
+        setConnectionError(t("The remote desktop window could not be opened: {message}", { message }));
+      },
+    });
+    detachedDesktopWindowsRef.current = windows;
+    return () => windows.dispose();
+  }, [changeLayouts, getDesktopKeepAliveRef]);
   const detachedActionsRef = useRef({ detachedOptions, onMessage: (() => undefined) as (id: string, message: DetachedMessage) => void });
   useEffect(() => {
     if (!IS_TAURI) return;
@@ -818,31 +931,104 @@ function App() {
       onMessage: (id, message) => detachedActionsRef.current.onMessage(id, message),
       onAttach: (id) => {
         setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id === id ? { ...terminal, detached: undefined } : terminal));
-        window.requestAnimationFrame(() => requestTerminalFocus(selectedTerminalIdRef.current));
+        changeLayouts((current) => showTab(current, id));
+        activeTerminalIdRef.current = id;
+        setActiveTerminalId(id);
+        window.requestAnimationFrame(() => requestTerminalFocus(id));
       },
       onError: (_id, message) => setConnectionError(t("The terminal window could not be opened: {message}", { message })),
     });
     detachedWindowsRef.current = windows;
     return () => windows.dispose();
-  }, [requestTerminalFocus]);
+  }, [changeLayouts, requestTerminalFocus]);
   useEffect(() => {
     const windows = detachedWindowsRef.current;
-    if (!windows) return;
-    windows.keepOnly(new Set(terminalTabs.map((terminal) => terminal.id)));
-    for (const terminal of terminalTabs) if (terminal.detached) windows.update(terminal.id, detachedOptions(terminal));
-  }, [detachedOptions, terminalTabs]);
+    if (windows) {
+      windows.keepOnly(new Set(terminalTabs.map((terminal) => terminal.id)));
+      for (const terminal of terminalTabs) if (terminal.detached) windows.update(terminal.id, detachedOptions(terminal));
+    }
+    const desktopWindows = detachedDesktopWindowsRef.current;
+    if (desktopWindows) {
+      desktopWindows.keepOnly(new Set(terminalTabs.map((terminal) => terminal.id)));
+      for (const terminal of terminalTabs) {
+        if (!terminal.detachedDesktop) continue;
+        const options = detachedDesktopOptions(terminal);
+        if (options) desktopWindows.update(terminal.id, options);
+      }
+    }
+  }, [detachedDesktopOptions, detachedOptions, terminalTabs]);
   const detachTerminal = useCallback((id: string) => {
     const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
     const terminal = terminalInstancesRef.current.get(id)?.terminal;
     if (!tab || !terminal || !detachedWindowsRef.current) return;
+    const wasDetached = Boolean(tab.detached);
     detachedWindowsRef.current.open(id, tab.label);
+    if (wasDetached) return;
+    const nextAttached = terminalTabsRef.current.find((item) => item.id !== id && !isDetachedTab(item))?.id ?? "";
     setTerminalTabs((tabs) => tabs.map((item) => item.id === id && !item.detached ? { ...item, detached: { cols: terminal.cols, rows: terminal.rows } } : item));
+    if (!broadcastTargetsRef.current?.includes(id)) {
+      changeLayouts((current) => removeTab(current, id, nextAttached));
+      if (activeTerminalIdRef.current === id) {
+        activeTerminalIdRef.current = nextAttached;
+        setActiveTerminalId(nextAttached);
+        if (nextAttached) window.requestAnimationFrame(() => requestTerminalFocus(nextAttached));
+      }
+    }
+  }, [changeLayouts, requestTerminalFocus]);
+  const desktopSessionIdOf = useCallback((terminal: WorkspaceTerminal | undefined) => (
+    terminal ? (terminal.detachedDesktop?.sessionId ?? nativeTerminalIdsRef.current.get(terminal.id) ?? terminal.remoteSessionId) : null
+  ), []);
+  const canDetachDesktop = useCallback((terminal: WorkspaceTerminal | undefined) => (
+    Boolean(terminal?.reopen?.kind === "desktop" && desktopSessionIdOf(terminal) && (terminal.status === "connected" || terminal.detachedDesktop))
+  ), [desktopSessionIdOf]);
+  const detachDesktop = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
+    if (!tab || tab.reopen?.kind !== "desktop" || !detachedDesktopWindowsRef.current) return;
+    const sessionId = desktopSessionIdOf(tab);
+    if (!sessionId) return;
+    const options = detachedDesktopOptions(tab);
+    if (!options) return;
+    if (tab.detachedDesktop) {
+      detachedDesktopWindowsRef.current.open(id, sessionId, options);
+      return;
+    }
+    const nextAttached = terminalTabsRef.current.find((item) => item.id !== id && !isDetachedTab(item))?.id ?? "";
+    getDesktopKeepAliveRef(id).current = true;
+    desktopAttachSessionIdsRef.current.delete(id);
+    detachedDesktopWindowsRef.current.open(id, sessionId, options);
+    setTerminalTabs((tabs) => tabs.map((item) => item.id === id && !item.detachedDesktop ? { ...item, detachedDesktop: { sessionId } } : item));
+    changeLayouts((current) => removeTab(current, id, nextAttached));
+    if (activeTerminalIdRef.current === id) {
+      activeTerminalIdRef.current = nextAttached;
+      setActiveTerminalId(nextAttached);
+      if (nextAttached) window.requestAnimationFrame(() => requestTerminalFocus(nextAttached));
+    }
+  }, [changeLayouts, desktopSessionIdOf, detachedDesktopOptions, getDesktopKeepAliveRef, requestTerminalFocus]);
+  const focusDetachedWindow = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((item) => item.id === id);
+    if (!tab) return;
+    if (tab.detachedDesktop) detachDesktop(id);
+    else if (tab.detached) detachTerminal(id);
+  }, [detachDesktop, detachTerminal]);
+  useEffect(() => { focusDetachedRef.current = focusDetachedWindow; }, [focusDetachedWindow]);
+  const attachDetachedWindow = useCallback((id: string) => {
+    const tab = terminalTabsRef.current.find((item) => item.id === id);
+    if (!tab) return;
+    if (tab.detachedDesktop) detachedDesktopWindowsRef.current?.close(id);
+    else if (tab.detached) detachedWindowsRef.current?.close(id);
   }, []);
 
   useEffect(() => document.querySelector(".terminal-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [selectedTerminalId]);
 
   const toggleDetached = (id: string) => {
-    if (terminalTabsRef.current.some((terminal) => terminal.id === id && terminal.detached)) detachedWindowsRef.current?.close(id);
+    const tab = terminalTabsRef.current.find((terminal) => terminal.id === id);
+    if (!tab) return;
+    if (tab.reopen?.kind === "desktop") {
+      if (tab.detachedDesktop) detachedDesktopWindowsRef.current?.close(id);
+      else detachDesktop(id);
+      return;
+    }
+    if (tab.detached) detachedWindowsRef.current?.close(id);
     else detachTerminal(id);
   };
 
@@ -1349,22 +1535,32 @@ function App() {
     if (firstIndex < 0) return;
     for (const tab of tabs) {
       if (!leaving.has(tab.id)) continue;
+      if (tab.detachedDesktop) {
+        detachedDesktopWindowsRef.current?.close(tab.id, false);
+        void invoke("remote_desktop_stop", { sessionId: tab.detachedDesktop.sessionId }).catch(() => undefined);
+        const tunnel = desktopTunnelsRef.current.get(tab.id);
+        if (tunnel) desktopProxyRef.current.stopTunnel(tunnel.id);
+      }
+      desktopKeepAliveRefs.current.delete(tab.id);
+      desktopAttachSessionIdsRef.current.delete(tab.id);
+      desktopTunnelsRef.current.delete(tab.id);
       rememberClosed(tab);
       forgetTerminal(tab.id);
     }
     const remaining = tabs.filter(({ id }) => !leaving.has(id));
     terminalTabsRef.current = remaining;
     setTerminalTabs(remaining);
-    const neighbor = remaining[Math.min(firstIndex, remaining.length - 1)]?.id ?? "";
+    const remainingAttached = remaining.filter((tab) => !isDetachedTab(tab));
+    const neighbor = remainingAttached[Math.min(firstIndex, remainingAttached.length - 1)]?.id ?? "";
     changeLayouts((current) => ids.reduce((layouts, id) => removeTab(layouts, id, neighbor), current));
     let nextId = activeTerminalIdRef.current;
     if (leaving.has(nextId)) {
       const shown = layoutTerminalIds(tabLayoutsRef.current.shown);
-      nextId = shown.includes(neighbor) ? neighbor : shown[0];
+      nextId = shown.includes(neighbor) ? neighbor : (shown.find((id) => remainingAttached.some((tab) => tab.id === id)) ?? "");
       activeTerminalIdRef.current = nextId;
       setActiveTerminalId(nextId);
     }
-    window.requestAnimationFrame(() => requestTerminalFocus(nextId));
+    if (nextId) window.requestAnimationFrame(() => requestTerminalFocus(nextId));
   }, [changeLayouts, forgetTerminal, rememberClosed, requestTerminalFocus]);
   const closeTerminal = useCallback((workspaceId: string) => dropTerminals([workspaceId]), [dropTerminals]);
   closeTerminalRef.current = closeTerminal;
@@ -1399,13 +1595,13 @@ function App() {
   }, [askBeforeClosing, dropTerminals, requestTerminalFocus]);
 
   const cycleTerminal = useCallback((direction: 1 | -1) => {
-    if (terminalTabs.length < 2) return;
-    const index = Math.max(0, terminalTabs.findIndex((terminal) => terminal.id === selectedTerminalId));
-    const nextIndex = (index + direction + terminalTabs.length) % terminalTabs.length;
-    const nextId = terminalTabs[nextIndex].id;
+    if (attachedTabs.length < 2) return;
+    const index = Math.max(0, attachedTabs.findIndex((terminal) => terminal.id === selectedTerminalId));
+    const nextIndex = (index + direction + attachedTabs.length) % attachedTabs.length;
+    const nextId = attachedTabs[nextIndex].id;
     showTerminalTab(nextId);
     window.requestAnimationFrame(() => requestTerminalFocus(nextId));
-  }, [requestTerminalFocus, selectedTerminalId, showTerminalTab, terminalTabs]);
+  }, [attachedTabs, requestTerminalFocus, selectedTerminalId, showTerminalTab]);
 
   const handleWorkspaceTabKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
     const tabs = Array.from(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
@@ -4157,13 +4353,13 @@ function App() {
       { label: t("Reopen closed tab"), hint: formatShortcut("Mod+Shift+T"), disabled: closedTabs.length === 0, onSelect: () => reopenClosedTerminal() },
       ...(IS_TAURI && terminal?.unsaved ? [{ label: t("Save this session…"), separated: true, onSelect: () => void saveOpenTab(id) }] : []),
       { label: t("Rename tab…"), hint: formatShortcut("Mod+Shift+R"), separated: !terminal?.unsaved, onSelect: () => void renameTerminal(id) },
-      ...(IS_TAURI && instance ? [{ label: terminal?.detached ? t("Bring back to this window") : t("Move to its own window"), onSelect: () => toggleDetached(id) }] : []),
+      ...(IS_TAURI && (instance || canDetachDesktop(terminal)) ? [{ label: (terminal?.detached || terminal?.detachedDesktop) ? t("Bring back to this window") : t("Move to its own window"), onSelect: () => toggleDetached(id) }] : []),
       { label: t("Put beside another tab…"), disabled: terminalTabs.length - neighbors.length < 2, onSelect: () => setTabMenu({ id, x: tabMenu?.x ?? 0, y: tabMenu?.y ?? 0, choose: "beside" }) },
       ...(neighbors.length > 0 ? [{ label: t("Move to its own tab"), onSelect: () => separatePane(id) }] : []),
       { label: t("Pin tab"), checked: terminal?.pinned ?? false, onSelect: () => setTerminalTabs((tabs) => pinTab(tabs, id, !terminal?.pinned)) },
       { label: t("Color of the tab…"), onSelect: () => setTabMenu({ id, x: tabMenu?.x ?? 0, y: tabMenu?.y ?? 0, choose: "color" }) },
-      { label: t("Move tab left"), hint: formatShortcut("Ctrl+Shift+PageUp"), disabled: terminalTabs[0]?.id === id, onSelect: () => moveTerminal(id, -1) },
-      { label: t("Move tab right"), hint: formatShortcut("Ctrl+Shift+PageDown"), disabled: terminalTabs[terminalTabs.length - 1]?.id === id, onSelect: () => moveTerminal(id, 1) },
+      { label: t("Move tab left"), hint: formatShortcut("Ctrl+Shift+PageUp"), disabled: attachedTabs[0]?.id === id, onSelect: () => moveTerminal(id, -1) },
+      { label: t("Move tab right"), hint: formatShortcut("Ctrl+Shift+PageDown"), disabled: attachedTabs[attachedTabs.length - 1]?.id === id, onSelect: () => moveTerminal(id, 1) },
       { label: terminal?.cold ? t("Connect") : t("Reconnect / restart"), separated: true, onSelect: () => void reconnectTerminal(id) },
       ...(terminal?.remoteProtocol === "ssh" && terminal.remoteSessionId && terminal.reopen?.kind === "ssh" ? [{ label: t("New shell on this connection"), onSelect: () => openSharedShell(id) }] : []),
       ...(IS_TAURI && instance ? terminalOutputItems(id) : []),
@@ -4334,9 +4530,9 @@ function App() {
                   <div className="terminal-toolbar">
                     <TabStrip tabs={terminalTabs} selectedId={selectedTerminalId} unseen={unseenTabs} options={tabOptions} lookOf={lookOfTab} recent={recentSessions}
                       onOptions={(options) => { setTabOptions(options); writeTabOptions(options); }} onShow={showTerminalTab} onClose={(id) => void requestClose([id])} onMenu={(id, x, y) => setTabMenu({ id, x, y })} onDrop={dropTab}
-                      onNew={openNewTab} onNewShell={startExplicitShell} onNewConnection={() => setQuickConnect({})} />
+                      onNew={openNewTab} onNewShell={startExplicitShell} onNewConnection={() => setQuickConnect({})} onFocusDetached={focusDetachedWindow} onAttachDetached={attachDetachedWindow} />
                   <div className="terminal-toolbar-actions">{hasSshSession && !focusMode && !broadcastEnabled && <button type="button" className="sftp-dock-toggle" aria-label={t("Files beside terminal")} aria-pressed={sftpDockOpen} title={t("Files beside terminal")} onClick={toggleSftpDock}><FolderOpen size={14} /> {t("Files")}</button>}<button type="button" className={`terminal-broadcast-button ${broadcastEnabled ? "active" : ""}`} aria-label={t("Broadcast: type in several terminals at once")} title={t("Type in several terminals at once")} onClick={() => { stopBroadcast(); setBroadcastOpen(true); }}><Radio size={14} /> {activeBroadcastTargets ? tn(activeBroadcastTargets.length, "{n} target", "{n} targets") : t("Broadcast")}</button><button type="button" aria-label={t("Split terminal right")} title={t("Split right")} onClick={() => openSplit("right")}><PanelRight size={14} /></button><button type="button" aria-label={t("Split terminal down")} title={t("Split down")} onClick={() => openSplit("down")}><PanelBottom size={14} /></button><button type="button" aria-label={focusMode ? t("Exit focus mode") : t("Maximize terminal")} aria-pressed={focusMode} title={`${focusMode ? t("Restore layout") : t("Maximize terminal")} (${formatShortcut("Mod+Shift+Enter")})`} onClick={() => setFocusMode((current) => !current)}>{focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button><MenuButton label={t("More terminal actions")} items={[
-                    ...(IS_TAURI ? [{ label: activeTerminal?.detached ? t("Bring back to this window") : t("Move to its own window"), disabled: isDesktopTab || !activeTerminal, onSelect: () => toggleDetached(selectedTerminalId) }] : []),
+                    ...(IS_TAURI ? [{ label: (activeTerminal?.detached || activeTerminal?.detachedDesktop) ? t("Bring back to this window") : t("Move to its own window"), disabled: !activeTerminal || (isDesktopTab && !canDetachDesktop(activeTerminal)), onSelect: () => toggleDetached(selectedTerminalId) }] : []),
                     { label: t("Find in terminal"), hint: formatShortcut(terminalShortcut(settings.keyboard.searchTerminal)), disabled: isDesktopTab, onSelect: () => setTerminalSearchOpen(true) },
                     { label: t("Command history…"), hint: formatShortcut("Mod+Shift+H"), disabled: isDesktopTab, onSelect: () => setHistoryOpen(true) },
                     { label: t("Copy selection"), hint: clipboardShortcut("C"), disabled: isDesktopTab, onSelect: () => void copyTerminalSelection() },
@@ -4371,15 +4567,31 @@ function App() {
                     <ul>{groupRun.items.map((item) => <li key={item.id} className={`group-run-${item.status}`} title={item.error?.message}><span className={`terminal-tab-dot terminal-tab-dot-${item.status === "connected" ? "connected" : item.status === "failed" ? "error" : item.status === "connecting" ? "starting" : "closed"}`} />{item.name}{item.status !== "connected" && <small>{groupStatus(item.status)}</small>}</li>)}</ul>
                   </div>}
                   <div className="terminal-workspace-content">
-                    {terminalTabs.length === 0 && <div className="terminal-empty">
+                    {attachedTabs.length === 0 && (detachedTabs.length === 0 ? <div className="terminal-empty">
                       <strong>{t("No terminal open")}</strong>
                       <div>
                         <button type="button" className="primary-button" onClick={() => startNewTerminal()}><TerminalIcon size={14} /> {t("New terminal")} <kbd>{formatShortcut(settings.keyboard.newTerminal)}</kbd></button>
                         <button type="button" className="outline-button" onClick={() => setQuickConnect({})}><Network size={14} /> {t("New connection")} <kbd>{formatShortcut(settings.keyboard.quickConnect)}</kbd></button>
                         {closedTabs.length > 0 && <button type="button" className="outline-button" onClick={reopenClosedTerminal}><RefreshCw size={14} /> {t("Reopen closed tab")} <kbd>{formatShortcut("Mod+Shift+T")}</kbd></button>}
                       </div>
-                    </div>}
-                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.cold ? <ColdPane terminal={terminal} onConnect={() => connectColdTab(terminal.id)} /> : terminal.reopen?.kind === "web" ? <WebPane key={terminal.instanceKey} workspaceId={terminal.id} web={terminal.reopen.request} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onTitle={handleTerminalTitle} onTrusted={(id, web) => void trustPage(id, web)} onNotice={setSessionNotice} /> : terminal.reopen?.kind === "desktop" ? <DesktopPane key={terminal.instanceKey} workspaceId={terminal.id} savedId={terminal.savedId} request={terminal.reopen.request} options={terminal.reopen.options} sessions={savedSessions} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onLearned={(id, request, options) => void learnDesktop(id, request, options)} onNotice={setSessionNotice} /> : terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} stripOf={(terminal) => { const environment = environmentOfTab(terminal); return environment && <EnvironmentStrip environment={environment} place={placeOf(terminal)} />; }} leftOutBecause={leftOutBecause} onToggleTarget={(id) => void toggleBroadcastTarget(id)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
+                    </div> : <div className="terminal-empty terminal-empty-detached">
+                      <strong>{t("All open sessions are in separate windows")}</strong>
+                      <p>{t("Pick one to focus or bring back, or open a new tab here.")}</p>
+                      <div className="popped-empty-list">
+                        {detachedTabs.map((tab) => <div key={tab.id} className="popped-empty-row">
+                          <span className={`terminal-tab-dot terminal-tab-dot-${tab.status}`} />
+                          <span className="popped-empty-label">{tab.label}</span>
+                          <span className="popped-popover-kind">{tab.remoteProtocol?.toUpperCase() ?? t("local")}</span>
+                          <button type="button" className="outline-button" onClick={() => focusDetachedWindow(tab.id)}>{t("Show window")}</button>
+                          <button type="button" className="primary-button" onClick={() => attachDetachedWindow(tab.id)}>{t("Bring back")}</button>
+                        </div>)}
+                      </div>
+                      <div>
+                        <button type="button" className="outline-button" onClick={() => startNewTerminal()}><TerminalIcon size={14} /> {t("New terminal")} <kbd>{formatShortcut(settings.keyboard.newTerminal)}</kbd></button>
+                        <button type="button" className="outline-button" onClick={() => setQuickConnect({})}><Network size={14} /> {t("New connection")} <kbd>{formatShortcut(settings.keyboard.quickConnect)}</kbd></button>
+                      </div>
+                    </div>)}
+                    <div className={`terminal-frame terminal-tabs-frame ${terminalLayout.kind === "split" ? "terminal-frame-has-layout" : "terminal-frame-single"}`}><TerminalLayoutView node={terminalLayout} terminals={terminalTabs} themeOf={themeOf} broadcastTargets={activeBroadcastTargets} broadcastPaused={broadcastPaused} configuringBroadcast={broadcastOpen} renderPane={(terminal) => terminal.cold ? <ColdPane terminal={terminal} onConnect={() => connectColdTab(terminal.id)} /> : terminal.reopen?.kind === "web" ? <WebPane key={terminal.instanceKey} workspaceId={terminal.id} web={terminal.reopen.request} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onStatusChange={handleTerminalStatus} onTitle={handleTerminalTitle} onTrusted={(id, web) => void trustPage(id, web)} onNotice={setSessionNotice} /> : terminal.reopen?.kind === "desktop" ? (terminal.detachedDesktop ? <div className="terminal-detached"><strong>{t("{label} is in its own window", { label: terminal.label })}</strong><span>{t("The session keeps running. Closing that window brings it back here.")}</span><div><button type="button" className="primary-button" onClick={() => detachedDesktopWindowsRef.current?.close(terminal.id)}><PanelBottom size={14} /> {t("Bring back")}</button><button type="button" className="outline-button" onClick={() => detachDesktop(terminal.id)}><ExternalLink size={14} /> {t("Show window")}</button></div></div> : <DesktopPane key={terminal.instanceKey} workspaceId={terminal.id} savedId={terminal.savedId} attachSessionId={desktopAttachSessionIdsRef.current.get(terminal.id)} keepAliveRef={getDesktopKeepAliveRef(terminal.id)} request={terminal.reopen.request} options={terminal.reopen.options} sessions={savedSessions} onOpenTunnel={tunnels.openForTab} onCloseTunnel={tunnels.stopSaved} onTunnelChange={handleDesktopTunnelChange} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onLearned={(id, request, options) => void learnDesktop(id, request, options)} onNotice={setSessionNotice} onPopOut={() => detachDesktop(terminal.id)} />) : terminal.remoteProtocol === "ftp" && terminal.remoteSessionId ? <FtpPane workspaceId={terminal.id} sessionId={terminal.remoteSessionId} host={terminal.label} onNativeTerminalId={handleNativeTerminalId} onStatusChange={handleTerminalStatus}>{filesInTab && terminal.id === selectedTerminalId && remoteFiles}</FtpPane> : renderTerminalPane(terminal)} stripOf={(terminal) => { const environment = environmentOfTab(terminal); return environment && <EnvironmentStrip environment={environment} place={placeOf(terminal)} />; }} leftOutBecause={leftOutBecause} onToggleTarget={(id) => void toggleBroadcastTarget(id)} onFocus={broadcastEnabled ? setBroadcastFocusId : setActiveTerminalId} onPaneClick={(id) => terminalInstancesRef.current.get(id)?.terminal.focus()} onPaneMenu={(id, x, y) => setTabMenu({ id, x, y, inTerminal: true })} onStartResize={beginSplitResize} onAdjustResize={adjustSplitRatio} onResetResize={resetSplitRatio} /></div>
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <StatusBar status={activeTerminal ? terminalStatus : undefined} where={where} terminalOf={activeTerminalInstance} notes={sshNotes(activeTerminal?.reopen?.kind === "ssh" ? activeTerminal.reopen.request.ssh : undefined)} messages={pastMessages.length} onWhere={() => setWhereOpen(true)} onMessages={() => setMessagesOpen(true)}>
@@ -4421,7 +4633,7 @@ function App() {
         { label: t("Open several sessions"), hint: "", icon: ListChecks, run: () => setGroupPickScope({ path: null }) },
         { label: t("Full screen"), hint: formatShortcut(fullScreenShortcut()), icon: PanelRight, run: toggleFullScreen },
         { label: t("SSH keys and known hosts"), hint: "", icon: KeyRound, run: () => setKeysOpen(true) },
-        ...(IS_TAURI && !isDesktopTab && activeTerminal ? [{ label: activeTerminal.detached ? t("Bring terminal back to this window") : t("Move terminal to its own window"), hint: "", icon: ExternalLink, run: () => toggleDetached(selectedTerminalId) }] : []),
+        ...(IS_TAURI && activeTerminal && (!isDesktopTab || canDetachDesktop(activeTerminal)) ? [{ label: isDesktopTab ? (activeTerminal.detachedDesktop ? t("Bring remote desktop back to this window") : t("Move remote desktop to its own window")) : (activeTerminal.detached ? t("Bring terminal back to this window") : t("Move terminal to its own window")), hint: "", icon: ExternalLink, run: () => toggleDetached(selectedTerminalId) }] : []),
         ...(IS_TAURI ? [
           ...(isDesktopTab ? [] : terminalOutputItems(selectedTerminalId).filter((item) => !item.disabled).map((item) => ({ label: item.checked ? t("{label}: turn off", { label: item.label }) : item.label, hint: "", icon: FileText, run: item.onSelect }))),
           { label: t("Open the session log folder"), hint: "", icon: FolderOpen, run: () => openLogFolder() },

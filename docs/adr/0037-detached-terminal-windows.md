@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted and implemented for local, SSH, Telnet and serial terminals. RDP and
-VNC tabs stay in the main window.
+Accepted and implemented for local, SSH, Telnet and serial terminals, and
+extended to live RDP and VNC remote desktop tabs using direct per-session
+channel re-binding.
 
 ## Decision
 
@@ -12,6 +13,21 @@ window is a second screen for it: it receives a copy of the current contents,
 then every piece of output the main terminal writes, and sends back typed text,
 approved pastes and its size. The main terminal takes that size, so programs
 such as `top` see the real window.
+
+Live RDP and VNC tabs use a distinct window prefix (`desktop-detached-<sessionId>`)
+and capability file (`capabilities/detached-desktop.json`, limited to
+`core:event:default`). Rather than mirroring RGBA pixels through the main
+window, `RemoteDesktopManager` swaps the active IPC event `Channel` between the
+main window and the detached window via `remote_desktop_detach` /
+`remote_desktop_attach`, replays cached non-secret state (`capabilities`,
+`state`, `cursor`, `clipboard`, `files`, `fileProgress`), and forces a full
+framebuffer snapshot with a bumped generation. Because `build.rs` does not
+define a Tauri app command manifest, every `remote_desktop_*` command checks
+`window.label()` via `authorize_remote_desktop_caller()` so a detached desktop
+window may only access its single UUID `session_id` and may not call
+`start`, `stop`, `offer_files`, `save_files`, or `system_client`. File pickers
+and external-client actions are proxied to `main` via events, and reconnect,
+certificate, or sign-in prompts reattach back to `main`.
 
 Closing the separate window brings the terminal back. It never closes the
 session. Closing the tab closes the separate window, and closing the main window

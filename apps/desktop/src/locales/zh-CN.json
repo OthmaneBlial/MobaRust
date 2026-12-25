@@ -2511,5 +2511,19 @@
  "Keystroke": "按键",
  "Serial number": "序列号",
  "Broadcast address": "广播地址",
- "Switch terminal": "切换终端"
+ "Switch terminal": "切换终端",
+ "Return this remote desktop to the main window. The session keeps running.": "将此远程桌面返回主窗口。会话将继续运行。",
+ "Attaching remote desktop…": "正在附加远程桌面…",
+ "The remote desktop window could not be opened: {message}": "无法打开远程桌面窗口：{message}",
+ "Bring remote desktop back to this window": "将远程桌面带回此窗口",
+ "Move remote desktop to its own window": "将远程桌面移到独立窗口",
+ "Popped-out windows": "已弹出窗口",
+ "In own window": "在独立窗口中",
+ "Dock": "停靠",
+ "Close session": "关闭会话",
+ "All open sessions are in separate windows": "所有已打开的会话均在独立窗口中",
+ "Pick one to focus or bring back, or open a new tab here.": "选择一个以聚焦或拉回，或在此打开新标签页。",
+ "{n} popped out": {
+  "other": "{n} 个已弹出"
+ }
 }
