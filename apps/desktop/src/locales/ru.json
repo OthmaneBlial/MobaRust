@@ -2643,5 +2643,10 @@
  "Keystroke": "Клавиша",
  "Serial number": "Серийный номер",
  "Broadcast address": "Широковещательный адрес",
- "Switch terminal": "Другой терминал"
+ "Switch terminal": "Другой терминал",
+ "Return this remote desktop to the main window. The session keeps running.": "Вернуть этот удалённый рабочий стол в главное окно. Сеанс продолжит работу.",
+ "Attaching remote desktop…": "Подключение удалённого рабочего стола…",
+ "The remote desktop window could not be opened: {message}": "Не удалось открыть окно удалённого рабочего стола: {message}",
+ "Bring remote desktop back to this window": "Вернуть удалённый рабочий стол в это окно",
+ "Move remote desktop to its own window": "Вынести удалённый рабочий стол в отдельное окно"
 }

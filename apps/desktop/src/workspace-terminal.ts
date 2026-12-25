@@ -52,6 +52,8 @@ export type WorkspaceTerminal = {
   savedId?: string;
   profileId?: string;
   detached?: DetachedSize;
+  /** Set while an RDP/VNC session is shown in its own window. */
+  detachedDesktop?: { sessionId: string };
   // Chosen in the tab menu; wins over the saved session and the settings.
   highlight?: HighlightSet;
   // How to save this connection, while it is not a saved session.

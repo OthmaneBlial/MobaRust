@@ -12,8 +12,8 @@ use mobarust_vault::{CredentialId, CredentialLookup};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody, Response};
 use tauri::{AppHandle, Manager};
@@ -222,11 +222,149 @@ impl PendingFramebuffer {
         Some(data)
     }
 
+    fn request_full(&mut self) -> Option<(u16, u16, u64)> {
+        if self.width == 0 || self.height == 0 || self.pixels.is_empty() {
+            return None;
+        }
+        self.dirty = Some(Area::whole(self.width, self.height));
+        self.generation = self.generation.wrapping_add(1);
+        self.notified = true;
+        Some((self.width, self.height, self.generation))
+    }
+
     fn clear(&mut self) {
         *self = Self {
             generation: self.generation.wrapping_add(1),
             ..Self::default()
         };
+    }
+}
+
+/// Label prefix for windows displaying a single detached RDP/VNC session.
+pub const DETACHED_DESKTOP_PREFIX: &str = "desktop-detached-";
+
+/// Verifies whether `window_label` may invoke a remote desktop command.
+/// Because `build.rs` does not define a Tauri app command manifest, every
+/// `remote_desktop_*` command enforces caller isolation here.
+pub fn authorize_remote_desktop_caller(
+    window_label: &str,
+    session_id: Option<&str>,
+    lifecycle_op: bool,
+) -> Result<(), String> {
+    if window_label == "main" {
+        return Ok(());
+    }
+    if lifecycle_op {
+        return Err("only the main window may manage remote desktop sessions".into());
+    }
+    let Some(expected) = window_label.strip_prefix(DETACHED_DESKTOP_PREFIX) else {
+        return Err("this window is not authorized for remote desktop sessions".into());
+    };
+    if Uuid::parse_str(expected).is_ok() && session_id == Some(expected) {
+        return Ok(());
+    }
+    Err("this window is not authorized for this remote desktop session".into())
+}
+
+/// Swappable channel sink so detaching a window never kills the live helper.
+#[derive(Clone, Default)]
+struct EventSink {
+    inner: Arc<StdMutex<Option<Channel>>>,
+}
+
+impl EventSink {
+    fn new(channel: Channel) -> Self {
+        Self {
+            inner: Arc::new(StdMutex::new(Some(channel))),
+        }
+    }
+
+    fn replace(&self, channel: Option<Channel>) {
+        if let Ok(mut guard) = self.inner.lock() {
+            *guard = channel;
+        }
+    }
+
+    fn current(&self) -> Option<Channel> {
+        self.inner.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    fn clear_if_same(&self, failed: &Channel) {
+        if let Ok(mut guard) = self.inner.lock()
+            && guard.as_ref().is_some_and(|active| active.id() == failed.id())
+        {
+            *guard = None;
+        }
+    }
+
+    fn send_event(&self, event: HelperEvent) {
+        let Some(channel) = self.current() else {
+            return;
+        };
+        if emit_helper_event(&channel, event).is_err() {
+            self.clear_if_same(&channel);
+        }
+    }
+
+    fn send_framebuffer(&self, width: u16, height: u16, generation: u64) -> bool {
+        let Some(channel) = self.current() else {
+            return false;
+        };
+        let body = InvokeResponseBody::Json(
+            serde_json::json!({
+                "event": "framebuffer",
+                "payload": { "width": width, "height": height, "generation": generation }
+            })
+            .to_string(),
+        );
+        if channel.send(body).is_err() {
+            self.clear_if_same(&channel);
+            return false;
+        }
+        true
+    }
+}
+
+/// Latest non-secret session state replayed when a window attaches.
+#[derive(Clone, Default)]
+struct SessionSnapshot {
+    last_state: Option<mobarust_remote_desktop::HelperState>,
+    last_cursor: Option<mobarust_remote_desktop::CursorShape>,
+    last_files: Option<HelperEvent>,
+    last_file_progress: Option<HelperEvent>,
+    last_clipboard: Option<Zeroizing<String>>,
+    last_diagnostic: Option<HelperEvent>,
+}
+
+impl SessionSnapshot {
+    fn clear_volatile(&mut self) {
+        self.last_cursor = None;
+        self.last_files = None;
+        self.last_file_progress = None;
+        self.last_clipboard = None;
+    }
+
+    fn record(&mut self, event: &HelperEvent) {
+        match event {
+            HelperEvent::State { state } => {
+                self.last_state = Some(*state);
+                if matches!(state, mobarust_remote_desktop::HelperState::Reconnecting) {
+                    self.clear_volatile();
+                } else if matches!(state, mobarust_remote_desktop::HelperState::Active) {
+                    self.last_diagnostic = None;
+                }
+            }
+            HelperEvent::Cursor { shape } => self.last_cursor = Some(shape.clone()),
+            HelperEvent::Files { .. } => self.last_files = Some(event.clone()),
+            HelperEvent::FileProgress { .. } => self.last_file_progress = Some(event.clone()),
+            HelperEvent::FilesSaved { .. } => self.last_file_progress = None,
+            HelperEvent::Clipboard { text } => self.last_clipboard = Some(text.clone()),
+            HelperEvent::Diagnostic { .. } => self.last_diagnostic = Some(event.clone()),
+            HelperEvent::Hello { .. }
+            | HelperEvent::Capabilities { .. }
+            | HelperEvent::Framebuffer { .. }
+            | HelperEvent::Refused { .. } => {}
+        }
     }
 }
 
@@ -239,6 +377,8 @@ struct ManagedSession {
     capabilities: Arc<Mutex<Option<HelperCapabilities>>>,
     phase: Arc<Mutex<HelperSessionPhase>>,
     framebuffer: Arc<Mutex<PendingFramebuffer>>,
+    events: EventSink,
+    snapshot: Arc<Mutex<SessionSnapshot>>,
 }
 
 #[derive(Clone, Default)]
@@ -364,6 +504,8 @@ impl RemoteDesktopManager {
         let capabilities = Arc::new(Mutex::new(None));
         let phase = Arc::new(Mutex::new(HelperSessionPhase::Starting));
         let framebuffer = Arc::new(Mutex::new(PendingFramebuffer::default()));
+        let event_sink = EventSink::new(events);
+        let snapshot = Arc::new(Mutex::new(SessionSnapshot::default()));
         self.sessions.lock().await.insert(
             session_id.clone(),
             ManagedSession {
@@ -378,12 +520,14 @@ impl RemoteDesktopManager {
                 capabilities: Arc::clone(&capabilities),
                 phase: Arc::clone(&phase),
                 framebuffer: Arc::clone(&framebuffer),
+                events: event_sink.clone(),
+                snapshot: Arc::clone(&snapshot),
             },
         );
         let sessions = Arc::clone(&self.sessions);
         let reader_session_id = session_id.clone();
         let reader_supervisor = Arc::clone(&supervisor);
-        let writer_events = events.clone();
+        let writer_events = event_sink.clone();
         let writer_supervisor = Arc::clone(&supervisor);
         let writer_stop_requested = Arc::clone(&stop_requested);
         let reader_context = HelperReaderContext {
@@ -394,9 +538,10 @@ impl RemoteDesktopManager {
             capabilities,
             phase,
             framebuffer,
+            snapshot,
         };
         tokio::spawn(read_helper_events(
-            events,
+            event_sink,
             reader_session_id,
             stdout,
             reader_context,
@@ -414,6 +559,61 @@ impl RemoteDesktopManager {
             protocol: request.protocol,
             host: request.host,
         })
+    }
+
+    pub async fn detach(&self, session_id: &str) -> Result<(), String> {
+        let Some(session) = self.sessions.lock().await.get(session_id).cloned() else {
+            return Ok(());
+        };
+        session.events.replace(None);
+        session.framebuffer.lock().await.notified = false;
+        Ok(())
+    }
+
+    pub async fn attach(&self, session_id: &str, events: Channel) -> Result<(), String> {
+        let session = self
+            .sessions
+            .lock()
+            .await
+            .get(session_id)
+            .cloned()
+            .ok_or_else(|| "remote desktop session was not found".to_owned())?;
+        let capabilities = session.capabilities.lock().await.clone();
+        let snapshot = session.snapshot.lock().await.clone();
+        let full_frame = session.framebuffer.lock().await.request_full();
+        session.events.replace(Some(events.clone()));
+
+        let mut replay = Vec::new();
+        if let Some(capabilities) = capabilities {
+            replay.push(HelperEvent::Capabilities { capabilities });
+        }
+        if let Some(diagnostic) = snapshot.last_diagnostic {
+            replay.push(diagnostic);
+        }
+        if let Some(state) = snapshot.last_state {
+            replay.push(HelperEvent::State { state });
+        }
+        if let Some(shape) = snapshot.last_cursor {
+            replay.push(HelperEvent::Cursor { shape });
+        }
+        if let Some(clipboard) = snapshot.last_clipboard {
+            replay.push(HelperEvent::Clipboard { text: clipboard });
+        }
+        if let Some(files) = snapshot.last_files {
+            replay.push(files);
+        }
+        if let Some(progress) = snapshot.last_file_progress {
+            replay.push(progress);
+        }
+        for event in replay {
+            let _ = emit_helper_event(&events, event);
+        }
+        if let Some((width, height, generation)) = full_frame
+            && !session.events.send_framebuffer(width, height, generation)
+        {
+            session.framebuffer.lock().await.notified = false;
+        }
+        Ok(())
     }
 
     pub async fn send(&self, session_id: &str, command: HelperCommand) -> Result<(), String> {
@@ -656,7 +856,7 @@ fn protocol_name(protocol: DesktopProtocol) -> &'static str {
 }
 
 async fn write_helper_commands<W: AsyncWrite + Unpin>(
-    events: Channel,
+    events: EventSink,
     mut stdin: W,
     mut commands: mpsc::Receiver<HelperCommand>,
     supervisor: Arc<Mutex<HelperSupervisor>>,
@@ -678,7 +878,7 @@ async fn write_helper_commands<W: AsyncWrite + Unpin>(
 }
 
 async fn report_helper_input_failure(
-    events: &Channel,
+    events: &EventSink,
     supervisor: &Arc<Mutex<HelperSupervisor>>,
     stop_requested: &Arc<AtomicBool>,
     error: &HelperProtocolError,
@@ -686,19 +886,13 @@ async fn report_helper_input_failure(
     if !claim_unexpected_helper_exit(stop_requested) {
         return;
     }
-    let _ = emit_helper_event(
-        events,
-        HelperEvent::Diagnostic {
-            level: mobarust_remote_desktop::DiagnosticLevel::Error,
-            message: helper_input_failure_message(error).into(),
-        },
-    );
-    let _ = emit_helper_event(
-        events,
-        HelperEvent::State {
-            state: mobarust_remote_desktop::HelperState::Crashed,
-        },
-    );
+    events.send_event(HelperEvent::Diagnostic {
+        level: mobarust_remote_desktop::DiagnosticLevel::Error,
+        message: helper_input_failure_message(error).into(),
+    });
+    events.send_event(HelperEvent::State {
+        state: mobarust_remote_desktop::HelperState::Crashed,
+    });
     let _ = supervisor.lock().await.stop(HELPER_GRACE_PERIOD).await;
 }
 
@@ -717,6 +911,7 @@ struct HelperReaderContext {
     capabilities: Arc<Mutex<Option<HelperCapabilities>>>,
     phase: Arc<Mutex<HelperSessionPhase>>,
     framebuffer: Arc<Mutex<PendingFramebuffer>>,
+    snapshot: Arc<Mutex<SessionSnapshot>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -746,7 +941,7 @@ async fn read_next_helper_frame<R: tokio::io::AsyncRead + Unpin>(
 }
 
 async fn read_helper_events(
-    events: Channel,
+    events: EventSink,
     session_id: String,
     mut stdout: impl tokio::io::AsyncRead + Unpin,
     context: HelperReaderContext,
@@ -759,6 +954,7 @@ async fn read_helper_events(
         capabilities,
         phase,
         framebuffer,
+        snapshot,
     } = context;
     let mut progress = HelperEventProgress::default();
     let mut deadline = Instant::now() + HELPER_HANDSHAKE_TIMEOUT;
@@ -772,48 +968,47 @@ async fn read_helper_events(
             Ok(Some(frame)) => frame,
             Ok(None) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::State {
-                            state: mobarust_remote_desktop::HelperState::Crashed,
-                        },
-                    );
+                    let event = HelperEvent::State {
+                        state: mobarust_remote_desktop::HelperState::Crashed,
+                    };
+                    snapshot.lock().await.record(&event);
+                    events.send_event(event);
                 }
                 break;
             }
             Err(HelperFrameReadError::HandshakeTimeout) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::Diagnostic {
-                            level: mobarust_remote_desktop::DiagnosticLevel::Error,
-                            message: "remote desktop helper handshake timed out".into(),
-                        },
-                    );
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::State {
-                            state: mobarust_remote_desktop::HelperState::Failed,
-                        },
-                    );
+                    let diag = HelperEvent::Diagnostic {
+                        level: mobarust_remote_desktop::DiagnosticLevel::Error,
+                        message: "remote desktop helper handshake timed out".into(),
+                    };
+                    let state = HelperEvent::State {
+                        state: mobarust_remote_desktop::HelperState::Failed,
+                    };
+                    let mut snap = snapshot.lock().await;
+                    snap.record(&diag);
+                    snap.record(&state);
+                    drop(snap);
+                    events.send_event(diag);
+                    events.send_event(state);
                 }
                 break;
             }
             Err(HelperFrameReadError::Protocol) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::Diagnostic {
-                            level: mobarust_remote_desktop::DiagnosticLevel::Error,
-                            message: "remote desktop helper protocol failed".into(),
-                        },
-                    );
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::State {
-                            state: mobarust_remote_desktop::HelperState::Crashed,
-                        },
-                    );
+                    let diag = HelperEvent::Diagnostic {
+                        level: mobarust_remote_desktop::DiagnosticLevel::Error,
+                        message: "remote desktop helper protocol failed".into(),
+                    };
+                    let state = HelperEvent::State {
+                        state: mobarust_remote_desktop::HelperState::Crashed,
+                    };
+                    let mut snap = snapshot.lock().await;
+                    snap.record(&diag);
+                    snap.record(&state);
+                    drop(snap);
+                    events.send_event(diag);
+                    events.send_event(state);
                 }
                 break;
             }
@@ -822,19 +1017,19 @@ async fn read_helper_events(
             Ok(event) => event,
             Err(_) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::Diagnostic {
-                            level: mobarust_remote_desktop::DiagnosticLevel::Error,
-                            message: "remote desktop helper sent an invalid event".into(),
-                        },
-                    );
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::State {
-                            state: mobarust_remote_desktop::HelperState::Crashed,
-                        },
-                    );
+                    let diag = HelperEvent::Diagnostic {
+                        level: mobarust_remote_desktop::DiagnosticLevel::Error,
+                        message: "remote desktop helper sent an invalid event".into(),
+                    };
+                    let state = HelperEvent::State {
+                        state: mobarust_remote_desktop::HelperState::Crashed,
+                    };
+                    let mut snap = snapshot.lock().await;
+                    snap.record(&diag);
+                    snap.record(&state);
+                    drop(snap);
+                    events.send_event(diag);
+                    events.send_event(state);
                 }
                 break;
             }
@@ -843,19 +1038,19 @@ async fn read_helper_events(
             Ok(next_progress) => progress = next_progress,
             Err(message) => {
                 if claim_unexpected_helper_exit(&stop_requested) {
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::Diagnostic {
-                            level: mobarust_remote_desktop::DiagnosticLevel::Error,
-                            message: message.into(),
-                        },
-                    );
-                    let _ = emit_helper_event(
-                        &events,
-                        HelperEvent::State {
-                            state: mobarust_remote_desktop::HelperState::Failed,
-                        },
-                    );
+                    let diag = HelperEvent::Diagnostic {
+                        level: mobarust_remote_desktop::DiagnosticLevel::Error,
+                        message: message.into(),
+                    };
+                    let state = HelperEvent::State {
+                        state: mobarust_remote_desktop::HelperState::Failed,
+                    };
+                    let mut snap = snapshot.lock().await;
+                    snap.record(&diag);
+                    snap.record(&state);
+                    drop(snap);
+                    events.send_event(diag);
+                    events.send_event(state);
                 }
                 break;
             }
@@ -901,27 +1096,33 @@ async fn read_helper_events(
                     | mobarust_remote_desktop::HelperState::Crashed
             }
         );
-        let delivery = if let HelperEvent::Framebuffer {
+        snapshot.lock().await.record(&event);
+        if let HelperEvent::Framebuffer {
             width,
             height,
             area,
             pixels,
         } = event
         {
-            let mut pending = framebuffer.lock().await;
-            if pending.draw(width, height, area, &pixels) {
-                events.send(InvokeResponseBody::Json(serde_json::json!({
-                    "event": "framebuffer",
-                    "payload": { "width": width, "height": height, "generation": pending.generation }
-                }).to_string()))
-            } else {
-                Ok(())
+            let notify = {
+                let mut pending = framebuffer.lock().await;
+                if events.current().is_some() {
+                    pending.draw(width, height, area, &pixels).then_some(pending.generation)
+                } else {
+                    pending.draw(width, height, area, &pixels);
+                    pending.notified = false;
+                    None
+                }
+            };
+            if let Some(generation) = notify
+                && !events.send_framebuffer(width, height, generation)
+            {
+                framebuffer.lock().await.notified = false;
             }
         } else {
-            emit_helper_event(&events, event)
-        };
-        if delivery.is_err() {
-            break;
+            // Do not tear down the helper when a window closes mid-handoff;
+            // explicit remote_desktop_stop or fatal helper events end it.
+            events.send_event(event);
         }
         if terminal_event {
             stop_requested.store(true, Ordering::Release);
@@ -2213,5 +2414,61 @@ mod tests {
 
         let error = validate_helper_resource(&helper, DesktopProtocol::Rdp).unwrap_err();
         assert_eq!(error, "RDP helper resource is not a regular file");
+    }
+
+    #[test]
+    fn authorize_remote_desktop_caller_enforces_window_isolation() {
+        let id = "11111111-2222-3333-4444-555555555555";
+        let other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let label = format!("{}{id}", super::DETACHED_DESKTOP_PREFIX);
+
+        assert!(super::authorize_remote_desktop_caller("main", None, true).is_ok());
+        assert!(super::authorize_remote_desktop_caller("main", Some(id), false).is_ok());
+        assert!(super::authorize_remote_desktop_caller(&label, Some(id), false).is_ok());
+        assert!(super::authorize_remote_desktop_caller(&label, Some(other), false).is_err());
+        assert!(super::authorize_remote_desktop_caller(&label, Some(id), true).is_err());
+        assert!(super::authorize_remote_desktop_caller(&label, None, false).is_err());
+        assert!(
+            super::authorize_remote_desktop_caller(&format!("detached-{id}"), Some(id), false)
+                .is_err()
+        );
+        assert!(
+            super::authorize_remote_desktop_caller("desktop-detached-not-a-uuid", Some("not-a-uuid"), false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn pending_framebuffer_request_full_bumps_generation_and_marks_whole_screen() {
+        let mut pending = PendingFramebuffer::default();
+        assert!(pending.request_full().is_none());
+
+        let initial_generation = pending.generation;
+        assert!(pending.draw(
+            4,
+            2,
+            Area { x: 1, y: 0, width: 1, height: 1 },
+            &[10, 20, 30, 255],
+        ));
+        // Initial resize marks the entire framebuffer dirty.
+        let initial_full = pending.take(initial_generation).unwrap();
+        assert_eq!(initial_full.len(), 18 + 4 * 2 * 4);
+
+        assert!(pending.draw(
+            4,
+            2,
+            Area { x: 2, y: 1, width: 1, height: 1 },
+            &[40, 50, 60, 255],
+        ));
+        let partial = pending.take(initial_generation).unwrap();
+        assert_eq!(partial.len(), 18 + 4);
+
+        let (width, height, next_generation) = pending.request_full().unwrap();
+        assert_eq!((width, height), (4, 2));
+        assert_ne!(next_generation, initial_generation);
+        assert!(pending.take(initial_generation).is_none());
+
+        let full = pending.take(next_generation).unwrap();
+        assert_eq!(full.len(), 18 + 4 * 2 * 4);
     }
 }

@@ -2555,5 +2555,10 @@
  "Keystroke": "Taste",
  "Serial number": "Seriennummer",
  "Broadcast address": "Broadcast-Adresse",
- "Switch terminal": "Terminal wechseln"
+ "Switch terminal": "Terminal wechseln",
+ "Return this remote desktop to the main window. The session keeps running.": "Diesen Remotedesktop ins Hauptfenster zurückholen. Die Sitzung läuft weiter.",
+ "Attaching remote desktop…": "Remotedesktop wird verbunden…",
+ "The remote desktop window could not be opened: {message}": "Das Remotedesktop-Fenster konnte nicht geöffnet werden: {message}",
+ "Bring remote desktop back to this window": "Remotedesktop in dieses Fenster zurückholen",
+ "Move remote desktop to its own window": "Remotedesktop in eigenes Fenster verschieben"
 }

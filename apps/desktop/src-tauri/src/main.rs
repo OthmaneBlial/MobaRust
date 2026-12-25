@@ -352,23 +352,48 @@ fn diagnostic_timeout(timeout_ms: u64) -> Result<std::time::Duration, String> {
 
 #[tauri::command]
 async fn remote_desktop_start(
+    window: tauri::Window,
     app: tauri::AppHandle,
     manager: State<'_, RemoteDesktopManager>,
     resolver: State<'_, CredentialResolver>,
     request: RemoteDesktopConnectRequest,
     on_event: tauri::ipc::Channel,
 ) -> Result<RemoteDesktopConnectResponse, String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), None, true)?;
     let program = helper_program(&app, request.protocol)?;
     manager.start(on_event, program, &*resolver, request).await
 }
 
 #[tauri::command]
+async fn remote_desktop_attach(
+    window: tauri::Window,
+    manager: State<'_, RemoteDesktopManager>,
+    session_id: String,
+    on_event: tauri::ipc::Channel,
+) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
+    manager.attach(&session_id, on_event).await
+}
+
+#[tauri::command]
+async fn remote_desktop_detach(
+    window: tauri::Window,
+    manager: State<'_, RemoteDesktopManager>,
+    session_id: String,
+) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
+    manager.detach(&session_id).await
+}
+
+#[tauri::command]
 async fn remote_desktop_key(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     scancode: u32,
     pressed: bool,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
     manager
         .send(&session_id, HelperCommand::Key { scancode, pressed })
         .await
@@ -376,12 +401,14 @@ async fn remote_desktop_key(
 
 #[tauri::command]
 async fn remote_desktop_pointer(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     x: u16,
     y: u16,
     buttons: u8,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
     manager
         .send(&session_id, HelperCommand::Pointer { x, y, buttons })
         .await
@@ -389,12 +416,14 @@ async fn remote_desktop_pointer(
 
 #[tauri::command]
 async fn remote_desktop_wheel(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     x: u16,
     y: u16,
     delta: i16,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
     manager
         .send(&session_id, HelperCommand::Wheel { x, y, delta })
         .await
@@ -402,12 +431,14 @@ async fn remote_desktop_wheel(
 
 #[tauri::command]
 async fn remote_desktop_resize(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     width: u16,
     height: u16,
     scale: u16,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
     manager
         .send(
             &session_id,
@@ -421,9 +452,15 @@ async fn remote_desktop_resize(
 
 #[tauri::command]
 async fn remote_desktop_text(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     payload: RemoteDesktopClipboardRequest,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(
+        window.label(),
+        Some(&payload.session_id),
+        false,
+    )?;
     manager
         .send(
             &payload.session_id,
@@ -434,10 +471,12 @@ async fn remote_desktop_text(
 
 #[tauri::command]
 async fn remote_desktop_offer_files(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     paths: Vec<String>,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), true)?;
     manager
         .send(&session_id, HelperCommand::OfferFiles { paths })
         .await
@@ -446,10 +485,12 @@ async fn remote_desktop_offer_files(
 /// Without a folder, a copy that is running stops.
 #[tauri::command]
 async fn remote_desktop_save_files(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     folder: Option<String>,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), true)?;
     let command = match folder {
         Some(folder) => HelperCommand::SaveFiles { folder },
         None => HelperCommand::CancelFiles,
@@ -459,9 +500,15 @@ async fn remote_desktop_save_files(
 
 #[tauri::command]
 async fn remote_desktop_clipboard(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     payload: RemoteDesktopClipboardRequest,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(
+        window.label(),
+        Some(&payload.session_id),
+        false,
+    )?;
     manager
         .send(
             &payload.session_id,
@@ -472,18 +519,22 @@ async fn remote_desktop_clipboard(
 
 #[tauri::command]
 async fn remote_desktop_framebuffer(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
     generation: u64,
 ) -> Result<tauri::ipc::Response, String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), false)?;
     manager.take_framebuffer(&session_id, generation).await
 }
 
 #[tauri::command]
 async fn remote_desktop_stop(
+    window: tauri::Window,
     manager: State<'_, RemoteDesktopManager>,
     session_id: String,
 ) -> Result<(), String> {
+    remote_desktop::authorize_remote_desktop_caller(window.label(), Some(&session_id), true)?;
     manager.stop(&session_id).await
 }
 
@@ -3512,6 +3563,8 @@ fn main() {
             network_tools::network_dns_records,
             network_tools::network_certificates,
             remote_desktop_start,
+            remote_desktop_attach,
+            remote_desktop_detach,
             remote_desktop_framebuffer,
             remote_desktop_key,
             remote_desktop_pointer,
