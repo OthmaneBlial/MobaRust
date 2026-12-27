@@ -448,3 +448,18 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[test]
+fn a_request_takes_the_encodings_a_saved_session_has() {
+    for (name, encoding) in [
+        ("utf-8", TelnetEncoding::Utf8),
+        ("windows-1252", TelnetEncoding::Windows1252),
+    ] {
+        let request: TelnetConnectRequest = serde_json::from_value(
+            serde_json::json!({ "host": "switch", "port": 23, "encoding": name }),
+        )
+        .unwrap();
+        assert_eq!(request.encoding, encoding);
+    }
+}

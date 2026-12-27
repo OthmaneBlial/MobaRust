@@ -3249,6 +3249,17 @@ fn begin_native_exit(app: &tauri::AppHandle) -> bool {
     false
 }
 
+/// Set until the exit that starts MobaRust again.
+#[derive(Default)]
+struct RestartAfterExit(AtomicBool);
+
+/// Closes MobaRust the way its window does and then starts it again.
+#[tauri::command]
+fn app_restart(app: tauri::AppHandle, restart: State<'_, RestartAfterExit>) {
+    restart.0.store(true, Ordering::Release);
+    app.exit(0);
+}
+
 #[tauri::command]
 fn remote_editor_set_open(
     editor: State<'_, Mutex<RemoteEditorExitGate>>,
@@ -3326,6 +3337,7 @@ fn main() {
         .manage(TerminalManager::default())
         .manage(SshManager::default())
         .manage(Mutex::new(RemoteEditorExitGate::default()))
+        .manage(RestartAfterExit::default())
         .manage(SerialManager::default())
         .manage(NetworkManager::default())
         .manage(TelnetManager::default())
@@ -3398,6 +3410,7 @@ fn main() {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             clipboard_write_text,
             app_snapshot,
+            app_restart,
             browser_open,
             public_ip_info,
             local_import_text,
@@ -3562,6 +3575,11 @@ fn main() {
         }
         RunEvent::ExitRequested { api, code, .. } if !exit_ready.load(Ordering::Acquire) => {
             api.prevent_exit();
+            // Taken even if a remote file keeps MobaRust open: the next exit is an ordinary one.
+            let restart = app
+                .state::<RestartAfterExit>()
+                .0
+                .swap(false, Ordering::AcqRel);
             if begin_native_exit(app) {
                 let _ = app.emit("app://shutdown", "closing");
                 let manager = app.state::<SshManager>().inner().clone();
@@ -3571,7 +3589,11 @@ fn main() {
                 tauri::async_runtime::spawn(async move {
                     finish_native_shutdown(manager, local_cleanup).await;
                     exit_ready.store(true, Ordering::Release);
-                    app.exit(code.unwrap_or(0));
+                    if restart {
+                        app.request_restart();
+                    } else {
+                        app.exit(code.unwrap_or(0));
+                    }
                 });
             }
         }

@@ -7,8 +7,8 @@ export function promptText(message: string, initialValue = "", options: { multil
 }
 
 /** `focusAccept` starts on the accept button; use it only for harmless, reversible choices. */
-export async function confirmAction(message: string, title?: string, accept?: string, focusAccept = false): Promise<boolean> {
-  return await openDialogue(message, undefined, { title, accept, focusAccept }) !== null;
+export async function confirmAction(message: string, title?: string, accept?: string, focusAccept = false, refuse?: string): Promise<boolean> {
+  return await openDialogue(message, undefined, { title, accept, focusAccept, refuse }) !== null;
 }
 
 /** Review configured shell input before opening a local or SSH session. */
@@ -34,7 +34,7 @@ export async function chooseOverwrite(message: string): Promise<boolean | null> 
   return choice === null ? null : choice === "yes";
 }
 
-function openDialogue(message: string, initialValue: string | undefined, options: { focusAccept?: boolean; multiline?: boolean; readOnly?: boolean; createOnly?: boolean; secret?: boolean; signal?: AbortSignal; reviewText?: string; title?: string; accept?: string } = {}): Promise<string | null> {
+function openDialogue(message: string, initialValue: string | undefined, options: { focusAccept?: boolean; multiline?: boolean; readOnly?: boolean; createOnly?: boolean; secret?: boolean; signal?: AbortSignal; reviewText?: string; title?: string; accept?: string; refuse?: string } = {}): Promise<string | null> {
   if (pending || options.signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
@@ -99,6 +99,7 @@ function openDialogue(message: string, initialValue: string | undefined, options
     const cancel = () => finish(null);
     form.addEventListener("submit", (event) => { event.preventDefault(); finish(input?.value ?? "yes"); });
     const cancelButton = dialog.querySelector<HTMLButtonElement>('button[type="button"]')!;
+    if (options.refuse) cancelButton.textContent = options.refuse;
     cancelButton.addEventListener("click", cancel);
     if (options.createOnly) {
       const createOnly = document.createElement("button");

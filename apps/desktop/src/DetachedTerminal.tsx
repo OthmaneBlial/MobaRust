@@ -5,9 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { ArrowLeftToLine } from "lucide-react";
 import { attachTerminalHighlighter } from "./terminal-highlighter";
-import { highlightSettingsFromPrefs } from "./terminal-syntax";
-import { readUiPref } from "./workspace-layout";
-import { DETACH_STORAGE_PREFIX, type DetachedInfo } from "./detached-info";
+import { DETACH_STORAGE_PREFIX, TERMINAL_LOOK_EVENT, type DetachedInfo, type TerminalLook } from "./detached-info";
 
 function readInfo(key: string): DetachedInfo | null {
   try {
@@ -34,11 +32,11 @@ export default function DetachedTerminal({ detachedKey }: { detachedKey: string 
   useEffect(() => {
     const host = hostRef.current;
     if (!host || !info) return;
-    const terminal = new Terminal({ theme: info.theme, fontFamily: info.fontFamily, fontSize: info.fontSize, cursorBlink: true, scrollback: 5000, allowProposedApi: true });
+    const terminal = new Terminal({ theme: info.theme, fontFamily: info.fontFamily, fontSize: info.fontSize, cursorBlink: info.cursorBlink, scrollback: info.scrollback, allowProposedApi: true });
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(host);
-    const highlighter = attachTerminalHighlighter(terminal, highlightSettingsFromPrefs(readUiPref("terminalSyntax"), readUiPref("terminalHighlightWords")));
+    const highlighter = attachTerminalHighlighter(terminal, info.highlight);
     if (info.seed) terminal.write(info.seed.replace(/\r?\n/g, "\r\n") + "\r\n");
     const fit = () => {
       try {
@@ -64,8 +62,13 @@ export default function DetachedTerminal({ detachedKey }: { detachedKey: string 
         terminal.writeln("\r\n\x1b[2mSession ended.\x1b[0m");
         setEnded(true);
       });
-      if (disposed) { output(); closed(); return; }
-      unlisteners.push(output, closed);
+      const look = await listen<TerminalLook>(TERMINAL_LOOK_EVENT, ({ payload: { highlight, ...options } }) => {
+        terminal.options = options;
+        highlighter.configure(highlight);
+        fit();
+      });
+      if (disposed) { output(); closed(); look(); return; }
+      unlisteners.push(output, closed, look);
       fit();
       terminal.focus();
     })();

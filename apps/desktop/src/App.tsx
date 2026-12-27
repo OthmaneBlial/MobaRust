@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { RemoteFramebufferQueue } from "./remote-desktop-framebuffer";
-import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
@@ -44,7 +44,7 @@ import { PasswordPicker, PasswordSources } from "./PasswordPicker";
 import { TunnelEditor, type TunnelDraft } from "./TunnelEditor";
 import { TunnelsView } from "./TunnelsView";
 import { useTunnels } from "./tunnels";
-import { asLanguage, LANGUAGE_PREF, LANGUAGES } from "./languages";
+import { asLanguage, LANGUAGE_PREF, LANGUAGES, savedLanguage, shownLanguage, type Language } from "./languages";
 import { UPDATE_CHECK_PREF, UpdateNotice } from "./UpdateNotice";
 import { RELEASES } from "./updates";
 import { retainOperationHistory } from "./operation-history";
@@ -174,7 +174,8 @@ import { WslSessionDialog, type WslDraft } from "./WslSessionDialog";
 import { wslDetails, wslEnvironment } from "./wsl-session";
 import { CTRL_ALT_DEL, isFingerprint, isSwitch, parseHostMap, rejectedCertificate, remoteDesktopScale, shortFingerprint, withHost, type RemoteCursor } from "./remote-desktop-session";
 import { kubeconfigOfTab, kubeDetails, kubeEnvironment, otherVariables } from "./kube-session";
-import { DETACH_STORAGE_PREFIX, detachKey, type DetachedInfo } from "./detached-info";
+import { DETACH_STORAGE_PREFIX, detachKey, TERMINAL_LOOK_EVENT, type DetachedInfo, type TerminalLook } from "./detached-info";
+import { forgetTabsForRestart, keepTabsForRestart, TABS_FROM_RESTART } from "./restart";
 
 type View = "terminal" | "files" | "tunnels" | "monitor" | "diagnostics" | "transfers" | "audit";
 
@@ -1659,6 +1660,10 @@ function App() {
   }));
   const terminalTheme = terminalThemes[terminalAppearance.palette === "follow" ? colorTheme : terminalAppearance.palette];
   const terminalFont = terminalFonts[terminalAppearance.font].family;
+  const { cursorBlink, scrollbackLines } = settings.terminal;
+  const { fontSize } = settings.appearance;
+  const { highlight } = terminalAppearance;
+  const terminalLook = useMemo<TerminalLook>(() => ({ theme: terminalTheme, fontFamily: terminalFont, fontSize, cursorBlink, scrollback: scrollbackLines, highlight }), [terminalTheme, terminalFont, fontSize, cursorBlink, scrollbackLines, highlight]);
   const updateTerminalAppearance = useCallback((next: TerminalPreferences) => {
     const appearance = { ...next, highlight: { ...next.highlight, words: cleanHighlightWords(next.highlight.words) } };
     writeUiPref("terminalFont", appearance.font);
@@ -2160,9 +2165,7 @@ function App() {
       protocol: tab.remoteProtocol === "ssh" || tab.remoteProtocol === "telnet" || tab.remoteProtocol === "serial" ? tab.remoteProtocol : null,
       title: tab.label,
       seed: lines.join("\n"),
-      theme: terminalTheme,
-      fontFamily: terminalFont,
-      fontSize: settings.appearance.fontSize,
+      ...terminalLook,
     };
     try {
       window.localStorage.setItem(DETACH_STORAGE_PREFIX + detachKey(nativeId), JSON.stringify(info));
@@ -2171,7 +2174,13 @@ function App() {
     } catch (error) {
       setConnectionError(error instanceof Error ? error.message : typeof error === "string" ? error : "The tab could not be moved to its own window.");
     }
-  }, [settings.appearance.fontSize, terminalFont, terminalTabs, terminalTheme]);
+  }, [terminalLook, terminalTabs]);
+
+  // Terminals in their own window follow Settings too.
+  const anyDetached = detachedTabs.length > 0;
+  useEffect(() => {
+    if (IS_TAURI && anyDetached) void emit(TERMINAL_LOOK_EVENT, terminalLook).catch((error) => setConnectionError(`Separate terminal windows keep their old look: ${String(error)}`));
+  }, [anyDetached, terminalLook]);
 
   // Terminal text handed to a window of an earlier run is of no use any more.
   useEffect(() => {
@@ -2930,19 +2939,44 @@ function App() {
     }
   }, []);
 
-  const saveSettings = useCallback(async (next: AppSettings, appearance: TerminalPreferences) => {
+  const offerRestart = useCallback(async (language: string) => {
+    const approved = await confirmAction(
+      `MobaRust has to start again to show ${language}.\n\nOpen connections close, and running commands and transfers stop. Tabs of saved sessions and plain terminals open again.`,
+      "Restart MobaRust?", "Restart now", false, "Not now",
+    );
+    if (!approved) {
+      setSessionNotice(`Settings saved. ${language} shows after MobaRust starts again.`);
+      return;
+    }
+    keepTabsForRestart(restorableTabs(terminalTabsRef.current));
+    try {
+      if (IS_TAURI) await invoke("app_restart");
+      else window.location.reload();
+    } catch (error) {
+      forgetTabsForRestart();
+      setConnectionError(`MobaRust could not restart: ${String(error)}`);
+    }
+  }, []);
+
+  const saveSettings = useCallback(async (next: AppSettings, appearance: TerminalPreferences, language: Language, checkUpdates: boolean) => {
     setSettingsError(null);
+    const before = settingsRef.current.ssh;
     try {
       const saved = IS_TAURI ? await invoke<AppSettings>("settings_save", { settings: next }) : next;
       setSettings(saved);
       setSettingsOpen(false);
       updateTerminalAppearance(appearance);
-      setSessionNotice("Settings saved.");
+      writeUiPref(LANGUAGE_PREF, language);
+      writeUiPref(UPDATE_CHECK_PREF, checkUpdates ? "on" : "off");
+      const onlyNew = JSON.stringify(before) !== JSON.stringify(saved.ssh) && terminalTabsRef.current.some((terminal) => terminal.remoteProtocol === "ssh");
+      setSessionNotice(onlyNew ? "Settings saved. Open SSH tabs use the new SSH settings after you reconnect them." : "Settings saved.");
       setConnectionError(null);
     } catch (error) {
       setSettingsError(`Settings could not be saved: ${String(error)}`);
+      return;
     }
-  }, [updateTerminalAppearance]);
+    if (language !== shownLanguage()) await offerRestart(LANGUAGES[language]);
+  }, [offerRestart, updateTerminalAppearance]);
 
   const toggleCopyOnSelect = async () => {
     const terminal = { ...settingsRef.current.terminal, copyOnSelect: !settingsRef.current.terminal.copyOnSelect };
@@ -4079,6 +4113,7 @@ function App() {
   useEffect(() => {
     if (!IS_TAURI || launchGroupCheckedRef.current || savedSessions.length === 0) return;
     launchGroupCheckedRef.current = true;
+    if (TABS_FROM_RESTART) return; // The same group is among the tabs that open again.
     void invoke<string | null>("launch_open_group").then((name) => {
       if (!name) return;
       const paths = folderTree(savedSessions.filter((session) => session.protocol === "SSH").map((session) => normalizeFolder(session.folder, "Unfiled"))).map((node) => node.path);
@@ -4091,28 +4126,22 @@ function App() {
 
   useEffect(() => {
     if (!restoreTabs || !tabsRestoredRef.current) return;
-    const tabs: RestorableTab[] = terminalTabs.flatMap((terminal): RestorableTab[] => {
-      if (terminal.savedId) return [{ savedId: terminal.savedId, label: terminal.label }];
-      const target = terminal.localTarget;
-      if (terminal.remoteProtocol || target.type !== "default" || target.environment?.length || target.startupCommand) return [];
-      return [{ shell: target.shell, cwd: target.cwd, label: terminal.label }];
-    });
-    writeUiPref("restoreTabsList", JSON.stringify(tabs.slice(0, 20)));
+    writeUiPref("restoreTabsList", JSON.stringify(restorableTabs(terminalTabs)));
   }, [restoreTabs, terminalTabs]);
 
   useEffect(() => {
     if (tabsRestoredRef.current || !sessionsLoadedRef.current) return;
     tabsRestoredRef.current = true;
-    if (!restoreTabs) return;
-    const saved = parseRestoredTabs(readUiPref("restoreTabsList"));
-    // The app always starts with one plain shell; let it stand in for the first saved plain shell.
+    if (!restoreTabs && !TABS_FROM_RESTART) return;
+    const saved = parseRestoredTabs(TABS_FROM_RESTART ?? readUiPref("restoreTabsList"));
+    // The app always starts with one plain shell; let it stand in for the first saved one like it.
     let plainShells = terminalTabsRef.current.filter((terminal) => !terminal.remoteProtocol && !terminal.savedId).length;
     const sessionsToOpen: SavedSession[] = [];
     for (const tab of saved) {
       if ("savedId" in tab) {
         const session = savedSessions.find((item) => item.id === tab.savedId);
         if (session) sessionsToOpen.push(session);
-      } else if (plainShells > 0) plainShells -= 1;
+      } else if (plainShells > 0 && !tab.cwd && (!tab.shell || tab.shell === "default")) plainShells -= 1;
       else startNewTerminal({ type: "default", shell: tab.shell, cwd: tab.cwd }, tab.label);
     }
     void runBounded(sessionsToOpen, GROUP_OPEN_CONCURRENCY, async (session) => { await connectSavedSession(session); }, () => false, () => undefined);
@@ -5190,6 +5219,7 @@ function App() {
     void listen<"close-remote-editor" | "closing">("app://shutdown", ({ payload }) => {
       if (payload === "close-remote-editor") {
         setRemoteEditorQuitBlocked(true);
+        forgetTabsForRestart();
         return;
       }
       macroCancelRef.current = true;
@@ -7870,9 +7900,18 @@ function SessionEditor({ session, savedAccent, savedRunWithoutAsking, onClose, o
   );
 }
 
-function SettingsModal({ settings, colorTheme, terminalAppearance, error, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: { settings: AppSettings; colorTheme: ColorTheme; terminalAppearance: TerminalPreferences; error: string | null; portableVaultStatus: PortableVaultStatus | null; onClose: () => void; onSave: (settings: AppSettings, appearance: TerminalPreferences) => void; onReset: () => void; onExport: () => Promise<void>; onImport: () => Promise<void>; onExportDiagnostics: () => Promise<void>; onPortableCreate: (passphrase: string) => Promise<void>; onPortableUnlock: (passphrase: string) => Promise<void>; onPortableLock: () => Promise<void> }) {
+/** What can open again by itself: saved sessions and plain local shells, never hosts or credentials. */
+const restorableTabs = (tabs: readonly WorkspaceTerminal[]): RestorableTab[] => tabs.flatMap((terminal): RestorableTab[] => {
+  const savedId = terminal.savedId ?? terminal.profileId;
+  if (savedId) return [{ savedId, label: terminal.label }];
+  const target = terminal.localTarget;
+  if (terminal.webUrl || terminal.remoteProtocol || target.type !== "default" || target.environment?.length || target.startupCommand) return [];
+  return [{ shell: target.shell, cwd: target.cwd, label: terminal.label }];
+}).slice(0, 20);
+
+function SettingsModal({ settings, colorTheme, terminalAppearance, error, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: { settings: AppSettings; colorTheme: ColorTheme; terminalAppearance: TerminalPreferences; error: string | null; portableVaultStatus: PortableVaultStatus | null; onClose: () => void; onSave: (settings: AppSettings, appearance: TerminalPreferences, language: Language, checkUpdates: boolean) => void; onReset: () => void; onExport: () => Promise<void>; onImport: () => Promise<void>; onExportDiagnostics: () => Promise<void>; onPortableCreate: (passphrase: string) => Promise<void>; onPortableUnlock: (passphrase: string) => Promise<void>; onPortableLock: () => Promise<void> }) {
   const [theme, setTheme] = useState(settings.general.theme);
-  const [language, setLanguage] = useState(() => asLanguage(readUiPref(LANGUAGE_PREF)));
+  const [language, setLanguage] = useState(savedLanguage);
   const [checkUpdates, setCheckUpdates] = useState(() => readUiPref(UPDATE_CHECK_PREF) !== "off");
   const [confirmMultilinePaste, setConfirmMultilinePaste] = useState(settings.general.confirmMultilinePaste);
   const [fontSize, setFontSize] = useState(String(settings.appearance.fontSize));
@@ -7910,8 +7949,6 @@ function SettingsModal({ settings, colorTheme, terminalAppearance, error, portab
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    writeUiPref(LANGUAGE_PREF, language);
-    writeUiPref(UPDATE_CHECK_PREF, checkUpdates ? "on" : "off");
     onSave({
       general: { theme, confirmMultilinePaste },
       appearance: { fontSize: Number(fontSize) },
@@ -7919,7 +7956,7 @@ function SettingsModal({ settings, colorTheme, terminalAppearance, error, portab
       keyboard,
       ssh: { reconnectEnabled, reconnectAttempts: Number(reconnectAttempts), connectTimeoutMs: Number(connectTimeoutMs) },
       network: { diagnosticTimeoutMs: Number(diagnosticTimeoutMs), scanConcurrency: Number(scanConcurrency) },
-    }, appearance);
+    }, appearance, language, checkUpdates);
   };
 
   return (
@@ -7958,7 +7995,7 @@ function SettingsModal({ settings, colorTheme, terminalAppearance, error, portab
           <span className="settings-section-label">General & appearance</span>
           <div className="settings-grid">
             <label>Theme<select value={theme} onChange={(event) => setTheme(event.target.value as AppSettings["general"]["theme"])}><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label>
-            <label>Language<select value={language} onChange={(event) => setLanguage(asLanguage(event.target.value))}>{Object.entries(LANGUAGES).map(([id, name]) => <option key={id} value={id} lang={id}>{name}</option>)}</select><small>Shows after MobaRust starts again.</small></label>
+            <label>Language<select value={language} onChange={(event) => setLanguage(asLanguage(event.target.value))}>{Object.entries(LANGUAGES).map(([id, name]) => <option key={id} value={id} lang={id}>{name}</option>)}</select><small>MobaRust offers to restart after you save.</small></label>
             <label>Font size<input type="number" min="8" max="32" value={fontSize} onChange={(event) => setFontSize(event.target.value)} /><small>8–32 px.</small></label>
             <label>Terminal font<select value={appearance.font} onChange={(event) => setAppearance((current) => ({ ...current, font: event.target.value as TerminalAppearance["font"] }))}>{Object.entries(terminalFonts).map(([id, font]) => <option key={id} value={id}>{font.label}</option>)}</select></label>
             <label>Terminal palette<select value={appearance.palette} onChange={(event) => setAppearance((current) => ({ ...current, palette: event.target.value as TerminalAppearance["palette"] }))}>{Object.entries(terminalPaletteLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
@@ -7980,6 +8017,7 @@ function SettingsModal({ settings, colorTheme, terminalAppearance, error, portab
             <label>Reconnect attempts<input type="number" min="0" max="10" value={reconnectAttempts} onChange={(event) => setReconnectAttempts(event.target.value)} /><small>0–10 attempts.</small></label>
             <label>Connect timeout ms<input type="number" min="100" max="60000" value={connectTimeoutMs} onChange={(event) => setConnectTimeoutMs(event.target.value)} /></label>
           </div>
+          <small className="settings-section-note">Open connections use these after you reconnect them.</small>
         </div>
 
         <div className="settings-section">
