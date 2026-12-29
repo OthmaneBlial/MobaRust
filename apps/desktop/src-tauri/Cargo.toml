@@ -25,7 +25,11 @@ mobarust-store = { path = "../../../crates/mobarust-store" }
 mobarust-vault = { path = "../../../crates/mobarust-vault" }
 portable-pty = "0.9"
 regex.workspace = true
+# The version the updater already links. It gets the Unix commands for Windows. Its feature
+# "rustls" would add packages for HTTP/3 to Cargo.lock.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 rfd = "0.15.4"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde.workspace = true
 sha2.workspace = true
 serde_json.workspace = true

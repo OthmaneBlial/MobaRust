@@ -160,12 +160,29 @@ Windows named pipes were compiled but not tried yet.
   be turned off. The information and each package carry a signature of the project, and the signed
   information contains the version, so a replaced file, a forged note and an old package with a
   new number are refused.
-- Nothing is downloaded before the user asks, and nothing is replaced while MobaRust runs. A
+- Nothing is downloaded before the user asks, and MobaRust is not replaced while it runs. A
   portable folder and an installation of a package manager are never changed.
 - Whoever has the private update key can publish code to all users. It is in one Keychain and in
   no repository, log or workflow.
 - A problem report stays in the data folder. It leaves out the text of errors, because that can
   hold hosts, paths or passwords. MobaRust has no code that sends it.
+
+## Unix commands for Windows
+
+- BusyBox is code of somebody else that runs as the user. MobaRust gets it over HTTPS after a click,
+  and only a file with a SHA-256 from its own code is used
+  ([ADR 0065](../adr/0065-unix-commands-on-windows.md)). A file that was changed on the website or on
+  the way never starts.
+- The hash of the program on the disk is compared again before each local terminal, but not each time
+  cmd or PowerShell runs one of its names. Another program of the same user could replace those names,
+  like everything else that belongs to the user.
+- The names are the last ones on the `PATH`, so they never take the place of another program. Empty
+  entries are left out of the `PATH`. BusyBox would read them as the current folder, and without Git
+  on the computer `git` could run a `git.exe` that lies among downloads.
+- The set can also open ports and change rights, for example with `httpd` and `nc`. MobaRust starts
+  none of that by itself, and those names are only in the Unix terminal.
+- What the user types in the Unix terminal stays in a file of the data folder, also a password in a
+  command. With a data folder on a stick, whoever has the stick can read it.
 
 ## Backup and recovery boundary
 

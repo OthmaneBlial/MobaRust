@@ -1,5 +1,19 @@
 # Dependency audit record
 
+## Unix commands for Windows — 2026-12-29
+
+`reqwest` 0.13 is now used directly, for one download. The updater already brought it, and `rustls`
+0.23 already protects FTPS and reads certificates, so `Cargo.lock` has no new package. The feature
+`rustls` of `reqwest` would add five packages for HTTP/3 and is not used.
+
+MobaRust neither contains nor links BusyBox for Windows
+([ADR 0065](../adr/0065-unix-commands-on-windows.md)). `busybox-w64u-FRP-6354-g5f09fb446.exe` has
+683,520 bytes and the SHA-256
+`36b266923fc5765b42f5f981319f39568498fba60b53ccf26e8fc1e575e2a9a9`. The same value is in the
+`SHA256SUM` of its author. The signatures of that list and of the program are good, with the key
+`B43E 244B 92A8 1389 CAAA A171 690E 10A0 513D A84B` that the GitHub account of the author shows.
+The program itself has no signature that Windows knows.
+
 ## Update check — 2026-12-24
 
 `tauri-plugin-updater` 2.14.1 (MIT or Apache-2.0, maintained by the Tauri project) downloads,

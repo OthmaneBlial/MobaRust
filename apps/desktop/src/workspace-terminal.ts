@@ -10,7 +10,7 @@ export type TerminalStatus = "starting" | "connected" | "reconnecting" | "closed
 export type DetachedSize = { cols: number; rows: number };
 
 /** The names of shells as `terminal.rs` knows them. */
-export const LOCAL_SHELLS = ["default", "powershell", "cmd", "bash", "zsh", "fish", "pwsh", "nushell", "git-bash", "msys2", "cygwin"] as const;
+export const LOCAL_SHELLS = ["default", "powershell", "cmd", "bash", "zsh", "fish", "pwsh", "nushell", "git-bash", "msys2", "cygwin", "unix-commands"] as const;
 
 export type LocalShell = (typeof LOCAL_SHELLS)[number];
 
@@ -24,7 +24,7 @@ export function localShellLabel(target: LocalTerminalTarget | undefined): string
   if (target?.type === "wsl") return "WSL";
   const shell = target?.shell;
   if (!shell || shell === "default") return null;
-  const names: Partial<Record<LocalShell, string>> = { powershell: "PowerShell", pwsh: "PowerShell 7", nushell: "Nushell", "git-bash": "Git Bash", msys2: "MSYS2", cygwin: "Cygwin" };
+  const names: Partial<Record<LocalShell, string>> = { powershell: "PowerShell", pwsh: "PowerShell 7", nushell: "Nushell", "git-bash": "Git Bash", msys2: "MSYS2", cygwin: "Cygwin", "unix-commands": t("Unix commands") };
   return names[shell] ?? shell;
 }
 

@@ -10,6 +10,7 @@ import { LogSettingsFields } from "./LogSettings";
 import { Modal } from "./Modal";
 import { defaultSettings, type AppSettings, type PortableVaultStatus, type TerminalPreferences } from "./settings-model";
 import { DefaultShellField } from "./DefaultShellField";
+import { UnixCommandsFields } from "./UnixCommands";
 import { middleClickPastes } from "./terminal-behavior";
 import { UpdateSettingsFields } from "./UpdateNotice";
 import { USUAL_UPDATES, type Updates } from "./updates";
@@ -38,7 +39,7 @@ const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
 const DEFAULTS: Draft = { settings: { ...defaultSettings, updates: USUAL_UPDATES }, look: { ...terminalAppearanceFromPrefs(null, null), rightClickPaste: false, language: "en" } };
 const INTERFACE_SIZES = [100, 110, 125, 150, 175, 200];
 
-export function SettingsDialog({ settings, look, terminalAppearance, error, initialSection, updates, portableVaultStatus, onClose, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
+export function SettingsDialog({ settings, look, terminalAppearance, error, initialSection, updates, portableVaultStatus, onClose, onError, onSave, onReset, onExport, onImport, onExportDiagnostics, onPortableCreate, onPortableUnlock, onPortableLock }: {
   settings: AppSettings;
   look: Look;
   terminalAppearance: TerminalPreferences;
@@ -47,6 +48,8 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
   updates: Updates;
   portableVaultStatus: PortableVaultStatus | null;
   onClose: () => void;
+  /** For something that can still fail after the settings were closed. */
+  onError: (message: string | null) => void;
   onSave: (settings: AppSettings, appearance: TerminalPreferences) => void;
   onReset: () => void;
   onExport: () => Promise<void>;
@@ -105,6 +108,7 @@ export function SettingsDialog({ settings, look, terminalAppearance, error, init
         <DefaultShellField value={draft.terminal.defaultShell} onChange={(defaultShell) => update("terminal", { defaultShell })} />
       </div>
     </div>
+    <UnixCommandsFields onError={onError} />
     <div className="settings-section">
       <span className="settings-section-label">{t("Copy and paste")}</span>
       <div className="settings-grid">

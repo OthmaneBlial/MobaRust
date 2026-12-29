@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronDown, Columns2, List, Pin, Plus, X } from "lucide-react";
 import { EnvironmentLabel } from "./EnvironmentField";
-import { shellName, useInstalledShells } from "./local-shells";
+import { formatBytes } from "./format";
+import { localShells, shellName, useLocalShells } from "./local-shells";
 import type { Environment } from "./marks";
 import { MenuPopup, type MenuItem } from "./Menu";
 import { startTabDrag, type TabDrop } from "./tab-drag";
@@ -31,7 +32,7 @@ export function TabStrip({ tabs, selectedId, unseen, options, lookOf, recent, on
   const stripRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
   const [menu, setMenu] = useState<{ kind: "new" | "plus" | "width" | "all"; x: number; y: number; trigger: HTMLElement } | null>(null);
-  const shells = useInstalledShells();
+  const { shells, unixCommands } = useLocalShells();
   useLayoutEffect(() => {
     const strip = stripRef.current;
     if (!strip) return;
@@ -43,6 +44,8 @@ export function TabStrip({ tabs, selectedId, unseen, options, lookOf, recent, on
   }, [options.width, tabs]);
 
   const open = (kind: "new" | "all", trigger: HTMLElement) => {
+    // A shell can come or go while MobaRust runs.
+    if (kind === "new") void localShells.look().catch(() => undefined);
     const { left, bottom } = trigger.getBoundingClientRect();
     setMenu((current) => current?.kind === kind ? null : { kind, x: left, y: bottom + 4, trigger });
   };
@@ -52,7 +55,7 @@ export function TabStrip({ tabs, selectedId, unseen, options, lookOf, recent, on
     if (menu.kind === "plus") return Object.entries(NEW_TAB_CHOICES).map(([id, label]) => ({ label, checked: options.plus === id, onSelect: () => onOptions({ ...options, plus: id as TabOptions["plus"] }) }));
     if (menu.kind === "width") return Object.entries(TAB_WIDTHS).map(([id, label]) => ({ label, checked: options.width === id, onSelect: () => onOptions({ ...options, width: id as TabOptions["width"] }) }));
     return [
-      ...shells.map(({ shell }) => ({ label: shellName(shell), hint: t("local"), onSelect: () => onNewShell(shell) })),
+      ...shells.map(({ shell, path, download = 0 }) => ({ label: shellName(shell), hint: path === null ? formatBytes(download) : t("local"), disabled: path === null && unixCommands !== null, onSelect: () => onNewShell(shell) })),
       { label: t("New connection…"), separated: true, onSelect: onNewConnection },
       ...recent.map(({ label, run }, index) => ({ label, id: `recent-${index}`, separated: index === 0, onSelect: run })),
       { label: t("What + opens…"), separated: true, onSelect: () => setMenu({ ...menu, kind: "plus" }) },

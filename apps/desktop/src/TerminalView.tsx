@@ -315,7 +315,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         await onBeforeOutput(workspaceId, terminalId, { cols: terminal.cols, rows: terminal.rows });
         await invoke("terminal_attach", { terminalId });
         if (!disposed && !terminalClosed) onStatusChange(workspaceId, "connected");
-      } catch {
+      } catch (reason) {
         if (disposed) {
           releaseListeners();
           return;
@@ -331,6 +331,9 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
           ? t("Unable to initialize the {value} terminal session.", { value: remoteProtocol.toUpperCase() })
           : t("Unable to start the local PTY. Close this pane and retry; check the saved shell and startup settings.");
         terminal.writeln(`\r\n\x1b[38;5;203m${message}\x1b[0m`);
+        // For example a shell that is not on this computer any more.
+        const detail = remoteProtocol ? null : sanitizeTerminalErrorDetail(String(reason));
+        if (detail) terminal.writeln(`\x1b[38;5;203m${detail}\x1b[0m`);
       }
     };
     void boot();

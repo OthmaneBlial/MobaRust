@@ -60,6 +60,7 @@ import { RemoteFilesView, SftpDock } from "./RemoteFiles";
 import { TransferManagerView } from "./TransferPanel";
 import type { FileEntry, RemoteTextDocument, SshTransferEvent, TransferProtocol, TransferState } from "./remote-files";
 import { useFilesDock } from "./files-dock";
+import { formatBytes } from "./format";
 import { ownDrop, useDragOut } from "./drag-out";
 import { useOwnEditor } from "./own-editor";
 import { OwnEdits } from "./OwnEdits";
@@ -106,7 +107,7 @@ import { acceptNetworkDiagnosticEvent, acceptNetworkDiagnosticResponse, beginNet
 import { type AppSettings, type PortableVaultStatus, type TerminalPreferences, defaultSettings, settingsCommand } from "./settings-model";
 import { type ConnectionTarget, type FtpConnectRequest, type QuickConnectPreset, type RemoteDesktopConnectRequest, type SaveAs, type SerialConnectRequest, type SshConnectRequest, type TelnetConnectRequest, requestFromSavedSession } from "./connection-requests";
 import { IS_TAURI } from "./runtime";
-import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
+import { localShells, type OfferedShell, shellName, useLocalShells } from "./local-shells";
 import { serialFrom } from "./serial";
 import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, nativeTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
@@ -122,6 +123,7 @@ import { StatusBar } from "./StatusBar";
 import { WhereDialog } from "./WhereDialog";
 import { STATE_WORDS, whereOf } from "./where";
 import { shownFolder } from "./terminal-folder";
+import { UnixCommandsNotice } from "./UnixCommands";
 import { UpdateNotice } from "./UpdateNotice";
 import { USUAL_UPDATES, useUpdates } from "./updates";
 import { TerminalViewport } from "./TerminalView";
@@ -338,9 +340,9 @@ const previewSavedSessions: SavedSession[] = [
     previewSession(`preview-scale-${n}`, `host-${n}`, "SSH", `10.${(n >> 8) & 255}.${n & 255}.1`, "ops", t("Fleet/Region {n}/Rack {n2}", { n: n % 8, n2: n % 40 }))),
 ];
 
-function quickActions(keyboard: AppSettings["keyboard"], shells: InstalledShell[]): Array<{ label: string; hint: string; icon: LucideIcon; shell?: LocalShellChoice }> {
+function quickActions(keyboard: AppSettings["keyboard"], shells: readonly OfferedShell[]): Array<{ label: string; hint: string; icon: LucideIcon; shell?: LocalShellChoice }> {
   const isWindows = typeof navigator !== "undefined" && navigator.platform.includes("Win");
-  const shellActions = shells.map(({ shell }) => ({ label: t("New {shell} terminal", { shell: shellName(shell) }), hint: t("Local"), icon: TerminalIcon, shell }));
+  const shellActions = shells.map(({ shell, path, download = 0 }) => ({ label: t("New {shell} terminal", { shell: shellName(shell) }), hint: path === null ? formatBytes(download) : t("Local"), icon: TerminalIcon, shell }));
   return [
     { label: t("New local terminal"), hint: formatShortcut(keyboard.newTerminal), icon: TerminalIcon },
     ...shellActions,
@@ -899,7 +901,11 @@ function App() {
   }, [addTerminalTab]);
 
   const startExplicitShell = useCallback((shell: LocalShellChoice) => {
-    startNewTerminal({ type: "default", shell });
+    const start = () => startNewTerminal({ type: "default", shell });
+    const missing = localShells.all().shells.some((offered) => offered.shell === shell && offered.path === null);
+    if (!missing) return start();
+    setConnectionError(null);
+    void localShells.getUnixCommands().then(start, (error) => setConnectionError(String(error)));
   }, [startNewTerminal]);
 
   const openWslTerminalPicker = useCallback(() => {
@@ -4315,6 +4321,7 @@ function App() {
           {!sidebarOpen && <button className="floating-sidebar-button" onClick={() => setSidebarOpen(true)} aria-label={t("Expand sidebar")}><PanelLeftClose size={16} /></button>}
           <Messages error={quickConnect || activeView === "files" ? null : connectionError} notice={sessionNotice} onErrorClose={clearError} onNoticeClose={clearNotice}>
             <CrashNotice />
+            <UnixCommandsNotice />
             <UpdateNotice updates={updates} onSkip={(version) => void saveSettingsPart({ updates: { ...updateSettings, skipped: version } }).catch((error) => setConnectionError(t("Settings could not be saved: {error}", { error: String(error) })))} />
           </Messages>
 
@@ -4448,7 +4455,7 @@ function App() {
       {wslTerminalOpen && <WslTerminalDialog onClose={() => setWslTerminalOpen(false)} onSelect={startWslTerminal} />}
       {editingSession && <SessionEditor session={editingSession} sessions={savedSessions} folderMarks={settings.folderMarks} colorSchemes={settings.colorSchemes} savedAccent={sessionAccents.get(editingSession.id) ?? "default"} savedRunWithoutAsking={startupPreapproved(editingSession.id, editingSession.startup_command)} onClose={() => setEditingSession(null)} onSave={saveEditedSession} onDuplicate={duplicateSavedSession} />}
       {batchEditorOpen && <SessionBatchEditor sessions={savedSessions} onClose={closeBatchEditor} onSave={applyBatchSessionEdit} />}
-      {settingsOpen && <SettingsDialog settings={settings} initialSection={settingsPage} updates={updates} look={look} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
+      {settingsOpen && <SettingsDialog settings={settings} initialSection={settingsPage} updates={updates} look={look} terminalAppearance={terminalAppearance} error={settingsError} portableVaultStatus={portableVaultStatus} onClose={() => setSettingsOpen(false)} onError={setConnectionError} onSave={saveSettings} onReset={resetSettings} onExport={exportSettings} onImport={importSettings} onExportDiagnostics={exportDiagnostics} onPortableCreate={createPortableVault} onPortableUnlock={unlockPortableVault} onPortableLock={lockPortableVault} />}
       {credentialsOpen && <CredentialVaultModal portableVaultStatus={portableVaultStatus} onClose={() => setCredentialsOpen(false)} onSave={saveCredential} onDelete={deleteCredential} onPortableSave={savePortableCredential} onPortableDelete={deletePortableCredential} />}
       {editingRemoteFile && <RemoteEditorModal key={`${editingRemoteFile.sessionId}:${editingRemoteFile.document.path}:${editingRemoteFile.document.revision}`} document={editingRemoteFile.document} quitBlocked={remoteEditorQuitBlocked} onClose={closeRemoteEditor} onReload={reloadRemoteTextFile} onSave={saveRemoteTextFile} onSaveAs={saveRemoteTextFileAs} />}
       {whereOpen && activeTerminal && <WhereDialog where={whereOf(activeTerminal, savedOfTab, shownFolder(activeTerminalInstance()))} name={activeTerminal.label} status={activeTerminal.status} environment={environmentOfTab(activeTerminal)} onClose={() => setWhereOpen(false)} />}
@@ -4797,7 +4804,7 @@ const PALETTE_ROWS = 60;
 function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWslTerminal, onQuickConnect, onOpenFiles, onOpenSettings, onOpenCredentials, onOpenSnippets, onOpenMacros, onOpenAudit, onToggleSidebar, onFocusPane, onSaveTerminalOutput, actions, sessions }: { actions: Array<{ label: string; hint: string; icon: LucideIcon; run: () => void }>; sessions: Array<{ label: string; hint: string; icon: LucideIcon; run: () => void }>; keyboard: AppSettings["keyboard"]; onClose: () => void; onNewTerminal: () => void; onNewShell: (shell: LocalShellChoice) => void; onNewWslTerminal: () => void; onQuickConnect: () => void; onOpenFiles: () => void; onOpenSettings: () => void; onOpenCredentials: () => void; onOpenSnippets: () => void; onOpenMacros: () => void; onOpenAudit: () => void; onToggleSidebar: () => void; onFocusPane: () => void; onSaveTerminalOutput: () => void }) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const shells = useInstalledShells();
+  const { shells } = useLocalShells();
   const matches = [
     ...quickActions(keyboard, shells)
       .filter((action) => action.label !== t("Command palette"))

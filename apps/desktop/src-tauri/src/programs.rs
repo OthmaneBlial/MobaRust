@@ -61,7 +61,7 @@ pub fn resolve(program: &str) -> Option<PathBuf> {
     find(program.strip_suffix(".exe").unwrap_or(program))
 }
 
-/// The command-line tool of a password manager.
+/// A command-line tool, such as the one of a password manager.
 #[derive(Clone, Copy)]
 pub struct Tool {
     pub program: &'static str,

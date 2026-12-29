@@ -1,7 +1,8 @@
 //! The shells of this computer: which ones exist, and how each one starts.
 //!
-//! Only shells with a name in `LocalShell` start, from `PATH` or from the folders
-//! where their installers put them. The interface never sends a path.
+//! Only shells with a name in `LocalShell` start, from `PATH`, from the folders where
+//! their installers put them, or from the Unix commands that MobaRust downloaded. The
+//! interface never sends a path.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -10,9 +11,10 @@ use serde::de::value::{Error, StrDeserializer};
 use serde::{Deserialize, Serialize, de::IntoDeserializer};
 
 use crate::terminal::{LocalShell, LocalTerminalTarget};
+use crate::unix_commands::UnixCommands;
 
 /// The order of the menus.
-const SHELLS: [LocalShell; 10] = [
+const SHELLS: [LocalShell; 11] = [
     LocalShell::Pwsh,
     LocalShell::PowerShell,
     LocalShell::Cmd,
@@ -23,23 +25,42 @@ const SHELLS: [LocalShell; 10] = [
     LocalShell::Zsh,
     LocalShell::Fish,
     LocalShell::Nushell,
+    LocalShell::UnixCommands,
 ];
 
 #[derive(Debug, Serialize)]
-pub struct InstalledShell {
+pub struct OfferedShell {
     shell: LocalShell,
-    path: PathBuf,
+    /// Only the Unix commands are offered before they are on this computer.
+    path: Option<PathBuf>,
+    /// The bytes to download for them, or for a newer version of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    download: Option<usize>,
+    /// They left files here, even if their program is gone.
+    removable: bool,
 }
 
 /// Looks for files only. No shell runs to find out.
-pub fn installed() -> Vec<InstalledShell> {
+pub fn offered(unix: &UnixCommands) -> Vec<OfferedShell> {
     SHELLS
         .into_iter()
-        .filter_map(|shell| find(shell).map(|path| InstalledShell { shell, path }))
+        .map(|shell| {
+            let ours = shell == LocalShell::UnixCommands;
+            OfferedShell {
+                shell,
+                path: find(shell, unix),
+                download: ours.then(|| unix.download()).flatten(),
+                removable: ours && unix.is_there(),
+            }
+        })
+        .filter(|offered| offered.path.is_some() || offered.download.is_some())
         .collect()
 }
 
-pub fn find(shell: LocalShell) -> Option<PathBuf> {
+pub fn find(shell: LocalShell, unix: &UnixCommands) -> Option<PathBuf> {
+    if shell == LocalShell::UnixCommands {
+        return unix.program();
+    }
     candidates(shell, cfg!(target_os = "windows"), |name| {
         std::env::var_os(name)
     })
@@ -61,13 +82,19 @@ pub fn arguments(
             &[("MSYSTEM", "UCRT64"), ("CHERE_INVOKING", "1")],
         ),
         LocalShell::Cygwin => (&["--login", "-i"], &[("CHERE_INVOKING", "1")]),
+        // Without a title the tab gets the path of the program as its name.
+        LocalShell::UnixCommands => (&["sh", "-t", "BusyBox"], &[]),
         _ => (&[], &[]),
     }
 }
 
 /// Puts the shell of the settings in the place of "default". A shell that this
 /// computer does not have, for example with a portable copy, changes nothing.
-pub fn with_default(target: LocalTerminalTarget, choice: Option<&str>) -> LocalTerminalTarget {
+pub fn with_default(
+    target: LocalTerminalTarget,
+    choice: Option<&str>,
+    unix: &UnixCommands,
+) -> LocalTerminalTarget {
     let LocalTerminalTarget::Default {
         shell: LocalShell::Default,
         cwd,
@@ -92,7 +119,7 @@ pub fn with_default(target: LocalTerminalTarget, choice: Option<&str>) -> LocalT
             let name: StrDeserializer<Error> = name.into_deserializer();
             LocalShell::deserialize(name).ok()
         })
-        .filter(|shell| find(*shell).is_some())
+        .filter(|shell| find(*shell, unix).is_some())
         .unwrap_or_default();
     LocalTerminalTarget::Default {
         shell,
@@ -283,13 +310,14 @@ mod tests {
     #[cfg(not(target_os = "windows"))]
     #[test]
     fn the_shell_of_the_settings_replaces_only_the_default_one() {
-        let with = |shell, choice| with_default(target(shell), choice);
+        let unix = UnixCommands::new(Path::new("/nowhere"));
+        let with = |shell, choice| with_default(target(shell), choice, &unix);
         let bash = target(LocalShell::Bash);
         assert_eq!(with(LocalShell::Default, Some("bash")), bash);
         assert_eq!(with(LocalShell::Default, None), target(LocalShell::Default));
         assert_eq!(with(LocalShell::Zsh, Some("bash")), target(LocalShell::Zsh));
-        // The first two were chosen on Windows.
-        for choice in ["cygwin", "wsl:Ubuntu", "/tmp/shell"] {
+        // All but the last were chosen on Windows.
+        for choice in ["cygwin", "unix-commands", "wsl:Ubuntu", "/tmp/shell"] {
             assert_eq!(
                 with(LocalShell::Default, Some(choice)),
                 target(LocalShell::Default)

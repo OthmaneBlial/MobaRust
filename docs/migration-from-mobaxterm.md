@@ -94,12 +94,26 @@ MobaRust finds the display. If it does not, enter the address, such as `tcp://12
 `unix://` path on macOS and Linux. Programs on the server get limited access to your screen unless
 you allow more. [XQuartz](https://www.xquartz.org/)
 
+### Unix commands on Windows (newer)
+
+MobaXterm brings `ls`, `grep`, `sed`, `awk` and more. In MobaRust, choose **Unix commands** in the
+list beside the tabs. The first time, MobaRust downloads BusyBox (0.7 MB) from the site of its author,
+then the terminal opens. Drives are `C:/` there, not `/drives/c`. Terminals with cmd and PowerShell
+find most of the commands too, but PowerShell keeps its own `ls`, `cat` and a few more. There, `ls.exe`
+runs the new one. With the data folder on a stick with exFAT or FAT32, only the Unix terminal has them.
+**Settings → Terminal** updates and removes the commands.
+
+BusyBox has no Bash, `rsync` or `apt-get`. WSL has all three. MSYS2 has the first two, and `pacman` for
+packages. When they are installed, MSYS2 is in the same list, and **New WSL terminal** is beside
+**New connection**.
+
 ### Where things are
 
 | MobaXterm | MobaRust |
 | --- | --- |
 | MultiExec | **Broadcast**, or **Tools → Run a command on several servers** (newer) |
 | MobaSSHTunnel | **Tunnels** at the top of the window |
+| Local terminal with Unix commands | **Unix commands** in the list beside the tabs (newer) |
 | Session, Settings, Macros | Right click on a session, **Settings**, **Tools → Macros** |
 | Remote monitoring bar | **Monitor** at the top of the window |
 | Network tools | **Tools → Network diagnostics** |

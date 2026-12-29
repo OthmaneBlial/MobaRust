@@ -32,6 +32,7 @@ mod ssh_keys;
 mod telnet;
 mod terminal;
 mod terminal_transfer;
+mod unix_commands;
 mod updates;
 mod web_page;
 mod window;
@@ -77,6 +78,7 @@ use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use telnet::{TelnetConnectRequest, TelnetManager};
 use terminal::TerminalManager;
 use terminal_transfer::Transfers;
+use unix_commands::UnixCommands;
 use zeroize::Zeroizing;
 
 const MAX_NATIVE_PICKER_PATHS: usize = 16;
@@ -2931,7 +2933,8 @@ async fn serial_reconnect(
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+// It reads the program of the Unix commands, and that disk can be slow.
+#[tauri::command(async)]
 fn terminal_spawn(
     app: tauri::AppHandle,
     manager: State<'_, TerminalManager>,
@@ -2947,7 +2950,8 @@ fn terminal_spawn(
         .terminal
         .default_shell
         .clone();
-    let target = local_shells::with_default(target, choice.as_deref());
+    let target =
+        local_shells::with_default(target, choice.as_deref(), &app.state::<UnixCommands>());
     let target_kind = match &target {
         terminal::LocalTerminalTarget::Default { .. } => "default",
         terminal::LocalTerminalTarget::Wsl { .. } => "wsl",
@@ -2976,8 +2980,8 @@ async fn terminal_attach(
 }
 
 #[tauri::command(async)]
-fn terminal_list_shells() -> Vec<local_shells::InstalledShell> {
-    local_shells::installed()
+fn terminal_list_shells(app: tauri::AppHandle) -> Vec<local_shells::OfferedShell> {
+    local_shells::offered(&app.state::<UnixCommands>())
 }
 
 #[tauri::command]
@@ -3360,6 +3364,7 @@ fn main() {
             app.manage(window::InterfaceSize::default());
             app.manage(SessionLogs::new(&data_dir));
             app.manage(PrivateFiles::new(&data_dir));
+            app.manage(UnixCommands::new(&data_dir));
             app.manage(appearance::FontsFolder(data_dir.join("fonts")));
             app.manage(PortableVaultState {
                 path: data_dir.join("vault.bin"),
@@ -3604,6 +3609,8 @@ fn main() {
             window::window_toggle_full_screen,
             window::window_set_size_of_interface,
             terminal_list_wsl,
+            unix_commands::unix_commands_install,
+            unix_commands::unix_commands_remove,
             terminal_write,
             terminal_resize,
             terminal_close

@@ -67,6 +67,8 @@ configuration.
 - Explicit shell selection maps to a fixed platform allowlist. macOS/Linux
   tests cover the shell-name contract without scanning for executables, and
   Windows PowerShell/cmd/WSL runtime behavior remains a dedicated target test.
+- Tests never download the Unix commands for Windows. They use made-up files, and a copy of
+  `/bin/sh` for a program that is running, in a temporary folder.
 - Tests do not install system packages, alter shell profiles, change firewall
   rules, modify keychains, write outside the repository/temp directories, or
   send credentials to a real host.

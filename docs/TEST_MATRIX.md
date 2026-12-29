@@ -60,6 +60,7 @@ shell checks in 870 ms under suite load. No fixture `sshd` remained.
 | SSH key files | Unit: every new kind opened by `ssh-keygen` with its passphrase, same fingerprints, file modes, no replacement, refused names and comments, PEM, encrypted, lone and mismatched public keys (`key_files_test.rs`); the script that adds a key, in its own home folder (`local_sshd.rs`). Native Linux: the whole window with a real OpenSSH server and agent, dark, light and narrow. 2026-12-23. | macOS and Windows not tried in the app |
 | Known hosts | Unit: plain, hashed and `[host]:port` names, fingerprints like `ssh-keygen`, comments and unreadable bytes kept, file mode, a file that changed (`known_hosts.rs`). Native Linux: 400 entries, a name hashed by `ssh-keygen -H`, remove and cancel, dark, light and narrow. 2026-12-23. | macOS and Windows not tried in the app |
 | Local shells | Unit: the folders of the Windows installers with made-up files, relative `PATH` entries, a default shell that is missing (`local_shells.rs`). Native Linux: bash, zsh, fish and a stand-in for Nushell found, started from the palette and as the default, also for a saved session. 2026-12-23. | Git Bash, MSYS2, Cygwin and PowerShell 7 were not run. Windows not tried |
+| Unix commands for Windows | Unit: wrong, short and changed files, a program that does not start, an older set, leftovers, a command that is running, the order of `PATH`, the names for other shells (`unix_commands.rs`), one list for all menus (`local-shells.test.mjs`). With Wine and in a browser: [details](#unix-commands-for-windows-checked-on-29-december-2026). 2026-12-29. | Tried only once on a Windows computer |
 | Scrolling | Unit: small touchpad steps, lines and pages (`terminal-wheel.test.mjs`). Native Linux: the bar stays visible, Shift+PageUp and Shift+PageDown, Ctrl+PageUp reaches programs, a selection dragged past the edge, the wheel while a program prints 2,000 lines per second. 2026-12-23. | Touchpads and macOS not tried |
 | Terminal type | Unit: the `TERM` entry names the terminal (`mobarust-ssh`), the field reads and writes it (`remote-editor-security.test.mjs`). Native Linux with OpenSSH: the default, vt220, vt100 and a custom name, read back with `$TERM` on the server; saved, edited and removed again; a local shell and Telnet; dark, light and 700 px. 2026-12-23. | The app on macOS and Windows not tried |
 | Mark for new output | Unit: one report for each stay in the background (`unseen-output.test.mjs`). Native Linux: local and SSH tabs, a stream of lines, split panes, an own window, tmux; tab widths before and after; no mark after a resize, a new font size or quick switching between tabs on a link with 80 and 250 ms delay; dark, light and 700 px. 2026-12-23. | The app on macOS and Windows not tried |
@@ -810,10 +811,41 @@ protocol, the session editor, the palette and the panels, and looked for text th
 and for labels that did not fit. In Arabic the window ran from right to left, and terminals, code
 and addresses did not.
 
-A test compares the source with the eight files: 2,425 texts, with every plural form and value.
+A test compares the source with the eight files: 2,436 texts, with every plural form and value.
 
 Not tested: the translations by native speakers, languages on macOS and Windows, and a screen
 reader.
+
+### Unix commands for Windows, checked on 29 December 2026
+
+A portable build was tried once on a Windows computer and worked. The single steps were not written
+down. Everything below was checked on Linux ARM64.
+
+With Wine 10: `terminal.rs`, `local_shells.rs` and `unix_commands.rs` were compiled for Windows and
+took the steps of a user, with a space and an umlaut in the path of the data folder.
+
+- The x64 program of the app arrived with the right size and SHA-256. It cannot start on ARM64, and
+  nothing was left of it. Everything below used the ARM64 program of the same release.
+- In the Unix terminal, `ls -la | grep log | sort`, `find . -name '*.log'` and `rm 'file[1].txt'` did
+  the same as on Linux. `ping` was the one of Windows.
+- cmd found `ls` and `grep`. The new folder was the last one on its `PATH`.
+- The history was in the folder of the set. The home folder and the registry had nothing new.
+- An older release ran and offered the update. The update was refused while its terminal was open,
+  and worked after that.
+- Removing was refused while cmd ran `tail -f`, worked after its tab was closed, and left nothing. It
+  also worked when the program itself was gone. A changed program did not start.
+- Without a network, the message named the reason.
+
+The pseudo-console of Wine cannot resize or inherit the cursor, and gives a program no standard
+handles. A small DLL and a small launcher stood in for that.
+
+In a browser, with a stand-in for the native part: the list with the size, one click up to the open
+terminal, two clicks with one download, a failure, an update, removing with its question, a refusal
+that comes after the settings were closed, a reopened tab without the set, nothing new on Linux, and
+the settings in German and Arabic.
+
+Not recorded for Windows: its version, its virus scanner and each step above. Not tested: Smart App
+Control, a proxy, a stick with exFAT, a screen reader.
 
 ## Large lists, checked on 24 December 2026
 

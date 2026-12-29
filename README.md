@@ -47,7 +47,7 @@ The [migration guide](docs/migration-from-mobaxterm.md) covers key files, gatewa
 
 <img src="site/media/terminals.webp" alt="Four terminals in a grid in the light theme, with the files of a server beside them" width="100%" />
 
-Everything with a green light works today. What is missing is in the [roadmap](ROADMAP.md).
+Everything with a green light works today. What has a yellow light is in the code here, and in the next version. What is missing is in the [roadmap](ROADMAP.md).
 
 ### Terminals
 
@@ -56,6 +56,7 @@ Everything with a green light works today. What is missing is in the [roadmap](R
 - 🟢 **Find what you saw.** Text or regular expressions with every match counted, jumps from prompt to prompt ([setup](docs/shell-integration.md)), colored errors, and a list of what you typed (`Mod+Shift+H`), kept only in memory.
 - 🟢 **Paste without surprises.** See the lines first, with hidden characters named.
 - 🟢 **Use your shell.** bash, zsh, fish, Nushell, PowerShell 7, cmd, WSL, Git Bash, MSYS2 and Cygwin.
+- 🟡 **Unix commands on Windows.** One click downloads BusyBox and opens its shell, with `ls`, `grep`, `sed`, `awk` and many more. cmd and PowerShell in MobaRust find most of them too, but PowerShell keeps its own `ls` and a few more. Windows stays as it is, and one button removes them.
 - 🟢 **Make it yours.** Dark, light and high contrast, any fixed-width font, color schemes, also from iTerm2 and Windows Terminal, and nine languages. [Corrections are welcome](CONTRIBUTING.md#correct-a-translation).
 
 ### Files
@@ -96,7 +97,7 @@ If you mostly use SSH and file transfers, try MobaRust next to it for a week. Ke
 
 - sound from a remote desktop
 - a built-in X server (MobaRust forwards X11 to one you install, such as XQuartz)
-- the Unix commands MobaXterm adds to Windows
+- the Unix commands MobaXterm adds to Windows (the next version has a smaller set, without Bash and `rsync`)
 
 The [roadmap](ROADMAP.md) says what is needed to finish each of them.
 
@@ -129,7 +130,7 @@ Saved passwords stay on each computer. To take them along, turn on **Encrypted p
 
 ### What leaves your computer
 
-Only the connections you open, and once a day the request for the file with the newest version. That request has no identifier, and you can turn it off in Settings. When MobaRust breaks, it writes a short report on your computer and offers it at the next start. It is never sent.
+Only the connections you open, and once a day the request for the file with the newest version. That request has no identifier, and you can turn it off in Settings. The Unix commands for Windows come from frippery.org, the site of their author, when you ask for them. When MobaRust breaks, it writes a short report on your computer and offers it at the next start. It is never sent.
 
 ## Build from source
 

@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted. Extended on 2026-12-23 with more shells, detection and a default shell.
+Accepted. Extended on 2026-12-23 with more shells, detection and a default shell, and on
+2026-12-29 with a shell that MobaRust can download for Windows
+([ADR 0065](0065-unix-commands-on-windows.md)).
 Runtime coverage on Windows remains part of the hardware/interoperability matrix.
 
 ## Context

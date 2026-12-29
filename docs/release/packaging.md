@@ -194,6 +194,21 @@ new and say nothing. The same is true for a release marked as pre-release: GitHu
 `releases/latest`, where MobaRust looks. Announce a version with
 `gh release edit vX.Y.Z --prerelease=false --latest`.
 
+## A newer release of the Unix commands
+
+MobaRust knows [BusyBox for Windows](https://frippery.org/busybox/) by the SHA-256 of each release
+([ADR 0065](../adr/0065-unix-commands-on-windows.md)). Its author deletes a release after about three
+years, so move on before that:
+
+1. Read the release notes. Decide for each new command whether cmd and PowerShell may find it. A name
+   that build tools or editors look for stays out.
+2. Download `SHA256SUM` and its signature from <https://frippery.org/files/busybox/>, and check them
+   with the key in the [audit record](../security/dependency-audit.md).
+3. Put the version, size and SHA-256 of `busybox-w64u-<version>.exe` first in `RELEASES` in
+   `unix_commands.rs`. Keep the older entries, so that those programs run until the user updates.
+4. Change the version and the source in [NOTICE](../../NOTICE).
+5. On Windows, update an older set, run `ls -la | grep log | sort`, and remove it again.
+
 ## Cross-platform package layout contract
 
 `cargo xtask package-layout-check` validates the runtime shape expected by the

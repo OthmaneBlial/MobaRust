@@ -10,7 +10,7 @@ be done, and what each part needs before it is finished. It has no dates on purp
 | 1 | [Signed installers](#1-signed-installers) | Certificates that only the maintainer can get |
 | 2 | [Tries on real computers](#2-tries-on-real-computers) | People with Windows, Linux and real servers |
 | 3 | [Sound from a remote desktop](#3-sound-from-a-remote-desktop) | Code in the RDP helper |
-| 4 | [Unix commands on Windows](#4-unix-commands-on-windows) | A package that MobaRust can offer to install |
+| 4 | [Unix commands on Windows](#4-unix-commands-on-windows) | More tries on real Windows computers |
 | 5 | [A built-in X server](#5-a-built-in-x-server) | A separate server program for Windows |
 | 6 | [Package managers](#6-package-managers) | Signed installers, then a submission to each store |
 
@@ -68,7 +68,7 @@ from downloads, and no certificate skips that.
 **Today:** most work was tried in the Linux app in a container and on a Mac. On Windows the newest
 parts were compiled, and the app was only started to show its version.
 
-- [ ] **Windows:** install, open PowerShell, cmd, WSL and SSH, copy files, open a remote desktop, update, uninstall
+- [ ] **Windows:** install, open PowerShell, cmd, WSL and SSH, get and remove the Unix commands, copy files, open a remote desktop, update, uninstall
 - [ ] **Linux:** the same on Ubuntu and Fedora, with Wayland and X11, and with the native file dialogs
 - [ ] **Mac:** the same on Apple silicon and Intel
 - [ ] **Remote desktops:** Windows, RD Gateway, GNOME Remote Desktop, macOS Screen Sharing
@@ -104,17 +104,18 @@ VNC stays silent: the protocol has no common way to send sound.
 
 ## 4. Unix commands on Windows
 
-**Today:** MobaRust offers WSL, Git Bash, MSYS2 and Cygwin as terminals when they are installed. A plain
-Windows has no `ls`, `grep` or `awk`.
+**Today:** the code is there and was tried once on a Windows computer. One click downloads
+BusyBox and opens its shell. Without it, MobaRust offers WSL, Git Bash, MSYS2 and Cygwin when they are
+installed.
 
-- [ ] Take a maintained set with a free license as the base.
-      [Coreutils for Windows](https://learn.microsoft.com/windows/core-utils/overview) from Microsoft has
-      `ls`, `cat`, `find`, `grep` and many more, under the MIT license
-- [ ] Find the parts it lacks, such as `sed`, `awk`, `less`, `rsync` and a shell, and decide for each one
+- [x] Take a maintained set with a free license as the base: [BusyBox for Windows](https://frippery.org/busybox/).
+      Why it is not Coreutils for Windows from Microsoft is in [ADR 0065](docs/adr/0065-unix-commands-on-windows.md)
+- [x] Find the parts it lacks and decide for each one. The shell, `sed`, `awk` and `less` are in it. Bash
+      and `rsync` are left out, because WSL and MSYS2 have them
 - [ ] Offer the set as an optional download, checked by its hash, so the installer stays small
 - [ ] Put the commands on the `PATH` of MobaRust terminals only, and leave Windows as it is
 - [ ] Add **Unix commands** to the list of terminals, and a button that updates or removes the set
-- [ ] List the licenses in the [notices](NOTICE)
+- [x] List the licenses in the [notices](NOTICE)
 
 **Finished when** a new Windows computer without WSL gets a terminal in which
 `ls -la | grep log | sort` works after one click, and removing the set leaves nothing behind.

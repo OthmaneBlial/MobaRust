@@ -1,6 +1,6 @@
 # Feature gap: MobaXterm workflows and MobaRust
 
-**Updated 24 December 2026**, for `main`. MobaXterm behaviour comes from its public documentation,
+**Updated 29 December 2026**, for `main`. MobaXterm behaviour comes from its public documentation,
 not from running it. How each part was checked is in the [test matrix](TEST_MATRIX.md).
 
 ## Works in MobaRust
@@ -24,6 +24,7 @@ not from running it. How each part was checked is in the [test matrix](TEST_MATR
 | RDP and VNC | In a tab, also through SSH, with size, clipboard, files and full screen |
 | Mosh, Telnet, serial | Mosh with the client you install. Telnet. Serial with BREAK and presets |
 | Browser sessions | Web pages of devices in isolated tabs |
+| Unix commands on Windows | BusyBox as a small download on request: a shell with `ls`, `grep`, `sed`, `awk` and about 170 more commands. Tried once on a Windows computer |
 | Network tools | Ping, traceroute, port scan, DNS, certificates, Wake-on-LAN, subnets |
 | Remote monitoring | For one server or many, with alarms of Prometheus, Zabbix, Checkmk and others |
 | Portable edition | A folder next to the program |
@@ -33,7 +34,7 @@ not from running it. How each part was checked is in the [test matrix](TEST_MATR
 | MobaXterm workflow | State |
 | --- | --- |
 | A built-in X server | MobaRust uses one that you install, such as VcXsrv or XQuartz |
-| Unix commands on Windows (Cygwin) | Use WSL or an installed Git Bash or Cygwin. MobaRust offers them as terminals |
+| Bash, `rsync` and `apt-get` on Windows | Use WSL, or MSYS2 with its own `pacman`. MobaRust offers both as terminals when they are installed |
 | Sound, printers and drives in RDP | Files go over the clipboard only |
 | Servers such as TFTP, HTTP or FTP inside the app | Not planned |
 | Passwords of a MobaXterm export | Left out on purpose. They are encrypted for one computer |

@@ -10,11 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use thiserror::Error;
 use uuid::Uuid;
 
 use crate::local_shells;
+use crate::unix_commands::UnixCommands;
 
 const OUTPUT_BATCH_BYTES: usize = 32 * 1024;
 const OUTPUT_CHANNEL_CAPACITY: usize = 64;
@@ -48,6 +49,10 @@ pub enum TerminalError {
     UnsupportedTarget,
     #[error("this shell was not found on this computer")]
     ShellNotFound,
+    #[error(
+        "the Unix commands are not on this computer; get them from the list beside the tabs or in Settings, under Terminal"
+    )]
+    UnixCommandsMissing,
     #[error("WSL distribution name is invalid")]
     InvalidWslDistribution,
     #[error("local terminal working directory is invalid")]
@@ -119,6 +124,8 @@ pub enum LocalShell {
     GitBash,
     Msys2,
     Cygwin,
+    /// The ones that MobaRust downloads for Windows.
+    UnixCommands,
 }
 
 impl LocalTerminalTarget {
@@ -209,10 +216,16 @@ impl TerminalManager {
                 environment,
                 startup_command,
             } => {
+                let unix = app.state::<UnixCommands>();
                 let mut command = if shell == LocalShell::Default {
                     portable_pty::CommandBuilder::new(default_shell())
                 } else {
-                    let path = local_shells::find(shell).ok_or(TerminalError::ShellNotFound)?;
+                    let path = local_shells::find(shell, &unix).ok_or(match shell {
+                        LocalShell::UnixCommands if cfg!(target_os = "windows") => {
+                            TerminalError::UnixCommandsMissing
+                        }
+                        _ => TerminalError::ShellNotFound,
+                    })?;
                     let mut command = portable_pty::CommandBuilder::new(&path);
                     let (arguments, variables) = local_shells::arguments(shell);
                     command.args(arguments);
@@ -225,6 +238,7 @@ impl TerminalManager {
                     }
                     command
                 };
+                unix.prepare(&mut command, shell);
                 // Without a directory, portable-pty starts in the home folder.
                 if let Some(cwd) = cwd {
                     command.cwd(expand_home(&cwd));
@@ -974,7 +988,8 @@ mod tests {
     #[test]
     fn explicit_unix_shells_round_trip_through_a_native_pty_when_installed() {
         for shell in [LocalShell::Bash, LocalShell::Zsh, LocalShell::Fish] {
-            let Some(executable) = local_shells::find(shell) else {
+            let nowhere = UnixCommands::new(std::path::Path::new("/nowhere"));
+            let Some(executable) = local_shells::find(shell, &nowhere) else {
                 eprintln!("skipping native PTY shell fixture: {shell:?} is unavailable");
                 continue;
             };
@@ -1504,6 +1519,18 @@ mod tests {
         let arbitrary: Result<LocalTerminalTarget, _> =
             serde_json::from_str(r#"{"type":"default","shell":"/tmp/attacker-shell"}"#);
         assert!(arbitrary.is_err());
+    }
+
+    /// A name that only one side knows would open another shell without a word.
+    #[test]
+    fn the_interface_knows_the_same_shells() {
+        let source = include_str!("../../src/workspace-terminal.ts");
+        let (_, list) = source.split_once("LOCAL_SHELLS = ").unwrap();
+        let (list, _) = list.split_once(" as const").unwrap();
+        let shells: Vec<LocalShell> = serde_json::from_str(list).unwrap();
+        // The last one of the enum.
+        assert_eq!(shells.len(), LocalShell::UnixCommands as usize + 1);
+        assert!((0..shells.len()).all(|one| !shells[..one].contains(&shells[one])));
     }
 
     #[test]

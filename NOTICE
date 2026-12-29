@@ -9,3 +9,9 @@ Source and modifications: vendor/russh/MOBARUST_PATCH.md.
 
 Repository-local russh-sftp 2.4.0: Apache-2.0.
 Source and modifications: vendor/russh-sftp/MOBARUST_PATCH.md.
+
+Not part of MobaRust: the Unix commands for Windows.
+MobaRust downloads them from the website of their author when the user asks for them.
+BusyBox for Windows FRP-6354-g5f09fb446: GPL-2.0-only, Denys Vlasenko, Ron Yorston and the
+BusyBox contributors. Its icons: CC BY-SA 3.0 US, GNOME Project.
+Source: https://frippery.org/files/busybox/busybox-w32-FRP-6354-g5f09fb446.tgz

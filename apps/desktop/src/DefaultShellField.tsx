@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { shellName, useInstalledShells } from "./local-shells";
+import { shellName, useLocalShells } from "./local-shells";
 import type { LocalShellChoice } from "./workspace-terminal";
 import { Usual } from "./UsualSetting";
 import { t } from "./i18n.ts";
 
 /** What a new local terminal runs. */
 export function DefaultShellField({ value, onChange }: { value: string | undefined; onChange: (shell: string | undefined) => void }) {
-  const shells = useInstalledShells();
+  const shells = useLocalShells().shells.filter(({ path }) => path !== null);
   const [distributions, setDistributions] = useState<string[]>([]);
   useEffect(() => {
     if (!navigator.platform.includes("Win")) return;
