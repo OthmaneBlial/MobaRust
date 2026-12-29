@@ -31,6 +31,7 @@ import { EnvironmentField } from "./EnvironmentField";
 import { folderValue, type FolderMarks } from "./marks";
 import { IconField } from "./SessionIcon";
 import { sessionAccentOptions, type SessionAccent } from "./session-accents";
+import { withAddress } from "./session-address";
 import { normalizeFolder } from "./workspace-layout";
 import { t } from "./i18n.ts";
 
@@ -66,6 +67,10 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
   const isWeb = session.protocol === "WEB";
   const isRemoteDesktop = session.protocol === "RDP" || session.protocol === "VNC";
   const supportsStartup = isSsh || isLocal;
+  // A serial session has a device and a web session an address instead.
+  const hasAddress = isSsh || isFtp || isRemoteDesktop || session.protocol === "TELNET";
+  const [host, setHost] = useState(session.hostname);
+  const [port, setPort] = useState(String(session.port));
   const [desktopForm, setDesktopForm] = useState(() => desktopFormFrom(session));
   const [authKind, setAuthKind] = useState<Exclude<SavedAuth["kind"], "none">>(
     session.auth.kind === "none" ? "agent" : session.auth.kind,
@@ -181,7 +186,7 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
     };
     setSaving(true);
     try {
-      await onSave(session, updated, accent, runWithoutAsking);
+      await onSave(session, hasAddress ? withAddress(session, updated, host, Number(port)) : updated, accent, runWithoutAsking);
     } catch (error) {
       setSaveError(String(error));
     } finally {
@@ -197,6 +202,16 @@ export function SessionEditor({ session, sessions, folderMarks, colorSchemes, sa
       {t("Session name")}
       <input data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />
     </label>
+    {hasAddress && <>
+      <label>
+        {t("Host")}
+        <input required pattern={"\\s*\\S+\\s*"} autoComplete="off" autoCapitalize="off" spellCheck={false} value={host} onChange={(event) => setHost(event.target.value)} />
+      </label>
+      <label>
+        {t("Port")}
+        <input type="number" required min={1} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
+      </label>
+    </>}
     <label>
       {t("Folder")}
       <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder={t("Production")} />
