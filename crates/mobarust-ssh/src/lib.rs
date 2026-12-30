@@ -6216,6 +6216,17 @@ mod tests {
     }
 
     #[test]
+    fn scripts_for_servers_are_built_in_with_unix_line_ends() {
+        for script in [
+            include_bytes!("install_key.sh").as_slice(),
+            NESTED_MONITOR_SCRIPT.as_bytes(),
+            MONITORING_CHECKS_SCRIPT,
+        ] {
+            assert!(!script.contains(&b'\r'));
+        }
+    }
+
+    #[test]
     fn remote_monitor_parser_bounds_untrusted_identity_text() {
         let oversized_hostname = "h".repeat(REMOTE_MONITOR_TEXT_LIMIT + 1);
         let input =
