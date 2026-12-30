@@ -862,7 +862,10 @@ label small { font-size: 11px; }
 .session-list.dragging-session, .session-list.dragging-session * { cursor: grabbing !important; user-select: none; }
 .session-row[data-drop="before"] { box-shadow: inset 0 2px 0 var(--amber); }
 .session-row[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--amber); }
+.folder-heading[data-drop="before"] { box-shadow: inset 0 2px 0 var(--amber); }
+.folder-heading[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--amber); }
 .folder-heading[data-drop="into"] { background: var(--amber-soft, color-mix(in srgb, var(--amber) 22%, transparent)); outline: 1px solid var(--amber); outline-offset: -1px; }
+.session-list[data-drop="root"] { outline: 2px solid color-mix(in srgb, var(--amber) 65%, transparent); outline-offset: -2px; }
 .tab-context-menu { max-height: calc(100vh - 16px); overflow-y: auto; }
 
 /* A terminal shown in its own window. */
