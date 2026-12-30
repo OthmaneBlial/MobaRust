@@ -7,7 +7,7 @@ not from running it. How each part was checked is in the [test matrix](TEST_MATR
 
 | MobaXterm workflow | In MobaRust |
 | --- | --- |
-| Tabs, splits, detached tabs | Tabs with rename, colors, pins and drag. Panes from any tab, moved, swapped and resized with keys. A terminal in its own window. Workspaces keep a set of tabs. |
+| Tabs, splits, detached tabs | Tabs with rename, colors, pins and drag. Panes from any tab, moved, swapped and resized with keys. A terminal, RDP or VNC tab in its own window. Workspaces keep a set of tabs. |
 | Session tree | Nested folders with drag and drop, tags, icons, colors, environments, favorites and recent sessions |
 | Open a whole folder | Four at a time, with progress, cancel and retry, or only the ones you choose |
 | Import of MobaXterm sessions | `.mxtsessions`, `.moba` and `MobaXterm.ini` with a preview. Also PuTTY, SecureCRT, CSV and OpenSSH |

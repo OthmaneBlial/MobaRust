@@ -132,7 +132,7 @@ import { KeyManager } from "./KeyManager";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
-import { filterAndRankByFuzzyFields, type SearchMode } from "./fuzzy-search";
+import { filterAndRankByFuzzyFields, inListOrder, type SearchMode } from "./fuzzy-search";
 import { useSessionLogs } from "./session-logs";
 import {
   Download,
@@ -4232,14 +4232,18 @@ function App() {
       fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
     }), { modes: searchModes, matchCase: searchMatchCase });
     if (rankedSearch) return found;
-    const kept = new Set(found);
-    const matching = base.filter((session) => kept.has(session));
+    const matching = inListOrder(base, found);
     return recentOnly ? matching.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(matching, sessionOrder);
   }, [deferredSearch, favoritesOnly, rankedSearch, recentOnly, searchMatchCase, searchModes, sessionOrder, sessionRows]);
-  const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : filterAndRankByFuzzyFields(configSessions.map(toSessionListItem), deferredSearch, (row) => ({
-    exact: [row.name, row.detail],
-    fuzzy: [row.name, ...detailSearchSegments(row.detail)],
-  }), { modes: searchModes, matchCase: searchMatchCase }), [configSessions, deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchModes]);
+  const configRows = useMemo(() => {
+    if (favoritesOnly || recentOnly) return [];
+    const rows = configSessions.map(toSessionListItem);
+    const found = filterAndRankByFuzzyFields(rows, deferredSearch, (row) => ({
+      exact: [row.name, row.detail],
+      fuzzy: [row.name, ...detailSearchSegments(row.detail)],
+    }), { modes: searchModes, matchCase: searchMatchCase });
+    return rankedSearch ? found : inListOrder(rows, found);
+  }, [configSessions, deferredSearch, favoritesOnly, rankedSearch, recentOnly, searchMatchCase, searchModes]);
   // A string, so that the list is only built again when another session opens or closes.
   const openKey = terminalTabs.filter((tab) => tab.status !== "closed" && tab.status !== "error").flatMap((tab) => tab.savedId ?? tab.profileId ?? []).sort().join(" ");
   const openCounts = useMemo(() => {

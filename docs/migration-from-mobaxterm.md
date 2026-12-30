@@ -51,7 +51,7 @@ The box at the top of the window connects to `user@host:port` or
 `user@[IPv6 address]:port` without saving. **New connection** has all the
 options; give the connection a name there to save it. Right-click the server
 list to create folders, and drag sessions to arrange them. Right-click a tab to
-move its terminal to its own window.
+move its terminal or remote desktop to its own window.
 
 For a PuTTY key, choose **Private key
 path** and enter the path to the `.ppk`. PPK v2 and v3 are supported. MobaRust asks

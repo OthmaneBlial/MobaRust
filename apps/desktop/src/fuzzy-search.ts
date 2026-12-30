@@ -358,6 +358,12 @@ export function filterAndRankByFuzzyFields<T>(
   return scored.map((entry) => entry.item);
 }
 
+/** The found items in the order of the list they came from, instead of best match first. */
+export function inListOrder<T>(items: T[], found: T[]): T[] {
+  const kept = new Set(found);
+  return items.filter((item) => kept.has(item));
+}
+
 /**
  * Filters and ranks `items` descending by match score.
  * Returns `items` unchanged when `query` is blank.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { filterAndRankByFuzzy, filterAndRankByFuzzyFields, fuzzyScore } from "../src/fuzzy-search.ts";
+import { filterAndRankByFuzzy, filterAndRankByFuzzyFields, fuzzyScore, inListOrder } from "../src/fuzzy-search.ts";
 
 // Empty query keeps original order.
 const sample = [
@@ -181,3 +181,9 @@ assert.equal(fuzzyScore("!25", "K-25 (op)"), null);
 
 // IPv6 `:port` preserves the address when splitting detail.
 assert.deepEqual(splitDetail("op@[::1]:22"), ["op", "[::1]", "22"]);
+
+// The other modes show what was found in the order of the list.
+const listed = ["web-staging", "db", "web"];
+const found = filterAndRankByFuzzy(listed, "web", (item) => item);
+assert.deepEqual(found, ["web", "web-staging"]);
+assert.deepEqual(inListOrder(listed, found), ["web-staging", "web"]);
