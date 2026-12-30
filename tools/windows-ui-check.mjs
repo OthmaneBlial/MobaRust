@@ -81,14 +81,15 @@ async function start(data) {
   return { run, until, click, press, fill, choose, command, crashed, stop: () => { socket.close(); spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f']); return sleep(3000); } };
 }
 
-const signIn = (method) => async (ui) => {
+const signIn = (method, before) => async (ui) => {
   await ui.click('New connection');
   await ui.fill('Host', '127.0.0.1');
   await ui.fill('Port', sshPort);
   await ui.fill('Username', sshUser);
   await ui.choose('Authentication', method);
   if (method === 'privateKey') await ui.fill('Private key path', sshKey);
-  await ui.click('Connect SSH');
+  if (method === 'agentSocket') await ui.fill('Agent pipe', '\\\\.\\pipe\\openssh-ssh-agent');
+  if (before) await before(ui); else await ui.click('Connect SSH');
   await ui.click('Trust and connect');
   await ui.until('a second connected tab', '!document.querySelector("dialog[open]") && document.querySelectorAll(".terminal-tab-dot-connected").length === 2');
   await ui.command('ssh-check-ok');
@@ -104,8 +105,7 @@ const scenarios = {
     await ui.until('no palette', '!document.querySelector(".command-palette")');
   },
   'local terminals open, switch and keep a history': async (ui) => {
-    await ui.click('New terminal');
-    await ui.command('local-check-ok');
+    await ui.command('local-check-ok'); // In the terminal that opens with the app.
     await ui.click('New terminal');
     await ui.until('two tabs', 'document.querySelectorAll(".terminal-tab").length === 2');
     await ui.run('document.querySelector(".terminal-tab-select").click()');
@@ -114,6 +114,8 @@ const scenarios = {
     await ui.until('the history', 'Boolean(document.querySelector(".command-history .palette-item"))');
     await ui.press('Escape', 'Escape', 27);
     await ui.until('no history', '!document.querySelector(".command-history")');
+    await ui.press('S', 'KeyS', 83, 10);
+    await ui.until('the search field', 'document.activeElement?.matches(".search-box input")');
   },
   ...(sshPort ? {
     'SSH signs in with a key file, runs a command and lists files': async (ui) => {
@@ -123,6 +125,17 @@ const scenarios = {
       await ui.until('the file in the SFTP list', `document.querySelector(".remote-files")?.textContent.includes(${JSON.stringify(name)})`, 30);
     },
     'SSH signs in with the Windows OpenSSH agent': signIn('agent'),
+    'SSH signs in with the agent of a chosen pipe': signIn('agentSocket'),
+    'a saved session moves to another host': signIn('privateKey', async (ui) => {
+      await ui.fill('Host', 'old.invalid');
+      await ui.fill('Name', 'moved');
+      await ui.click('Save only');
+      await ui.click('Edit moved');
+      await ui.fill('Host', '127.0.0.1');
+      await ui.click('Save changes');
+      await ui.until('the new host', '!document.querySelector("dialog[open]") && document.querySelector(".session-list").textContent.includes("@127.0.0.1")');
+      await ui.run('[...document.querySelectorAll(".session-row-main")].find((row) => row.textContent.includes("moved")).click()');
+    }),
   } : {}),
 };
 
