@@ -130,7 +130,9 @@ fn list_folder(path: Option<&str>, home: &Path) -> Result<LocalFolder, String> {
     let folder = match path.map(str::trim) {
         #[cfg(windows)]
         Some("") => return Ok(drives()),
-        None | Some("" | "~") => home.to_path_buf(),
+        #[cfg(not(windows))]
+        Some("") => home.to_path_buf(),
+        None | Some("~") => home.to_path_buf(),
         Some(path) => match path.strip_prefix("~/").or(path.strip_prefix("~\\")) {
             Some(rest) => home.join(rest),
             None => full_path(path)?,

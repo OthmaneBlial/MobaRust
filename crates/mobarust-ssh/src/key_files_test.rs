@@ -1,10 +1,9 @@
 use super::*;
-use std::process::Command;
 
 /// What OpenSSH says about a public key file.
 #[cfg(unix)]
 fn keygen(arguments: &[&str], path: &Path) -> String {
-    let output = Command::new("ssh-keygen")
+    let output = std::process::Command::new("ssh-keygen")
         .args(arguments)
         .arg(path)
         .output()

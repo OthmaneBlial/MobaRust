@@ -5,7 +5,7 @@ use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mobarust_ssh::{Hashing, RemoteFacts, RemoteHasher, RemoteKind, SshError};
+use mobarust_ssh::{HasherOutOfStep, Hashing, RemoteFacts, RemoteHasher, RemoteKind, SshError};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 use tokio::sync::oneshot;
@@ -525,7 +525,7 @@ impl<'a, F: FnMut(u64, Option<u64>)> Copy<'a, F> {
             Ok(Some(found)) if found == sum => Ok(true),
             Ok(Some(_)) => Err(SshError::CopyDiffers),
             Ok(None) => Ok(false),
-            Err(()) => {
+            Err(HasherOutOfStep) => {
                 self.hasher = None;
                 Ok(false)
             }

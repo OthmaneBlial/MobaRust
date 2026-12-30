@@ -3343,11 +3343,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TunnelStream<S> {
         let this = self.get_mut();
         match Pin::new(&mut this.stream).poll_write(cx, buffer) {
             Poll::Ready(Ok(written)) => {
-                let _ = this
-                    .bytes
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |bytes| {
-                        Some(bytes.saturating_add(written as u64))
-                    });
+                this.bytes.fetch_add(written as u64, Ordering::Relaxed);
                 Poll::Ready(Ok(written))
             }
             result => result,

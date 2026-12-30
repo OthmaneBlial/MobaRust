@@ -44,6 +44,7 @@ pub enum TerminalError {
     Resize(#[source] anyhow::Error),
     #[error("terminal process cleanup failed")]
     Wait(#[source] std::io::Error),
+    #[cfg(not(target_os = "windows"))]
     #[error("local terminal target is not available on this platform")]
     UnsupportedTarget,
     #[error("this shell was not found on this computer")]

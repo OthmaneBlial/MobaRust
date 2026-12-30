@@ -47,7 +47,7 @@ mod x11;
 
 use agent_forwarding::ForwardedAgent;
 pub use certificates::{CertificateInfo, CertificateState, certificate_info};
-pub use checksum::{Hashing, RemoteHasher};
+pub use checksum::{HasherOutOfStep, Hashing, RemoteHasher};
 pub use key_files::{
     KeyFacts, KeyFile, KeyFileError, NewKeyKind, create_key_file, list_agent_keys, list_key_files,
 };

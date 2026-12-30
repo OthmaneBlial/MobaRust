@@ -10,7 +10,6 @@ use std::{
 };
 
 use mobarust_remote_desktop::DesktopProtocol;
-use tauri::Url;
 
 #[cfg(not(target_os = "macos"))]
 use crate::external;
@@ -100,8 +99,9 @@ fn write_file(text: &str) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(any(not(windows), test))]
 fn vnc_address(host: &str, port: u16, username: &str) -> Result<String, String> {
-    let mut url = Url::parse(&format!("vnc://{}", address(host, port)))
+    let mut url = tauri::Url::parse(&format!("vnc://{}", address(host, port)))
         .map_err(|_| "The host name is not valid.")?;
     if !username.is_empty() {
         let _ = url.set_username(username);

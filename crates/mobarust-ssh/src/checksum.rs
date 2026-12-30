@@ -56,10 +56,18 @@ impl SshConnection {
     }
 }
 
+/// The helper did not answer as expected and must be dropped.
+#[derive(Debug)]
+pub struct HasherOutOfStep;
+
 impl RemoteHasher {
     /// The hash of the first `length` bytes, so a log that grew meanwhile still
-    /// compares. `Err` means the helper is out of step and must be dropped.
-    pub async fn sha256(&mut self, path: &str, length: u64) -> Result<Option<String>, ()> {
+    /// compares.
+    pub async fn sha256(
+        &mut self,
+        path: &str,
+        length: u64,
+    ) -> Result<Option<String>, HasherOutOfStep> {
         if path.contains(['\n', '\r', '\0']) {
             return Ok(None);
         }
@@ -69,16 +77,16 @@ impl RemoteHasher {
             self.channel
                 .data(format!("{length}\n{path}\n").as_bytes())
                 .await
-                .map_err(|_| ())?;
-            let answer = self.answer().await.ok_or(())?;
-            let sum = answer.strip_prefix("sum ").ok_or(())?;
+                .map_err(|_| HasherOutOfStep)?;
+            let answer = self.answer().await.ok_or(HasherOutOfStep)?;
+            let sum = answer.strip_prefix("sum ").ok_or(HasherOutOfStep)?;
             Ok(
                 (sum.len() == 64 && sum.bytes().all(|byte| byte.is_ascii_hexdigit()))
                     .then(|| sum.to_ascii_lowercase()),
             )
         })
         .await
-        .map_err(|_| ())?
+        .map_err(|_| HasherOutOfStep)?
     }
 
     async fn answer(&mut self) -> Option<String> {

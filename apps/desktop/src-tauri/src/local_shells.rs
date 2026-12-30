@@ -215,6 +215,7 @@ fn on_drive(
 mod tests {
     use super::*;
 
+    #[cfg(not(target_os = "windows"))]
     fn target(shell: LocalShell) -> LocalTerminalTarget {
         LocalTerminalTarget::Default {
             shell,

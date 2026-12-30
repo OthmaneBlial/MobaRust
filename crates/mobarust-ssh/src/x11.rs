@@ -358,7 +358,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_programs_with_the_key_get_in_and_with_another_key() {
-        for order in [b'B', b'l'] {
+        for order in *b"Bl" {
             let head = admit(
                 &mut &setup(order, b"0123456789abcdef")[..],
                 b"0123456789abcdef",
