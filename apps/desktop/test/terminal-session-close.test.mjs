@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "../src/terminal-session-close.ts";
+import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionDropStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "../src/terminal-session-close.ts";
 
 assert.equal(remoteSessionCloseError("ssh", "closed"), null);
 assert.equal(remoteSessionCloseError("serial", "closed by application"), null);
@@ -49,3 +49,11 @@ for (const reason of [undefined, null, "", "closed", "closed by application", " 
 for (const protocol of [null, "local", "telnet", "serial"]) {
   assert.equal(remoteSessionCloseStatus(protocol, exhaustedReason), "closed");
 }
+
+// A Telnet or serial line that dropped waits for the user; without a reason the user asked for it. SSH tries by itself.
+for (const protocol of ["telnet", "serial"]) {
+  assert.equal(remoteSessionDropStatus(protocol, "remote disconnected"), "closed");
+  assert.equal(remoteSessionDropStatus(protocol, null), "reconnecting");
+  assert.equal(remoteSessionStateError(protocol, "reconnecting", "remote disconnected"), `${protocol.toUpperCase()}: remote disconnected`);
+}
+assert.equal(remoteSessionDropStatus("ssh", "connection reset"), "reconnecting");

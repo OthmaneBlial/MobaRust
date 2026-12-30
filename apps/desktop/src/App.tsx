@@ -5,6 +5,7 @@ import { type DesktopOptions, desktopFormFrom, desktopRequest, withDesktop } fro
 import { parseRemoteDesktopProfile } from "./remote-desktop-profile";
 import { listen, type Event as TauriEvent, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { ftpRequestFrom, openFtp, withCertificate } from "./ftp-session";
 import { FtpPane } from "./FtpSession";
@@ -39,7 +40,7 @@ import { useTunnels } from "./tunnels";
 import { isOpen, targetOf, type PortForward, type SavedTunnel } from "./forwards";
 import { retainOperationHistory } from "./operation-history";
 import { layoutTerminalIds, neighborPane, paneBounds, resizePane, swapWithNextPane, updateLayoutRatio, type ArrowDirection, type SplitPath, type TerminalLayoutNode, type SplitAxis } from "./terminal-layout";
-import { confirmAction, confirmSessionStartup, promptText } from "./text-prompt";
+import { confirmAction, confirmSessionStartup, onQuestion, promptText } from "./text-prompt";
 import { useAppearance } from "./appearance";
 import { cachedTheme, lookClass, oppositeTheme, terminalAppearanceFromPrefs, terminalPaneStyle, terminalTheme } from "./theme";
 import { folderDropPath, folderParent, startFolderDrag, startSessionDrag, type FolderDrop, type SessionDrop } from "./session-drag";
@@ -70,6 +71,8 @@ import { parseSessionAccents, sessionAccentOptions, type SessionAccent } from ".
 import { broadcastTargetLabels, clampSidebarWidth, folderTree, inFolder, movedFolder, normalizeFolder, orderSessions, placeSession, pushClosed, readUiPref, resolveGroupName, runBounded, sshSessionIdsByFolder, writeUiPref, groupHue, parsePinnedGroups, preapproveStartup, proxyApproval, startupPreapproved } from "./workspace-layout";
 import { askToClose } from "./close-question";
 import { ColdPane } from "./ColdPane";
+import { connectedAgain, endOf } from "./connect-again";
+import { EndedBar } from "./EndedBar";
 import { EnvironmentLabel, FolderMarksDialog } from "./EnvironmentField";
 import { GroupPicker, type GroupChoice } from "./GroupPicker";
 import { confirmGuarded, environmentOf, folderValue, hueOf, iconOf, movedMarks, tinted, type Environment } from "./marks";
@@ -109,7 +112,7 @@ import { type ConnectionTarget, type FtpConnectRequest, type QuickConnectPreset,
 import { IS_TAURI } from "./runtime";
 import { type InstalledShell, shellName, useInstalledShells } from "./local-shells";
 import { serialFrom } from "./serial";
-import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, isDetachedTab, nativeTerminal, localShellLabel, type DetachedSize } from "./workspace-terminal";
+import { type LocalShellChoice, type LocalTerminalTarget, type ReopenSpec, type TerminalOrigin, type TerminalStatus, type WorkspaceTerminal, connectionName, createWorkspaceTerminal, droppedTab, hasTerminal, isDetachedTab, nativeTerminal, reopenOf, localShellLabel, type DetachedSize } from "./workspace-terminal";
 import { MenuButton, type MenuItem, MenuPopup } from "./Menu";
 import { QuickConnectBox, QuickConnectDialog } from "./QuickConnect";
 import type { SavedAuth, SavedSession } from "./saved-session";
@@ -125,6 +128,7 @@ import { STATE_WORDS, whereOf } from "./where";
 import { shownFolder } from "./terminal-folder";
 import { UpdateNotice } from "./UpdateNotice";
 import { USUAL_UPDATES, useUpdates } from "./updates";
+import { sanitizeTerminalErrorDetail } from "./terminal-session-close";
 import { TerminalViewport } from "./TerminalView";
 import { middleClickPastes, type TerminalBehavior } from "./terminal-behavior";
 import type { TerminalPasteSource } from "./terminal-copy-paste";
@@ -637,6 +641,9 @@ function App() {
   const terminalTabsRef = useRef(terminalTabs);
   const terminalConnectedAtRef = useRef(new Map<string, number>());
   const closeTerminalRef = useRef<(id: string) => void>(() => undefined);
+  const reconnectTerminalRef = useRef<(id: string) => Promise<void>>(() => Promise.resolve());
+  /** Until then Enter closes no ended tab. People press it again and again when a line hangs. */
+  const enterWaitsRef = useRef(-Infinity);
   const broadcastTargetsRef = useRef<readonly string[] | null>(null);
   const broadcastPausedRef = useRef(false);
   const macroRecordingRef = useRef<MacroRecordingState | null>(macroRecording);
@@ -694,7 +701,8 @@ function App() {
     focusConnectedTerminal(instance.terminal, () =>
       selectedTerminalIdRef.current === workspaceId
       && terminalInstancesRef.current.get(workspaceId) === instance
-      && terminalAuditStateRef.current.get(workspaceId) === "connected",
+      // An ended one waits for a key as well: R or Enter.
+      && ["connected", "closed", "error"].includes(terminalAuditStateRef.current.get(workspaceId) ?? ""),
     );
   }, []);
 
@@ -824,6 +832,7 @@ function App() {
     transferId: terminal.remoteSessionId,
     environment: environmentOfTab(terminal),
     place: placeOf(terminal),
+    ended: endOf(terminal),
   }), [behaviorOf, environmentOfTab, look, minimumContrastRatio, settings.appearance.fontSize, settings.keyboard.searchTerminal, settings.terminal, terminalAppearance.font, terminalFont, themeOf]);
   const detachedWindowsRef = useRef<DetachedWindows | null>(null);
   const detachedDesktopWindowsRef = useRef<DetachedDesktopWindows | null>(null);
@@ -1063,8 +1072,22 @@ function App() {
   }, [stopBroadcast]);
 
   const addTerminalTab = useCallback((terminal: WorkspaceTerminal, replaces?: string) => {
+    if (replaces) {
+      if (terminalTabsRef.current.some(({ id }) => id === replaces)) {
+        const replace = (tabs: WorkspaceTerminal[]) => tabs.map((tab) => tab.id === replaces ? connectedAgain(tab, terminal) : tab);
+        terminalAuditStateRef.current.delete(replaces);
+        terminalConnectedAtRef.current.delete(replaces);
+        terminalTabsRef.current = replace(terminalTabsRef.current);
+        // Nothing else changes: the user can be busy in another tab by now.
+        setTerminalTabs(replace);
+      } else if (terminal.remoteSessionId) {
+        // The user closed the tab while it connected again.
+        void invoke(`${nativeTerminal(terminal.remoteProtocol)}_close`, { terminalId: terminal.remoteSessionId }).catch(() => undefined);
+      }
+      return;
+    }
     const savedId = terminal.savedId ?? terminal.profileId;
-    const dropped = droppedTab(terminalTabsRef.current, savedId, replaces, activeTerminalIdRef.current);
+    const dropped = droppedTab(terminalTabsRef.current, savedId, activeTerminalIdRef.current);
     if (!dropped) {
       terminalTabsRef.current = [...terminalTabsRef.current, terminal];
       setTerminalTabs((current) => [...current, terminal]);
@@ -1083,7 +1106,7 @@ function App() {
     showTerminalTab(terminal.id);
   }, [changeLayouts, forgetTerminal, showTerminalTab, stopBroadcast]);
 
-  const startNewTerminal = useCallback((target: LocalTerminalTarget = { type: "default" }, label?: string, savedId?: string) => {
+  const startNewTerminal = useCallback((target: LocalTerminalTarget = { type: "default" }, label?: string, savedId?: string, replaces?: string) => {
     const terminal = createWorkspaceTerminal({
       label: label ?? (target.type === "wsl" ? `WSL · ${target.distribution}` : localShellLabel(target) ?? t("local shell")),
       localTarget: target,
@@ -1091,7 +1114,7 @@ function App() {
     });
     setConnectionError(null);
     setSessionNotice(null);
-    addTerminalTab(terminal);
+    addTerminalTab(terminal, replaces);
   }, [addTerminalTab]);
 
   const startExplicitShell = useCallback((shell: LocalShellChoice) => {
@@ -1179,7 +1202,11 @@ function App() {
       // A shell that dies at once has an error worth reading, so its tab stays open.
       const ranFor = Date.now() - (terminalConnectedAtRef.current.get(workspaceId) ?? Date.now());
       if (status === "closed" && !terminal.remoteProtocol && ranFor > 1000) closeTerminalRef.current(workspaceId);
-      else terminalInstancesRef.current.get(workspaceId)?.terminal.writeln(`\r\n\x1b[2m${t("Session ended. Press Enter to close this tab.")}\x1b[0m`);
+      else {
+        terminalInstancesRef.current.get(workspaceId)?.terminal.writeln(`\r\n\x1b[2m${terminal.remoteProtocol === "serial" ? t("Session ended. Press R to reconnect.") : t("Session ended. Press R to reconnect, or Enter to close this tab.")}\x1b[0m`);
+        if (status === "error" || terminal.remoteProtocol === "telnet") enterWaitsRef.current = performance.now() + 1000;
+        requestTerminalFocus(workspaceId);
+      }
     }
     if (!protocol || previous === status) return;
     if (status === "connected") recordAudit("connectionSucceeded", protocol);
@@ -1236,30 +1263,6 @@ function App() {
     void invoke("serial_break", { terminalId: terminal.remoteSessionId }).then(() => setSessionNotice(t("BREAK sent to {remoteHost}.", { remoteHost: terminal.remoteHost })), (error) => setConnectionError(String(error)));
     requestTerminalFocus(id);
   }, [requestTerminalFocus]);
-
-  const reconnectSerial = useCallback(async () => {
-    if (remoteProtocol !== "serial" || !remoteSessionId) return;
-    if (!await confirmServerRisk(t("The connection ends and starts again."), t("Reconnect"), remoteSessionId)) return;
-    setConnectionError(null);
-    try {
-      await invoke("serial_reconnect", { terminalId: remoteSessionId });
-      setSessionNotice(t("Serial reconnect requested. The device remains local and unencrypted."));
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, [confirmServerRisk, remoteProtocol, remoteSessionId]);
-
-  const reconnectTelnet = useCallback(async () => {
-    if (remoteProtocol !== "telnet" || !remoteSessionId) return;
-    if (!await confirmServerRisk(t("The connection ends and starts again."), t("Reconnect"), remoteSessionId)) return;
-    setConnectionError(null);
-    try {
-      await invoke("telnet_reconnect", { terminalId: remoteSessionId });
-      setSessionNotice(t("Telnet reconnect requested. Traffic remains unencrypted."));
-    } catch (error) {
-      setConnectionError(String(error));
-    }
-  }, [confirmServerRisk, remoteProtocol, remoteSessionId]);
 
   const handleTerminalReady = useCallback((workspaceId: string, terminal: Terminal) => {
     terminalInstancesRef.current.set(workspaceId, { terminal });
@@ -1323,9 +1326,13 @@ function App() {
   }, []);
 
   const handleTerminalInput = useCallback((workspaceId: string, terminalId: string, data: string, fromUser: boolean | undefined, alone = false) => {
-    const state = terminalAuditStateRef.current.get(workspaceId);
-    if (state === "closed" || state === "error") {
-      if (data === "\r") closeTerminalRef.current(workspaceId);
+    const tab = terminalTabsRef.current.find(({ id }) => id === workspaceId);
+    const end = tab && endOf({ ...tab, status: terminalAuditStateRef.current.get(workspaceId) ?? tab.status });
+    if (end) {
+      if (end.busy) return;
+      if (data === "r" || data === "R") void reconnectTerminalRef.current(workspaceId);
+      // Enter is what people press to wake up a device, so it never closes a serial tab.
+      else if (data === "\r" && tab.remoteProtocol !== "serial" && performance.now() > enterWaitsRef.current) closeTerminalRef.current(workspaceId);
       return;
     }
     if (!terminalId) return;
@@ -1428,6 +1435,7 @@ function App() {
     // The separate window already asked about several lines.
     if (message.kind === "paste") void handleTerminalPaste(id, nativeId, message.text, false, true);
     if (message.kind === "zoom") adjustTerminalFontSize(message.action);
+    if (message.kind === "reconnect") void reconnectTerminalRef.current(id);
     if (message.kind === "resize") {
       const { cols, rows } = message;
       setTerminalTabs((tabs) => tabs.some((terminal) => terminal.id === id && terminal.detached && (terminal.detached.cols !== cols || terminal.detached.rows !== rows))
@@ -1533,8 +1541,7 @@ function App() {
   }, []);
 
   const rememberClosed = useCallback((terminal: WorkspaceTerminal | undefined) => {
-    if (!terminal) return;
-    const spec = terminal.reopen ?? (terminal.remoteProtocol ? null : { kind: "local" as const, target: terminal.localTarget, label: terminal.label, savedId: terminal.savedId });
+    const spec = terminal && reopenOf(terminal);
     if (spec) setClosedTabs((current) => pushClosed(current, spec));
   }, []);
 
@@ -1570,6 +1577,8 @@ function App() {
       activeTerminalIdRef.current = nextId;
       setActiveTerminalId(nextId);
     }
+    // The next tab can have ended as well, and the same Enter must not close it too.
+    enterWaitsRef.current = performance.now() + 1000;
     if (nextId) window.requestAnimationFrame(() => requestTerminalFocus(nextId));
   }, [changeLayouts, forgetTerminal, rememberClosed, requestTerminalFocus]);
   const closeTerminal = useCallback((workspaceId: string) => dropTerminals([workspaceId]), [dropTerminals]);
@@ -2129,8 +2138,10 @@ function App() {
       setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id !== id ? terminal : {
         ...terminal,
         unsaved: undefined,
-        ...(target.kind === "ssh" || target.kind === "ftp" || target.kind === "web" || target.kind === "desktop" ? { savedId } : { profileId: savedId }),
-        reopen: terminal.reopen?.kind === "ssh" ? { ...terminal.reopen, origin: { ...terminal.reopen.origin, savedId } } : terminal.reopen && { ...terminal.reopen, savedId },
+        ...(target.kind === "telnet" || target.kind === "serial" ? { profileId: savedId } : { savedId }),
+        reopen: terminal.reopen?.kind === "ssh" ? { ...terminal.reopen, origin: { ...terminal.reopen.origin, savedId } }
+          : terminal.reopen?.kind === "telnet" || terminal.reopen?.kind === "serial" ? { ...terminal.reopen, profileId: savedId }
+          : terminal.reopen && { ...terminal.reopen, savedId },
       }));
       setSessionNotice(t("Saved {name}.", { name: save.name }));
     } catch (error) {
@@ -2196,7 +2207,7 @@ function App() {
         unsaved: origin?.savedId ? undefined : { kind: "ssh", request: reopenRequest },
       });
       addTerminalTab(terminal, origin?.replaces);
-      setQuickConnect(null);
+      if (!origin?.replaces) setQuickConnect(null);
       if (save) await saveTab(terminal.id, { kind: "ssh", request }, save);
       return null;
     } catch (error) {
@@ -2221,31 +2232,32 @@ function App() {
 
   // Every hop may present a new key, so review them one at a time.
   const acceptedHostKeysRef = useRef<ObservedHostKey[]>([]);
-  const connectNewSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs, label?: string, origin?: TerminalOrigin): Promise<boolean> => {
+  const connectNewSsh = useCallback(async (request: SshConnectRequest, save?: SaveAs, label?: string, origin?: TerminalOrigin): Promise<SshConnectFailure | null> => {
     for (;;) {
       const failure = await connectSsh(request, save, label, origin);
-      if (!failure) return true;
+      if (!failure) return null;
       if (failure.refusedCredential && await askRefusedPassword(failure.refusedCredential, request.host)) continue;
       const key = failure.observedHostKey;
-      if (!key) return false;
+      if (!key) return failure;
       const history = hostKeyHistory(key, [
         ...acceptedHostKeysRef.current,
         ...savedSessions.flatMap(({ hostname, port, pinned_fingerprint: fingerprint }) => fingerprint ? [{ host: hostname, port, fingerprint }] : []),
       ]);
       if (history === "changed") {
-        setConnectionError(t("The key of {host}:{port} is not the one you trusted before. Someone may be intercepting the connection. If the server was reinstalled, update the key in its saved session.", { host: key.host, port: key.port }));
-        return false;
+        const message = t("The key of {host}:{port} is not the one you trusted before. Someone may be intercepting the connection. If the server was reinstalled, update the key in its saved session.", { host: key.host, port: key.port });
+        setConnectionError(message);
+        return { message };
       }
       setConnectionError(null);
-      if (history === "new" && !await confirmAction(hostKeyQuestion([key], Boolean(save)), t("Trust this server?"), t("Trust and connect"))) return false;
+      if (history === "new" && !await confirmAction(hostKeyQuestion([key], Boolean(save)), t("Trust this server?"), t("Trust and connect"))) return failure;
       acceptedHostKeysRef.current.push(key);
       const pinned = pinObservedHostKey(request, key);
-      if (!pinned) return false;
+      if (!pinned) return failure;
       request = pinned;
     }
   }, [askRefusedPassword, connectSsh, savedSessions]);
 
-  const connectTelnet = useCallback(async (request: TelnetConnectRequest, save?: SaveAs | null, profileId?: string): Promise<boolean> => {
+  const connectTelnet = useCallback(async (request: TelnetConnectRequest, save?: SaveAs | null, profileId?: string, again?: { label: string; replaces?: string }): Promise<boolean> => {
     setConnectionError(null);
     setSessionNotice(null);
     if (!IS_TAURI) {
@@ -2256,16 +2268,18 @@ function App() {
       if (!await approveSignIn(profileId, request.signIn, request.host)) return false;
       const response = await invoke<TelnetConnectResponse>("telnet_connect", { request });
       recordAudit("sessionOpened", "TELNET");
+      const label = save?.name ?? again?.label ?? t("Telnet · {host}", { host: response.host });
       const terminal = createWorkspaceTerminal({
-        label: save?.name ?? t("Telnet · {host}", { host: response.host }),
+        label,
         remoteSessionId: response.terminalId,
         remoteProtocol: "telnet",
         remoteHost: response.host,
+        reopen: { kind: "telnet", request, label, profileId },
         profileId,
         unsaved: profileId ? undefined : { kind: "telnet", request },
       });
-      addTerminalTab(terminal);
-      setQuickConnect(null);
+      addTerminalTab(terminal, again?.replaces);
+      if (!again?.replaces) setQuickConnect(null);
       setSessionNotice(t("Connected over Telnet. This connection is unencrypted."));
       if (save) await saveTab(terminal.id, { kind: "telnet", request }, save);
       return true;
@@ -2349,7 +2363,7 @@ function App() {
     }
   }, [refreshSavedSessions]);
 
-  const connectSerial = useCallback(async (request: SerialConnectRequest, save?: SaveAs | null, profileId?: string) => {
+  const connectSerial = useCallback(async (request: SerialConnectRequest, save?: SaveAs | null, profileId?: string, again?: { label: string; replaces?: string }) => {
     setConnectionError(null);
     setSessionNotice(null);
     if (!IS_TAURI) {
@@ -2358,18 +2372,23 @@ function App() {
     }
     try {
       if (!await approveSignIn(profileId, request.signIn, request.device)) return;
+      // A line that dropped keeps its device until it is closed.
+      const dropped = droppedTab(terminalTabsRef.current, profileId, activeTerminalIdRef.current);
+      if (dropped?.remoteSessionId) await invoke("serial_close", { terminalId: dropped.remoteSessionId }).catch(() => undefined);
       const response = await invoke<SerialConnectResponse>("serial_connect", { request });
       recordAudit("sessionOpened", "SERIAL");
+      const label = save?.name ?? again?.label ?? t("Serial · {device}", { device: response.device });
       const terminal = createWorkspaceTerminal({
-        label: save?.name ?? t("Serial · {device}", { device: response.device }),
+        label,
         remoteSessionId: response.terminalId,
         remoteProtocol: "serial",
         remoteHost: response.device,
+        reopen: { kind: "serial", request, label, profileId },
         profileId,
         unsaved: profileId ? undefined : { kind: "serial", request },
       });
-      addTerminalTab(terminal);
-      setQuickConnect(null);
+      addTerminalTab(terminal, again?.replaces);
+      if (!again?.replaces) setQuickConnect(null);
       setSessionNotice(t("Connected to {device}. Serial traffic is not encrypted by MobaRust.", { device: response.device }));
       if (save) await saveTab(terminal.id, { kind: "serial", request }, save);
     } catch (error) {
@@ -2455,7 +2474,7 @@ function App() {
       setQuickConnect({ target });
       return true;
     }
-    return connectNewSsh({ host, port, username, auth: { method: method === "agent" ? "agent" : "keyboardInteractivePrompt" }, environment: [], cols: 120, rows: 32 });
+    return !await connectNewSsh({ host, port, username, auth: { method: method === "agent" ? "agent" : "keyboardInteractivePrompt" }, environment: [], cols: 120, rows: 32 });
   }, [connectNewSsh, connectTelnet, connectWeb]);
 
   const importOpenSshConfig = useCallback(async () => {
@@ -2782,13 +2801,16 @@ function App() {
     setTerminalTabs((tabs) => tabs.map((terminal) => terminal.id === id ? { ...terminal, cold: undefined, status: "starting" } : terminal));
   }, [openAnother, showTerminalTab]);
 
-  const reopenSpec = useCallback((spec: ReopenSpec) => {
-    if (spec.kind === "ssh") void connectSsh(spec.request, null, spec.label, spec.origin);
-    else if (spec.kind === "ftp") void connectFtp(spec.request, null, spec);
-    else if (spec.kind === "web") void connectWeb(spec.request, null, spec);
-    else if (spec.kind === "desktop") void connectRemoteDesktop(spec.request, spec.options, null, spec);
-    else startNewTerminal(spec.target, spec.label, spec.savedId);
-  }, [connectFtp, connectRemoteDesktop, connectSsh, connectWeb, startNewTerminal]);
+  /** `replaces` names the tab that a Telnet, serial or local session goes on in. */
+  const reopenSpec = useCallback(async (spec: ReopenSpec, replaces?: string) => {
+    if (spec.kind === "ssh") await connectSsh(spec.request, null, spec.label, spec.origin);
+    else if (spec.kind === "ftp") await connectFtp(spec.request, null, spec);
+    else if (spec.kind === "web") await connectWeb(spec.request, null, spec);
+    else if (spec.kind === "desktop") await connectRemoteDesktop(spec.request, spec.options, null, spec);
+    else if (spec.kind === "telnet") await connectTelnet(spec.request, null, spec.profileId, { label: spec.label, replaces });
+    else if (spec.kind === "serial") await connectSerial(spec.request, null, spec.profileId, { label: spec.label, replaces });
+    else startNewTerminal(spec.target, spec.label, spec.savedId, replaces);
+  }, [connectFtp, connectRemoteDesktop, connectSerial, connectSsh, connectTelnet, connectWeb, startNewTerminal]);
 
   const openTerminalIn = useCallback((folder: string) => {
     const terminal = terminalTabsRef.current.find((item) => item.id === selectedTerminalId);
@@ -2811,22 +2833,63 @@ function App() {
       return;
     }
     setClosedTabs((current) => current.slice(0, -1));
-    reopenSpec(spec);
+    void reopenSpec(spec);
   }, [closedTabs, reopenSpec]);
 
+  // Only this window can ask for a password. A terminal in its own window may
+  // need one to connect again, so this window comes to the front for it.
+  const askedForRef = useRef<string | null>(null);
+  useEffect(() => onQuestion(() => {
+    const tab = terminalTabsRef.current.find((item) => item.detached && item.connectingAgain);
+    if (!tab || !IS_TAURI) return;
+    askedForRef.current = tab.id;
+    void getCurrentWindow().setFocus().catch(() => undefined);
+  }), []);
+
+  /** Connects a tab again. A terminal stays where it is and keeps its text. */
   const reconnectTerminal = useCallback(async (workspaceId: string) => {
-    const terminal = terminalTabs.find((item) => item.id === workspaceId);
-    if (terminal?.cold) return connectColdTab(workspaceId);
-    const spec = terminal?.reopen ?? (terminal && !terminal.remoteProtocol ? { kind: "local" as const, target: terminal.localTarget, label: terminal.label, savedId: terminal.savedId } : null);
-    if (!spec) {
+    const tab = terminalTabsRef.current.find((item) => item.id === workspaceId);
+    if (!tab || tab.connectingAgain) return;
+    if (tab.cold) return connectColdTab(workspaceId);
+    const spec = reopenOf(tab);
+    // A device takes one line at a time: one that works would have to be closed first.
+    if (!spec || (spec.kind === "serial" && tab.status === "connected")) {
       setConnectionError(t("This tab cannot be reconnected automatically; reopen its saved session instead."));
       return;
     }
-    if (!await confirmGuarded(guardOf(workspaceId), t("The connection of “{label}” ends and starts again.", { label: terminal?.label }), t("Reconnect"))) return;
-    if (spec.kind === "ssh") return void connectSsh(spec.request, null, spec.label, { ...spec.origin, replaces: workspaceId });
-    closeTerminal(workspaceId);
-    reopenSpec(spec);
-  }, [closeTerminal, connectColdTab, connectSsh, guardOf, reopenSpec, terminalTabs]);
+    const mark = (connectingAgain: boolean) => {
+      const change = (tabs: WorkspaceTerminal[]) => tabs.map((item) => item.id === workspaceId ? { ...item, connectingAgain } : item);
+      terminalTabsRef.current = change(terminalTabsRef.current);
+      setTerminalTabs(change);
+    };
+    const terminal = () => terminalInstancesRef.current.get(workspaceId)?.terminal;
+    mark(true);
+    terminal()?.scrollToBottom();
+    try {
+      if (!await confirmGuarded(guardOf(workspaceId), t("The connection of “{label}” ends and starts again.", { label: tab.label }), t("Reconnect"))) return;
+      setConnectionError(null);
+      if (!hasTerminal(tab.remoteProtocol)) {
+        closeTerminal(workspaceId);
+        await reopenSpec(spec);
+      } else if (spec.kind === "ssh") {
+        const failure = await connectNewSsh(spec.request, undefined, spec.label, { ...spec.origin, replaces: workspaceId });
+        const detail = sanitizeTerminalErrorDetail(failure?.message);
+        // A window of its own shows no messages, so the terminal says it as well.
+        if (detail && tab.status !== "connected") terminal()?.writeln(`\r\n\x1b[38;5;203m${detail}\x1b[0m`);
+      } else if ((spec.kind === "telnet" || spec.kind === "serial") && tab.status !== "connected"
+        && await invoke(`${spec.kind}_reconnect`, { terminalId: tab.remoteSessionId }).then(() => true, () => false)) {
+        // The native side kept the line. Its events tell how this ends.
+        setSessionNotice(spec.kind === "telnet" ? t("Telnet reconnect requested. Traffic remains unencrypted.") : t("Serial reconnect requested. The device remains local and unencrypted."));
+      } else await reopenSpec(spec, workspaceId);
+    } finally {
+      mark(false);
+      if (askedForRef.current === workspaceId) {
+        askedForRef.current = null;
+        focusDetachedRef.current(workspaceId);
+      }
+    }
+  }, [closeTerminal, connectColdTab, connectNewSsh, guardOf, reopenSpec]);
+  reconnectTerminalRef.current = reconnectTerminal;
 
   /** Opens sessions with a progress list. New servers are reviewed once for all of them. */
   const openSessions = useCallback(async (title: string, members: GroupMember[]) => {
@@ -4449,7 +4512,7 @@ function App() {
       { label: t("Color of the tab…"), onSelect: () => setTabMenu({ id, x: tabMenu?.x ?? 0, y: tabMenu?.y ?? 0, choose: "color" }) },
       { label: t("Move tab left"), hint: formatShortcut("Ctrl+Shift+PageUp"), disabled: attachedTabs[0]?.id === id, onSelect: () => moveTerminal(id, -1) },
       { label: t("Move tab right"), hint: formatShortcut("Ctrl+Shift+PageDown"), disabled: attachedTabs[attachedTabs.length - 1]?.id === id, onSelect: () => moveTerminal(id, 1) },
-      { label: terminal?.cold ? t("Connect") : t("Reconnect / restart"), separated: true, onSelect: () => void reconnectTerminal(id) },
+      { label: terminal?.cold ? t("Connect") : t("Reconnect / restart"), separated: true, onSelect: () => { showTerminalTab(id); void reconnectTerminal(id); } },
       ...(terminal?.remoteProtocol === "ssh" && terminal.remoteSessionId && terminal.reopen?.kind === "ssh" ? [{ label: t("New shell on this connection"), onSelect: () => openSharedShell(id) }] : []),
       ...(IS_TAURI && instance ? terminalOutputItems(id) : []),
       { label: t("Restore tabs on next launch"), checked: restoreTabs, separated: true, onSelect: () => { setRestoreTabs(!restoreTabs); writeUiPref("restoreTabs", restoreTabs ? "0" : "1"); } },
@@ -4457,6 +4520,7 @@ function App() {
   };
 
   const renderTerminalPane = useCallback((terminal: WorkspaceTerminal) => {
+    const end = endOf(terminal);
     return <>{terminal.detached && <div className="terminal-detached">
       <strong>{t("{label} is in its own window", { label: terminal.label })}</strong>
       <span>{t("The session keeps running. Closing that window brings it back here.")}</span>
@@ -4464,8 +4528,8 @@ function App() {
         <button type="button" className="primary-button" onClick={() => detachedWindowsRef.current?.close(terminal.id)}><PanelBottom size={14} /> {t("Bring back")}</button>
         <button type="button" className="outline-button" onClick={() => detachTerminal(terminal.id)}><ExternalLink size={14} /> {t("Show window")}</button>
       </div>
-    </div>}{terminal.remoteSessionId && !terminal.detached && <TransferBar terminalId={terminal.remoteSessionId} onDone={() => requestTerminalFocus(terminal.id)} />}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} onOutput={unseenOutput.printed} /></>;
-  }, [behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, requestTerminalFocus, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleTerminalBell, unseenOutput, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
+    </div>}{terminal.remoteSessionId && !terminal.detached && <TransferBar terminalId={terminal.remoteSessionId} onDone={() => requestTerminalFocus(terminal.id)} />}<TerminalViewport detachedSize={terminal.detached} onZoom={adjustTerminalFontSize} label={terminal.label} theme={themeOf(terminal)} minimumContrastRatio={minimumContrastRatio} fontFamily={terminalFont} workspaceId={terminal.id} instanceKey={terminal.instanceKey} remoteSessionId={terminal.remoteSessionId} remoteProtocol={terminal.remoteProtocol} localTarget={terminal.localTarget} fontSize={settings.appearance.fontSize} scrollbackLines={settings.terminal.scrollbackLines} cursorBlink={settings.terminal.cursorBlink} behavior={behaviorOf(terminal)} onStatusChange={handleTerminalStatus} onNativeTerminalId={handleNativeTerminalId} onBeforeOutput={startSessionLog} onInput={handleTerminalInput} onTerminalPaste={handleTerminalPaste} onTerminalReady={handleTerminalReady} onTerminalDisposed={handleTerminalDisposed} onTitleChange={handleTerminalTitle} onBell={handleTerminalBell} onOutput={unseenOutput.printed} />{end && !terminal.detached && <EndedBar end={end} onReconnect={() => void reconnectTerminal(terminal.id)} onClose={() => void requestClose([terminal.id])} />}</>;
+  }, [reconnectTerminal, requestClose, behaviorOf, startSessionLog, adjustTerminalFontSize, detachTerminal, requestTerminalFocus, themeOf, minimumContrastRatio, terminalFont, handleTerminalPaste, handleNativeTerminalId, handleTerminalBell, unseenOutput, handleTerminalDisposed, handleTerminalInput, handleTerminalReady, handleTerminalStatus, handleTerminalTitle, settings.appearance.fontSize, settings.terminal.cursorBlink, settings.terminal.scrollbackLines]);
 
   if (closing) return <main className={`app-shell shutdown-state ${lookClass(look)}`}><section role="status" aria-live="polite"><LoaderCircle className="spin" size={24} aria-hidden="true" /><h1>{t("Closing MobaRust")}</h1><p>{t("Closing local terminals and finishing SSH file cleanup before exiting.")}</p></section></main>;
 
@@ -4716,7 +4780,7 @@ function App() {
                     {sftpDockVisible && <SftpDock panelRef={sftpDockRef}>{remoteFiles}</SftpDock>}
                   </div>
                   <StatusBar status={activeTerminal ? terminalStatus : undefined} where={where} terminalOf={activeTerminalInstance} notes={sshNotes(activeTerminal?.reopen?.kind === "ssh" ? activeTerminal.reopen.request.ssh : undefined)} messages={pastMessages.length} onWhere={() => setWhereOpen(true)} onMessages={() => setMessagesOpen(true)}>
-                    {activeNativeId && <SessionLogStatus log={sessionLogs.get(activeNativeId)} onStart={() => terminalOutputItems(selectedTerminalId)[0].onSelect()} onStop={() => stopSessionLog(activeNativeId)} onShowFolder={openLogFolder} />}{remoteProtocol === "telnet" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectTelnet()}><RefreshCw size={12} /> {t("Reconnect Telnet")}</button>}{remoteProtocol === "serial" && remoteSessionId && (terminalStatus === "reconnecting" || terminalStatus === "error") && <button type="button" className="terminal-status-action" onClick={() => void reconnectSerial()}><RefreshCw size={12} /> {t("Reconnect serial")}</button>}
+                    {activeNativeId && <SessionLogStatus log={sessionLogs.get(activeNativeId)} onStart={() => terminalOutputItems(selectedTerminalId)[0].onSelect()} onStop={() => stopSessionLog(activeNativeId)} onShowFolder={openLogFolder} />}{activeTerminal && (remoteProtocol === "telnet" || remoteProtocol === "serial") && endOf(activeTerminal)?.busy === false && <button type="button" className="terminal-status-action" onClick={() => void reconnectTerminal(activeTerminal.id)}><RefreshCw size={12} /> {remoteProtocol === "telnet" ? t("Reconnect Telnet") : t("Reconnect serial")}</button>}
                     <span>v{appVersion}</span>
                   </StatusBar>
               </section>

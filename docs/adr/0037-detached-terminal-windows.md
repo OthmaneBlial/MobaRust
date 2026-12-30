@@ -11,7 +11,9 @@ channel re-binding.
 The main window keeps the terminal, its scrollback and its session. A separate
 window is a second screen for it: it receives a copy of the current contents,
 then every piece of output the main terminal writes, and sends back typed text,
-approved pastes and its size. The main terminal takes that size, so programs
+approved pastes, its size and the wish to connect an ended session again. That
+happens in the main window, which comes to the front when it has to ask
+something. The main terminal takes the size of the separate one, so programs
 such as `top` see the real window.
 
 Live RDP and VNC tabs use a distinct window prefix (`desktop-detached-<sessionId>`)

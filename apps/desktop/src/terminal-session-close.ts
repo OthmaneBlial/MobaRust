@@ -16,9 +16,16 @@ export function remoteSessionStateError(
   reason: string | null | undefined,
 ): string | null {
   const detail = sanitizeTerminalErrorDetail(reason);
-  // Nothing tries again by itself on a serial line.
-  if (protocol === "serial" && state === "reconnecting") return detail && `SERIAL: ${detail}`;
-  return isRemoteProtocol(protocol) && detail ? `${protocol.toUpperCase()} ${state}: ${detail}` : null;
+  if (!isRemoteProtocol(protocol) || !detail) return null;
+  return state === "reconnecting" && waitsForUser(protocol) ? `${protocol.toUpperCase()}: ${detail}` : `${protocol.toUpperCase()} ${state}: ${detail}`;
+}
+
+/** Nothing tries again by itself on a Telnet or serial line. */
+const waitsForUser = (protocol: string | null) => protocol === "telnet" || protocol === "serial";
+
+/** What "reconnecting" means for a tab. With a reason, a Telnet or serial line dropped and waits for the user. */
+export function remoteSessionDropStatus(protocol: string | null, reason: string | null | undefined): "closed" | "reconnecting" {
+  return waitsForUser(protocol) && reason ? "closed" : "reconnecting";
 }
 
 export function remoteSessionCloseError(

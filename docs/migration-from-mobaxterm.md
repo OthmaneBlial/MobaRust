@@ -83,6 +83,7 @@ OpenSSH format. RSA, Ed25519 and ECDSA keys work, including `.pem` files from cl
 | The SSH host key changed | Check the new fingerprint with the server administrator. Once you can verify it, make a fresh connection with the confirmed fingerprint and replace the old profile if appropriate. |
 | A key or passphrase was refused | Check the private-key path, username and vault reference. A Windows path in an exported bookmark needs to point to a key on the current computer. |
 | A silent SSH session stops responding | MobaRust sends a probe every 15 seconds when the profile leaves the keepalive interval blank. An explicit `0` disables the probes. Automatic reconnect keeps the current tab and its scrollback. |
+| A session ended | Press `R` in the terminal, as in MobaXterm, or **Reconnect** below it. The tab keeps its place and its text. `Enter` closes the tab. |
 | The remote file changed during an edit | Keep a copy of the draft, then use **Reload from server** to review the current file before overwriting it. There is also a **Save local draft…** action that writes a new UTF-8 file even when the SSH connection is unavailable. |
 | The saved profile changed while its editor was open | Copy the edits you want to keep, then reopen the profile to work from the latest settings. |
 

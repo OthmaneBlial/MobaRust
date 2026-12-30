@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import { startAgain } from "./connect-again";
 import { usesMacShortcuts } from "./keyboard-shortcuts";
 import { IS_TAURI } from "./runtime";
 import { matchHighlights, type TerminalBehavior } from "./terminal-behavior";
@@ -10,7 +11,7 @@ import { addCopyAndPaste, type TerminalPasteSource } from "./terminal-copy-paste
 import { addTerminalFeatures } from "./terminal-features";
 import { createHighlighter, type Highlighter } from "./terminal-highlight";
 import { listenTerminalInput } from "./terminal-input";
-import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
+import { remoteSessionCloseError, remoteSessionCloseStatus, remoteSessionDropStatus, remoteSessionStateError, sanitizeTerminalErrorDetail } from "./terminal-session-close";
 import { createWheelZoom } from "./terminal-zoom";
 import { nativeTerminal, type DetachedSize, type LocalTerminalTarget, type TerminalStatus, type WorkspaceTerminal } from "./workspace-terminal";
 import { t } from "./i18n.ts";
@@ -88,6 +89,9 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
   const behaviorRef = useRef(behavior);
   const highlighterRef = useRef<Highlighter | null>(null);
   const detachedSizeRef = useRef(detachedSize);
+  const resizedAtRef = useRef(-Infinity);
+  /** The terminal that already had a session. */
+  const usedTerminalRef = useRef<Terminal | null>(null);
   useEffect(() => {
     behaviorRef.current = behavior;
     highlighterRef.current?.update(behavior.highlighting, theme);
@@ -110,30 +114,13 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     }
   }, [cursorBlink, fontFamily, fontSize, minimumContrastRatio, scrollbackLines, theme]);
 
+  // The terminal lives as long as its tab. Its session is below, so a tab can
+  // connect again and keep its text, its marks and its place in another window.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
     let disposed = false;
-    let unlistenOutput: UnlistenFn | undefined;
-    let unlistenClosed: UnlistenFn | undefined;
-    let unlistenState: UnlistenFn | undefined;
-    let unlistenX11: UnlistenFn | undefined;
-    let unlistenSignIn: UnlistenFn | undefined;
-    let hasReportedRemoteError = false;
-    let terminalClosed = false;
-    const releaseListeners = () => {
-      unlistenOutput?.();
-      unlistenClosed?.();
-      unlistenState?.();
-      unlistenX11?.();
-      unlistenSignIn?.();
-      unlistenOutput = undefined;
-      unlistenClosed = undefined;
-      unlistenState = undefined;
-      unlistenX11 = undefined;
-      unlistenSignIn = undefined;
-    };
     const terminal = new Terminal({
       allowProposedApi: true,
       convertEol: false,
@@ -153,8 +140,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     const removeFeatures = addTerminalFeatures(terminal);
     const title = terminal.onTitleChange((value) => onTitleChange(workspaceId, value));
     const bell = terminal.onBell(() => onBell(workspaceId));
-    let resizedAt = -Infinity;
-    terminal.onResize(() => { resizedAt = performance.now(); });
+    terminal.onResize(() => { resizedAtRef.current = performance.now(); });
     const highlighter = IS_TAURI ? createHighlighter(terminal, matchHighlights) : null;
     highlighterRef.current = highlighter;
     highlighter?.update(behaviorRef.current.highlighting, terminalOptionsRef.current.theme);
@@ -205,6 +191,53 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
     const onWheel = createWheelZoom(usesMacShortcuts(), onZoom);
     host.addEventListener("wheel", onWheel, { capture: true, passive: false });
 
+    return () => {
+      disposed = true;
+      input.dispose();
+      title.dispose();
+      bell.dispose();
+      removeFeatures();
+      removeCopyAndPaste();
+      highlighter?.dispose();
+      host.removeEventListener("wheel", onWheel, true);
+      resizeObserver.disconnect();
+      fitTerminalRef.current = null;
+      window.cancelAnimationFrame(initialFitFrame);
+      terminalRef.current = null;
+      onTerminalDisposed(workspaceId);
+      terminal.dispose();
+    };
+  }, [onBell, onInput, onTerminalDisposed, onTerminalPaste, onTerminalReady, onTitleChange, onZoom, remoteProtocol, workspaceId]);
+
+  // What runs in the terminal. Each connection of the tab has its own instance key.
+  useEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+
+    let disposed = false;
+    let unlistenOutput: UnlistenFn | undefined;
+    let unlistenClosed: UnlistenFn | undefined;
+    let unlistenState: UnlistenFn | undefined;
+    let unlistenX11: UnlistenFn | undefined;
+    let unlistenSignIn: UnlistenFn | undefined;
+    let hasReportedRemoteError = false;
+    let terminalClosed = false;
+    let asked = false;
+    const releaseListeners = () => {
+      unlistenOutput?.();
+      unlistenClosed?.();
+      unlistenState?.();
+      unlistenX11?.();
+      unlistenSignIn?.();
+      unlistenOutput = undefined;
+      unlistenClosed = undefined;
+      unlistenState = undefined;
+      unlistenX11 = undefined;
+      unlistenSignIn = undefined;
+    };
+    if (usedTerminalRef.current === terminal) startAgain(terminal, terminalOptionsRef.current.cursorBlink);
+    usedTerminalRef.current = terminal;
+
     const boot = async () => {
       onStatusChange(workspaceId, "starting");
       if (!IS_TAURI) {
@@ -226,11 +259,15 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
           if (terminalId !== terminalIdRef.current) return;
           if (state === "connected") {
             hasReportedRemoteError = false;
+            if (asked) startAgain(terminal, terminalOptionsRef.current.cursorBlink);
+            asked = false;
             onStatusChange(workspaceId, "connected");
           } else if (state === "reconnecting") {
             reportStateError("reconnecting", error);
+            // Without a reason nothing broke: the user asked for it.
+            asked = !error;
             if (!error) hasReportedRemoteError = false;
-            onStatusChange(workspaceId, "reconnecting");
+            onStatusChange(workspaceId, remoteSessionDropStatus(remoteProtocol, error));
           } else if (state === "failed") {
             reportStateError("failed", error);
             onStatusChange(workspaceId, "error");
@@ -243,7 +280,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
           terminal.write(event.payload.data);
           // A shell draws its prompt again after a resize, which is nothing new.
           // shortcut: other output in that second does not mark the tab, tell them apart if that hides a result.
-          if (performance.now() - resizedAt > 1000) onOutput(workspaceId);
+          if (performance.now() - resizedAtRef.current > 1000) onOutput(workspaceId);
         });
         unlistenClosed = await listen<TerminalClosedEvent>(closedEvent, (event) => {
           if (event.payload.terminalId !== terminalIdRef.current) return;
@@ -297,7 +334,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
           // A close event may arrive before attachment's IPC reply.
           if (terminalClosed) return;
           onStatusChange(workspaceId, "connected");
-          fit();
+          fitTerminalRef.current?.();
           return;
         }
         const terminalId = await invoke<string>("terminal_spawn", {
@@ -311,7 +348,7 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         }
         terminalIdRef.current = terminalId;
         onNativeTerminalId(workspaceId, terminalId);
-        fit();
+        fitTerminalRef.current?.();
         await onBeforeOutput(workspaceId, terminalId, { cols: terminal.cols, rows: terminal.rows });
         await invoke("terminal_attach", { terminalId });
         if (!disposed && !terminalClosed) onStatusChange(workspaceId, "connected");
@@ -337,16 +374,6 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
 
     return () => {
       disposed = true;
-      input.dispose();
-      title.dispose();
-      bell.dispose();
-      removeFeatures();
-      removeCopyAndPaste();
-      highlighter?.dispose();
-      host.removeEventListener("wheel", onWheel, true);
-      resizeObserver.disconnect();
-      fitTerminalRef.current = null;
-      window.cancelAnimationFrame(initialFitFrame);
       releaseListeners();
       const terminalId = terminalIdRef.current;
       onNativeTerminalId(workspaceId, null);
@@ -355,11 +382,8 @@ export function TerminalViewport({ label, theme, minimumContrastRatio, workspace
         void invoke(closeCommand, { terminalId }).catch(() => undefined);
       }
       terminalIdRef.current = null;
-      terminalRef.current = null;
-      onTerminalDisposed(workspaceId);
-      terminal.dispose();
     };
-  }, [instanceKey, localTarget, onBeforeOutput, onBell, onTerminalPaste, onInput, onNativeTerminalId, onOutput, onStatusChange, onTerminalDisposed, onTerminalReady, onTitleChange, onZoom, remoteProtocol, remoteSessionId, workspaceId]);
+  }, [instanceKey, localTarget, onBeforeOutput, onNativeTerminalId, onOutput, onStatusChange, remoteProtocol, remoteSessionId, workspaceId]);
 
   useEffect(() => {
     // Renaming a pane updates its input name without restarting its session.

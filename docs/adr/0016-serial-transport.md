@@ -44,7 +44,9 @@ error and moves a connected session into `Reconnecting`. Explicit close and
 cancel drop the native port handle and use the shared lifecycle state machine.
 Reconnect is explicit and bounded: the visible `serial_reconnect` command
 performs one reopen attempt, preserves the terminal identity, and leaves a
-failed attempt retryable without background probing of hardware. The Tauri
+failed attempt retryable without background probing of hardware. **Reconnect**
+below the terminal and `R` in it send that command. Enter never closes a serial
+tab, because people press it to wake up a device. The Tauri
 manager owns one typed session command channel per
 connection, batches output, retains a small bounded pre-attach buffer, and
 emits `serial://state`, `serial://output`, and `serial://closed` events. The
