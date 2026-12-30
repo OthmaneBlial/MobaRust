@@ -480,6 +480,7 @@ pub async fn web_trust(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct Login {
     pub user: String,
     pub password: zeroize::Zeroizing<String>,

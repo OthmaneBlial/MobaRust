@@ -134,10 +134,23 @@ async fn the_channel_takes_one_listener_and_closes_with_it() {
     std::fs::create_dir(&folder).unwrap();
     let mut listener = Listener::open(&folder).await.unwrap();
     assert!(Listener::open(&folder).await.is_err());
-    let (server, client) = tokio::join!(listener.accept(), channel::connect(&folder));
-    let (mut server, mut client) = (server.unwrap(), client.unwrap());
-    client.write_all(b"x").await.unwrap();
-    assert_eq!(server.read_u8().await.unwrap(), b'x');
+    let served = async {
+        loop {
+            // On Linux the refused second listener is still in the queue: it
+            // looked for an owner and left. The app serves such a caller too.
+            let mut stream = listener.accept().await.unwrap();
+            if let Ok(byte) = stream.read_u8().await {
+                return (stream, byte);
+            }
+        }
+    };
+    let called = async {
+        let mut stream = channel::connect(&folder).await.unwrap();
+        stream.write_all(b"x").await.unwrap();
+        stream
+    };
+    let ((server, byte), client) = tokio::join!(served, called);
+    assert_eq!(byte, b'x');
     drop((server, client, listener));
     assert!(channel::connect(&folder).await.is_err());
     assert!(Listener::open(&folder).await.is_ok());

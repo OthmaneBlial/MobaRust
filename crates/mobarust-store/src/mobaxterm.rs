@@ -69,8 +69,10 @@ pub fn decode_mobaxterm_bytes(bytes: &[u8]) -> String {
 
 fn decode_utf16(bytes: &[u8], word: fn([u8; 2]) -> u16) -> String {
     let words: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| word([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| word(*pair))
         .collect();
     String::from_utf16_lossy(&words)
 }

@@ -47,7 +47,7 @@ mod x11;
 
 use agent_forwarding::ForwardedAgent;
 pub use certificates::{CertificateInfo, CertificateState, certificate_info};
-pub use checksum::{Hashing, RemoteHasher};
+pub use checksum::{HasherOutOfStep, Hashing, RemoteHasher};
 pub use key_files::{
     KeyFacts, KeyFile, KeyFileError, NewKeyKind, create_key_file, list_agent_keys, list_key_files,
 };
@@ -6213,6 +6213,17 @@ mod tests {
             parse_remote_monitor_snapshot(b"__MOBARUST__load=not-a-number\n"),
             Err(SshError::RemoteMonitorUnsupported)
         ));
+    }
+
+    #[test]
+    fn scripts_for_servers_are_built_in_with_unix_line_ends() {
+        for script in [
+            include_bytes!("install_key.sh").as_slice(),
+            NESTED_MONITOR_SCRIPT.as_bytes(),
+            MONITORING_CHECKS_SCRIPT,
+        ] {
+            assert!(!script.contains(&b'\r'));
+        }
     }
 
     #[test]

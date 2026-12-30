@@ -44,6 +44,7 @@ pub enum TerminalError {
     Resize(#[source] anyhow::Error),
     #[error("terminal process cleanup failed")]
     Wait(#[source] std::io::Error),
+    #[cfg(not(target_os = "windows"))]
     #[error("local terminal target is not available on this platform")]
     UnsupportedTarget,
     #[error("this shell was not found on this computer")]
@@ -288,7 +289,7 @@ impl TerminalManager {
             .slave
             .spawn_command(command)
             .map_err(|error| TerminalError::Open(anyhow::anyhow!(error)))?;
-        let reader = match pair.master.try_clone_reader() {
+        let reader = match output_reader(pair.master.as_ref()) {
             Ok(reader) => reader,
             Err(error) => {
                 let _ = cleanup_child(child.as_mut());
@@ -376,8 +377,7 @@ impl TerminalManager {
             .try_lock_owned()
             .map_err(|_| TerminalError::InputBusy)?;
         tauri::async_runtime::spawn_blocking(move || {
-            writer.write_all(&data).map_err(TerminalError::Io)?;
-            writer.flush().map_err(TerminalError::Io)
+            write_input(&session, writer.as_mut(), &data).map_err(TerminalError::Io)
         })
         .await
         .map_err(|_| TerminalError::InputWorker)?
@@ -536,6 +536,111 @@ fn expand_home(path: &str) -> std::path::PathBuf {
         }
         _ => path.into(),
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn output_reader(master: &dyn portable_pty::MasterPty) -> anyhow::Result<Box<dyn Read + Send>> {
+    master.try_clone_reader()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn write_input(
+    _session: &TerminalSession,
+    writer: &mut dyn Write,
+    data: &[u8],
+) -> std::io::Result<()> {
+    writer.write_all(data)?;
+    writer.flush()
+}
+
+/// Linux never wakes a write that sleeps on a full PTY when the child ends.
+/// So the master does not block there, and both directions wait in `poll`.
+#[cfg(target_os = "linux")]
+fn output_reader(master: &dyn portable_pty::MasterPty) -> anyhow::Result<Box<dyn Read + Send>> {
+    use std::os::fd::{AsRawFd, BorrowedFd};
+
+    struct Output(std::fs::File);
+
+    impl Read for Output {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            loop {
+                match self.0.read(buffer) {
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        wait_for_pty(self.0.as_raw_fd(), libc::POLLIN, -1)?;
+                    }
+                    // No program has the terminal open any more.
+                    Err(error) if error.raw_os_error() == Some(libc::EIO) => return Ok(0),
+                    result => return result,
+                }
+            }
+        }
+    }
+
+    let fd = master
+        .as_raw_fd()
+        .ok_or_else(|| anyhow::anyhow!("the terminal has no descriptor"))?;
+    // SAFETY: `master` keeps this descriptor open during the call.
+    let output = std::fs::File::from(unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?);
+    // SAFETY: plain flag calls on the descriptor that `output` owns.
+    let nonblocking = unsafe {
+        let flags = libc::fcntl(output.as_raw_fd(), libc::F_GETFL);
+        flags >= 0 && libc::fcntl(output.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
+    };
+    if !nonblocking {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(Box::new(Output(output)))
+}
+
+#[cfg(target_os = "linux")]
+fn write_input(
+    session: &TerminalSession,
+    writer: &mut dyn Write,
+    mut data: &[u8],
+) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+
+    while !data.is_empty() {
+        match writer.write(data) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(size) => data = &data[size..],
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let fd = session
+                    .master
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .as_raw_fd()
+                    .ok_or(ErrorKind::BrokenPipe)?;
+                // A background job can keep the terminal open after its shell,
+                // so look at `closing` from time to time as well.
+                if wait_for_pty(fd, libc::POLLOUT, 100)? || session.closing.load(Ordering::Acquire)
+                {
+                    return Err(ErrorKind::BrokenPipe.into());
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    writer.flush()
+}
+
+/// Waits for the master of a PTY. True when no program has the terminal open.
+#[cfg(target_os = "linux")]
+fn wait_for_pty(fd: i32, events: libc::c_short, timeout_ms: i32) -> std::io::Result<bool> {
+    let mut state = libc::pollfd {
+        fd,
+        events,
+        revents: 0,
+    };
+    // SAFETY: `state` is one valid entry for the whole call.
+    if unsafe { libc::poll(&mut state, 1, timeout_ms) } < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    Ok(state.revents & libc::POLLHUP != 0)
 }
 
 /// True once the shell process itself is gone, even if something keeps the PTY
@@ -1228,13 +1333,18 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_non_reading_pty_does_not_block_async_input_or_close() {
-        assert_non_reading_pty_responsive(false, false).await;
-        assert_non_reading_pty_responsive(true, false).await;
-        assert_non_reading_pty_responsive(false, true).await;
+        const ALONE: &str = "stty raw -echo; printf READY; exec sleep 10";
+        const WITH_JOB: &str =
+            "stty raw -echo; (trap '' HUP; exec sleep 10) & printf READY; exec sleep 10";
+        assert_non_reading_pty_responsive(false, false, ALONE).await;
+        assert_non_reading_pty_responsive(true, false, ALONE).await;
+        assert_non_reading_pty_responsive(false, true, ALONE).await;
+        // The job still has the terminal open when its shell is gone.
+        assert_non_reading_pty_responsive(false, false, WITH_JOB).await;
     }
 
     #[cfg(unix)]
-    async fn assert_non_reading_pty_responsive(startup: bool, shutdown: bool) {
+    async fn assert_non_reading_pty_responsive(startup: bool, shutdown: bool, script: &str) {
         let pair = portable_pty::native_pty_system()
             .openpty(PtySize {
                 rows: 24,
@@ -1244,14 +1354,11 @@ mod tests {
             })
             .expect("open non-reading fixture");
         let writer = pair.master.take_writer().expect("take fixture writer");
-        let mut reader = pair
-            .master
-            .try_clone_reader()
-            .expect("clone fixture reader");
+        let mut reader = output_reader(pair.master.as_ref()).expect("clone fixture reader");
         let mut command = CommandBuilder::new("/bin/sh");
         // Disable line discipline dropping/echo before filling the input pipe.
         // The fixture also expires on its own if the test fails during setup.
-        command.args(["-c", "stty raw -echo; printf READY; exec sleep 10"]);
+        command.args(["-c", script]);
         let child = pair.slave.spawn_command(command).expect("spawn fixture");
         drop(pair.slave);
         let (start, attached) = mpsc::channel();

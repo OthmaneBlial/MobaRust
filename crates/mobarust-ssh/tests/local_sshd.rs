@@ -1286,12 +1286,14 @@ fn old_devices_connect_only_with_their_switches_and_modern_ones_never_use_them()
                 let connection = SshConnection::connect(options).await.expect(config);
                 let output = shell_output(
                     &connection,
-                    // Printed in one go: a busy computer would send each line on its own.
-                    b"t=$(i=0; while [ $i -lt 3000 ]; do echo 'the same line again'; i=$((i+1)); done); echo \"$t\"; printf 'ZIP_%s\\n' 'OK'; exit\n",
+                    // Since a security update, OpenSSH on Ubuntu shortens frequent letters
+                    // but not repeated words, so the text is one letter. The lines are
+                    // long: the frames of small packets would hide the compression.
+                    b"l=zzzzzzzzzz; i=0; while [ $i -lt 6 ]; do l=$l$l; i=$((i+1)); done; i=0; while [ $i -lt 95 ]; do echo $l; i=$((i+1)); done; printf 'ZIP_%s\\n' 'OK'; exit\n",
                 )
                 .await;
                 assert!(output.contains("ZIP_OK"));
-                assert!(output.matches("the same line again").count() >= 3000);
+                assert!(output.matches('z').count() >= 95 * 640);
                 connection.disconnect().await.unwrap();
                 sizes.push(bytes.load(std::sync::atomic::Ordering::Relaxed));
             }
@@ -4024,10 +4026,12 @@ exit "$xauth_result"
             &known_hosts,
             format!("[127.0.0.1]:{port} {host_key_material}\n"),
         )?;
+        // Bash 3.2, the login shell on GitHub's Macs, takes typed UTF-8 for
+        // editing keys without the locale below.
         fs::write(
             &config,
             format!(
-                "Port {port}\nListenAddress 127.0.0.1\n{ipv6_listener}HostKey {}\nAuthorizedKeysFile {}\nPidFile \"{home}/sshd.pid\"\nSubsystem sftp internal-sftp -d \"{home}\"\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitUserRC no\nPermitUserEnvironment no\nUsePAM no\nStrictModes no\nAllowTcpForwarding yes\nAcceptEnv MOBARUST_FIXTURE\nSetEnv \"HOME={home}\" \"ZDOTDIR={home}\" \"XDG_CONFIG_HOME={home}\" \"XAUTHORITY={home}/.Xauthority\" BASH_ENV=/dev/null ENV=/dev/null\n{x11_config}AllowUsers {username}\nPrintMotd no\nUseDNS no\nLogLevel ERROR\n{extra}\n",
+                "Port {port}\nListenAddress 127.0.0.1\n{ipv6_listener}HostKey {}\nAuthorizedKeysFile {}\nPidFile \"{home}/sshd.pid\"\nSubsystem sftp internal-sftp -d \"{home}\"\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitUserRC no\nPermitUserEnvironment no\nUsePAM no\nStrictModes no\nAllowTcpForwarding yes\nAcceptEnv MOBARUST_FIXTURE\nSetEnv \"HOME={home}\" \"ZDOTDIR={home}\" \"XDG_CONFIG_HOME={home}\" \"XAUTHORITY={home}/.Xauthority\" LC_CTYPE=C.UTF-8 BASH_ENV=/dev/null ENV=/dev/null\n{x11_config}AllowUsers {username}\nPrintMotd no\nUseDNS no\nLogLevel ERROR\n{extra}\n",
                 host_key.display(),
                 authorized_keys.display(),
             ),

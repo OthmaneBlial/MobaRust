@@ -1,0 +1,4 @@
+# The app contains the shell scripts it sends to servers. A Windows checkout
+# with CRLF line ends would build scripts that no server can run.
+* text=auto eol=lf
+*.mxtsessions -text
