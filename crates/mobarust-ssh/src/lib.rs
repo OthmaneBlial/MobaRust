@@ -3055,10 +3055,7 @@ async fn authenticate(
             certificates::explain(result, certificate.as_ref())
         }
         SshCredentials::Agent { username } => {
-            let agent = connect_default_agent()
-                .await
-                .map_err(|error| SshError::Agent(error.to_string()))?;
-            authenticate_with_agent(handle, username, agent).await
+            authenticate_with_default_agent(handle, username).await
         }
         SshCredentials::AgentSocket {
             username,
@@ -3355,13 +3352,120 @@ type DynAgent = russh::keys::agent::client::AgentClient<
     Box<dyn russh::keys::agent::client::AgentStream + Send + Unpin>,
 >;
 
+#[cfg(any(windows, test))]
+const WINDOWS_OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
+
+#[cfg(any(windows, test))]
+fn windows_default_agent_pipes(env_sock: Option<&str>) -> Vec<String> {
+    let mut pipes = Vec::new();
+    if let Some(path) = env_sock.map(str::trim).filter(|value| !value.is_empty()) {
+        pipes.push(path.to_owned());
+    }
+    if !pipes
+        .iter()
+        .any(|pipe| pipe.eq_ignore_ascii_case(WINDOWS_OPENSSH_AGENT_PIPE))
+    {
+        pipes.push(WINDOWS_OPENSSH_AGENT_PIPE.to_owned());
+    }
+    pipes
+}
+
+#[cfg(windows)]
 async fn connect_default_agent() -> Result<DynAgent, russh::keys::Error> {
     use russh::keys::agent::client::AgentClient;
-    #[cfg(unix)]
+    let env_sock = std::env::var("SSH_AUTH_SOCK").ok();
+    let mut last_error = None;
+    for pipe in windows_default_agent_pipes(env_sock.as_deref()) {
+        match tokio::time::timeout(
+            AGENT_CONNECT_TIMEOUT,
+            AgentClient::connect_named_pipe(&pipe),
+        )
+        .await
+        {
+            Ok(Ok(agent)) => return Ok(agent.dynamic()),
+            Ok(Err(error)) => last_error = Some(error),
+            Err(_) => {
+                last_error = Some(russh::keys::Error::IO(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("timed out connecting to SSH agent pipe {pipe}"),
+                )));
+            }
+        }
+    }
+    AgentClient::connect_pageant()
+        .await
+        .map(AgentClient::dynamic)
+        .map_err(|pageant_error| last_error.unwrap_or(pageant_error))
+}
+
+#[cfg(unix)]
+async fn connect_default_agent() -> Result<DynAgent, russh::keys::Error> {
+    use russh::keys::agent::client::AgentClient;
     let agent = AgentClient::connect_env().await?;
-    #[cfg(windows)]
-    let agent = AgentClient::connect_pageant().await?;
     Ok(agent.dynamic())
+}
+
+async fn authenticate_with_default_agent(
+    handle: &mut client::Handle<ClientHandler>,
+    username: String,
+) -> Result<client::AuthResult, SshError> {
+    #[cfg(unix)]
+    {
+        let agent = connect_default_agent()
+            .await
+            .map_err(|error| SshError::Agent(error.to_string()))?;
+        authenticate_with_agent(handle, username, agent).await
+    }
+    #[cfg(windows)]
+    {
+        use russh::keys::agent::client::AgentClient;
+        let env_sock = std::env::var("SSH_AUTH_SOCK").ok();
+        let mut errors = Vec::new();
+        let mut saw_rejection = false;
+
+        for pipe in windows_default_agent_pipes(env_sock.as_deref()) {
+            let agent = match tokio::time::timeout(
+                AGENT_CONNECT_TIMEOUT,
+                AgentClient::connect_named_pipe(&pipe),
+            )
+            .await
+            {
+                Ok(Ok(agent)) => agent.dynamic(),
+                Ok(Err(error)) => {
+                    errors.push(format!("{pipe}: {error}"));
+                    continue;
+                }
+                Err(_) => {
+                    errors.push(format!("{pipe}: timed out"));
+                    continue;
+                }
+            };
+            match authenticate_with_agent(handle, username.clone(), agent).await {
+                Ok(auth) => return Ok(auth),
+                Err(SshError::AuthenticationRejected) => {
+                    saw_rejection = true;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+
+        match AgentClient::connect_pageant().await {
+            Ok(agent) => match authenticate_with_agent(handle, username, agent.dynamic()).await {
+                Ok(auth) => return Ok(auth),
+                Err(SshError::AuthenticationRejected) => {
+                    saw_rejection = true;
+                }
+                Err(error) => return Err(error),
+            },
+            Err(error) => errors.push(format!("pageant: {error}")),
+        }
+
+        if saw_rejection {
+            Err(SshError::AuthenticationRejected)
+        } else {
+            Err(SshError::Agent(errors.join("; ")))
+        }
+    }
 }
 
 async fn connect_agent_socket(path: &str) -> Result<DynAgent, russh::keys::Error> {
@@ -6148,6 +6252,33 @@ mod tests {
         assert_eq!(snapshot.hostname, None);
         assert_eq!(snapshot.kernel.as_deref(), Some("fixture"));
         assert!(snapshot.supported_metrics.contains(&"kernel".to_owned()));
+    }
+
+    #[test]
+    fn windows_default_agent_pipes_defaults_to_openssh_pipe() {
+        assert_eq!(
+            windows_default_agent_pipes(None),
+            vec![WINDOWS_OPENSSH_AGENT_PIPE.to_owned()]
+        );
+        assert_eq!(
+            windows_default_agent_pipes(Some("   ")),
+            vec![WINDOWS_OPENSSH_AGENT_PIPE.to_owned()]
+        );
+    }
+
+    #[test]
+    fn windows_default_agent_pipes_prefers_env_and_deduplicates_case_insensitively() {
+        assert_eq!(
+            windows_default_agent_pipes(Some(r"\\.\pipe\custom-agent")),
+            vec![
+                r"\\.\pipe\custom-agent".to_owned(),
+                WINDOWS_OPENSSH_AGENT_PIPE.to_owned(),
+            ]
+        );
+        assert_eq!(
+            windows_default_agent_pipes(Some(r"\\.\PIPE\OPENSSH-SSH-AGENT")),
+            vec![r"\\.\PIPE\OPENSSH-SSH-AGENT".to_owned()]
+        );
     }
 
     fn accepted_fingerprint(policy: &HostKeyPolicy, fingerprint: &str) -> Option<bool> {
