@@ -30,6 +30,7 @@ const shortcutLabels: Array<[keyof AppSettings["keyboard"], string]> = [
   ["splitDown", t("Split down")],
   ["focusPane", t("Focus pane")],
   ["searchTerminal", t("Search terminal")],
+  ["searchSessions", t("Search sessions")],
   ["toggleSidebar", t("Toggle sidebar")],
   ["openMacros", t("Open macros")],
   ["emergencyBroadcastDisable", t("Disable broadcast")],

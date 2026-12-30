@@ -2935,6 +2935,7 @@ mod tests {
             mobarust_core::KeyboardSettings::default()
         );
         assert_eq!(store.get().keyboard.command_palette, "Mod+Shift+P");
+        assert_eq!(store.get().keyboard.search_sessions, "Mod+Shift+S");
     }
 
     #[test]
@@ -2946,10 +2947,12 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.appearance.font_size = 19;
         settings.network.scan_concurrency = 8;
+        settings.keyboard.search_sessions = "Mod+Shift+O".into();
         source.save(settings.clone()).unwrap();
 
         let json = source.export_json().unwrap();
         assert!(json.contains("scanConcurrency"));
+        assert!(json.contains("searchSessions"));
         assert!(!json.contains("password"));
         assert!(!json.contains("credential"));
 

@@ -115,6 +115,11 @@ pub struct KeyboardSettings {
     pub focus_pane: String,
     #[serde(default = "default_shortcut_search_terminal")]
     pub search_terminal: String,
+    #[serde(
+        default = "default_shortcut_search_sessions",
+        skip_serializing_if = "is_default_shortcut_search_sessions"
+    )]
+    pub search_sessions: String,
     #[serde(default = "default_shortcut_toggle_sidebar")]
     pub toggle_sidebar: String,
     #[serde(default = "default_shortcut_open_macros")]
@@ -136,6 +141,7 @@ impl Default for KeyboardSettings {
             split_down: default_shortcut_split_down(),
             focus_pane: default_shortcut_focus_pane(),
             search_terminal: default_shortcut_search_terminal(),
+            search_sessions: default_shortcut_search_sessions(),
             toggle_sidebar: default_shortcut_toggle_sidebar(),
             open_macros: default_shortcut_open_macros(),
             emergency_broadcast_disable: default_shortcut_emergency_broadcast_disable(),
@@ -452,6 +458,7 @@ impl AppSettings {
             &self.keyboard.split_down,
             &self.keyboard.focus_pane,
             &self.keyboard.search_terminal,
+            &self.keyboard.search_sessions,
             &self.keyboard.toggle_sidebar,
             &self.keyboard.open_macros,
             &self.keyboard.emergency_broadcast_disable,
@@ -594,6 +601,14 @@ fn default_shortcut_search_terminal() -> String {
     "Mod+F".into()
 }
 
+fn default_shortcut_search_sessions() -> String {
+    "Mod+Shift+S".into()
+}
+
+fn is_default_shortcut_search_sessions(shortcut: &str) -> bool {
+    shortcut == "Mod+Shift+S"
+}
+
 fn default_shortcut_toggle_sidebar() -> String {
     "Mod+Shift+B".into()
 }
@@ -646,6 +661,9 @@ mod tests {
         assert!(settings.general.confirm_multiline_paste);
         assert_eq!(settings.terminal.scrollback_lines, 5_000);
         assert_eq!(settings.keyboard.command_palette, "Mod+Shift+P");
+        assert_eq!(settings.keyboard.search_sessions, "Mod+Shift+S");
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(!saved.contains("searchSessions"));
     }
 
     #[test]
@@ -689,5 +707,20 @@ mod tests {
             settings.validate(),
             Err(SettingsValidationError::DuplicateShortcut)
         );
+        settings = AppSettings::default();
+        settings.keyboard.search_sessions = "Mod+Shift+Unknown".into();
+        assert_eq!(
+            settings.validate(),
+            Err(SettingsValidationError::InvalidShortcut)
+        );
+        settings.keyboard.search_sessions = settings.keyboard.toggle_sidebar.clone();
+        assert_eq!(
+            settings.validate(),
+            Err(SettingsValidationError::DuplicateShortcut)
+        );
+        settings.keyboard.search_sessions = "Mod+Shift+O".into();
+        settings.validate().unwrap();
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(saved.contains("\"searchSessions\":\"Mod+Shift+O\""));
     }
 }

@@ -45,6 +45,7 @@ export type AppSettings = {
     splitDown: string;
     focusPane: string;
     searchTerminal: string;
+    searchSessions: string;
     toggleSidebar: string;
     openMacros: string;
     emergencyBroadcastDisable: string;
@@ -123,6 +124,7 @@ export const defaultSettings: AppSettings = {
     splitDown: "Mod+Shift+ArrowDown",
     focusPane: "Mod+1",
     searchTerminal: "Mod+F",
+    searchSessions: "Mod+Shift+S",
     toggleSidebar: "Mod+Shift+B",
     openMacros: "Mod+Shift+M",
     emergencyBroadcastDisable: "Escape",
@@ -136,5 +138,10 @@ export const defaultSettings: AppSettings = {
 
 /** Runs a native settings command. Sections that still have their defaults are left out of its answer. */
 export async function settingsCommand(command: "settings_get" | "settings_save" | "settings_reset" | "settings_import", args?: Record<string, unknown>): Promise<AppSettings> {
-  return { ...defaultSettings, ...await invoke<Partial<AppSettings>>(command, args) };
+  const next = await invoke<Partial<AppSettings>>(command, args);
+  return {
+    ...defaultSettings,
+    ...next,
+    keyboard: { ...defaultSettings.keyboard, ...next.keyboard },
+  };
 }
