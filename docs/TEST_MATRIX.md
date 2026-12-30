@@ -851,3 +851,32 @@ The checksums matched. Each package then started in a container that had never s
 Not built or tried: the Windows ZIP and installer, the macOS archive of the app, Linux x64 with this
 script, and every installation through a package manager. The recipes point to files that a release
 must publish first.
+
+## Pull requests 11, 12, 13, 15 and 25, checked on 30 December 2026
+
+**Windows, in the real app.** `tools/windows-ui-check.mjs` drove a build on a GitHub runner with
+Windows Server and WebView2 158, where `scrollIntoView()` returns a promise. The OpenSSH server and
+agent were those of the runner.
+
+| Scenario | v0.3.1 | With the pull requests |
+| --- | --- | --- |
+| Palette opens, moves and closes | Crash of the interface | Passes |
+| Local terminals, tab switch, command history, search field | Crash of the interface | Passes |
+| SSH with a key file, a command, the SFTP list | Crash of the interface | Passes |
+| SSH with the Windows OpenSSH agent | Sign-in fails | Passes |
+| SSH with the agent of a chosen pipe | Not run | Refused with session binding on, signs in with it off |
+| A saved session gets another host, then connects | Not run | Passes |
+
+**macOS, in the real app.** v0.3.1 and the new build ran side by side in isolated copies on macOS 26,
+against an OpenSSH server in a container. Both did the same: start, palette, local terminal, approval of
+the server key, SSH with a key file, a command, upload and download over SFTP with equal SHA-256, tab
+switch, question before quitting, clean end. Only in the new build: folders dragged above and into each
+other, another port for a saved session with a new approval, `Cmd+Shift+S`. The new build then opened the
+data of v0.3.1, connected without a question, and kept a shortcut that the user had already set to
+`Cmd+Shift+S`.
+
+The OpenSSH agent of Windows does not know session binding. MobaRust then stopped with its message and
+signed nothing, as ADR 0036 says. An agent on Windows that does know it was not available.
+
+Not tried: Windows 10 and 11 on a real computer, PuTTY's Pageant, folder dragging on Windows, SCP on
+macOS by hand, and a jump host in the window.

@@ -3,8 +3,9 @@
 ## Status
 
 Accepted and implemented. Unix sockets are tested against a mock agent and the
-real OpenSSH `ssh-agent`. The Windows named-pipe path is compiled for Windows
-but has not been run there yet.
+real OpenSSH `ssh-agent`. Windows named pipes are tested in the app on a Windows
+runner with its OpenSSH agent service, with and without a chosen pipe. That agent
+does not know session binding, so on Windows only its refusal is tested.
 
 ## Decision
 
