@@ -26,7 +26,8 @@ Transport loss preserves the native session identity. EOF and I/O failures move
 the connection to `Reconnecting` and wait for an explicit `telnet_reconnect`
 command; one bounded connect attempt then reports either `Connected` or
 retryable `Failed`. The renderer keeps the terminal and event wiring alive so
-users can close or retry the same session deliberately.
+users can close or retry the same session deliberately. A line that waits this way
+is shown as closed, with **Reconnect** below the terminal and `R` in it.
 
 Telnet is always presented as unencrypted. The adapter must not reuse SSH
 security copy or imply host-key verification, credential confidentiality, or

@@ -903,6 +903,13 @@ label small { font-size: 11px; }
 .detached-bar button { flex: none; height: 24px; margin-inline-start: auto; padding: 0 10px; border-radius: 6px; }
 .detached-host { flex: 1; min-height: 0; padding: 10px 12px; }
 
+/* Below a terminal whose session is over. */
+.terminal-ended { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--panel-raised); color: var(--text); font-size: 12px; }
+.terminal-layout-pane > .terminal-ended { margin: 12px -16px -12px; }
+.terminal-ended > span { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-ended button { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 6px; }
+.terminal-ended kbd { font-family: var(--mono); font-size: 11px; opacity: .75; }
+
 /* Files that travel through a terminal. */
 .terminal-transfer { position: relative; display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 11px; border-bottom: 1px solid var(--line); background: var(--panel-raised); font-size: 12px; }
 .terminal-layout-pane > .terminal-transfer { margin: -15px -16px 12px; }

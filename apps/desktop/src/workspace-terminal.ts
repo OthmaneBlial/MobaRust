@@ -1,7 +1,7 @@
 import type { DesktopOptions } from "./desktop-session";
 import type { WebOptions } from "./web-session";
 import type { HighlightSet } from "./terminal-highlight";
-import type { ConnectionTarget, DesktopProtocol, FtpConnectRequest, RemoteDesktopConnectRequest, SshConnectRequest } from "./connection-requests";
+import type { ConnectionTarget, DesktopProtocol, FtpConnectRequest, RemoteDesktopConnectRequest, SerialConnectRequest, SshConnectRequest, TelnetConnectRequest } from "./connection-requests";
 import { t } from "./i18n.ts";
 
 export type TerminalStatus = "starting" | "connected" | "reconnecting" | "closed" | "error";
@@ -28,14 +28,19 @@ export function localShellLabel(target: LocalTerminalTarget | undefined): string
   return names[shell] ?? shell;
 }
 
-export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "ftp"; request: FtpConnectRequest; label: string; savedId?: string } | { kind: "web"; request: WebOptions; label: string; savedId?: string } | { kind: "desktop"; request: RemoteDesktopConnectRequest; options: DesktopOptions; label: string; savedId?: string } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
+export type ReopenSpec = { kind: "ssh"; request: SshConnectRequest; label: string; origin?: TerminalOrigin } | { kind: "ftp"; request: FtpConnectRequest; label: string; savedId?: string } | { kind: "web"; request: WebOptions; label: string; savedId?: string } | { kind: "desktop"; request: RemoteDesktopConnectRequest; options: DesktopOptions; label: string; savedId?: string } | { kind: "telnet"; request: TelnetConnectRequest; label: string; profileId?: string } | { kind: "serial"; request: SerialConnectRequest; label: string; profileId?: string } | { kind: "local"; target: LocalTerminalTarget; label: string; savedId?: string };
 
 export type TerminalOrigin = { hue?: string; savedId?: string; /** The tab this connection takes over. */ replaces?: string };
 
 /** The ended or waiting tab of the same saved session, which a new connection takes over. The one on screen comes first. */
-export function droppedTab(tabs: WorkspaceTerminal[], savedId: string | null | undefined, replaces?: string, selectedId?: string): WorkspaceTerminal | undefined {
+export function droppedTab(tabs: WorkspaceTerminal[], savedId: string | null | undefined, selectedId?: string): WorkspaceTerminal | undefined {
   const ended = tabs.filter((tab) => savedId && (tab.savedId ?? tab.profileId) === savedId && (tab.remoteProtocol || tab.cold) && (tab.status === "closed" || tab.status === "error"));
-  return tabs.find(({ id }) => id === replaces) ?? ended.find(({ id }) => id === selectedId) ?? ended[0];
+  return ended.find(({ id }) => id === selectedId) ?? ended[0];
+}
+
+/** What opens the session of a tab again. */
+export function reopenOf({ reopen, remoteProtocol, localTarget, label, savedId }: WorkspaceTerminal): ReopenSpec | undefined {
+  return reopen ?? (remoteProtocol ? undefined : { kind: "local", target: localTarget, label, savedId });
 }
 
 export type WorkspaceTerminal = {
@@ -66,6 +71,8 @@ export type WorkspaceTerminal = {
   color?: string;
   /** Waits until the user connects it. */
   cold?: boolean;
+  /** The user asked to connect it again, and that is not done yet. */
+  connectingAgain?: boolean;
 };
 
 /** True when a terminal or remote desktop tab is shown in its own window. */
@@ -85,7 +92,9 @@ export function nativeTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): "
 
 /** The name of the connection. The tab may show the title that the shell sets instead. */
 export function connectionName({ pinnedLabel, label, reopen, remoteHost, localTarget }: WorkspaceTerminal): string {
-  return pinnedLabel ? label : reopen?.label ?? remoteHost ?? localShellLabel(localTarget) ?? t("local shell");
+  // The label of a Telnet or serial tab only adds the protocol to the host.
+  const name = reopen?.kind === "telnet" || reopen?.kind === "serial" ? undefined : reopen?.label;
+  return pinnedLabel ? label : name ?? remoteHost ?? localShellLabel(localTarget) ?? t("local shell");
 }
 
 let terminalInstanceCounter = 0;

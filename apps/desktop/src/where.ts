@@ -25,7 +25,7 @@ export function whereOf(terminal: WorkspaceTerminal, saved: SavedSession | undef
     add(t("Folder"), folder ?? terminal.localTarget.cwd);
     return { who: t("This computer"), rows };
   }
-  const request = reopen && reopen.kind !== "local" && reopen.kind !== "web" ? reopen.request : unsaved && "host" in unsaved.request ? unsaved.request : undefined;
+  const request = reopen && reopen.kind !== "local" && "host" in reopen.request ? reopen.request : unsaved && "host" in unsaved.request ? unsaved.request : undefined;
   const user = request && "username" in request ? request.username : saved?.username;
   const host = request?.host ?? saved?.hostname ?? terminal.remoteHost ?? connectionName(terminal);
   const port = request?.port ?? saved?.port;

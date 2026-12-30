@@ -15,6 +15,7 @@ import { createHighlighter } from "./terminal-highlight";
 import { createOrderedSender, listenTerminalInput } from "./terminal-input";
 import { reviewPaste } from "./paste-review";
 import { shouldConfirmTerminalPaste } from "./terminal-paste";
+import { EndedBar } from "./EndedBar";
 import { EnvironmentStrip } from "./PaneStrip";
 import type { SearchQuery } from "./terminal-search";
 import { TerminalSearchBar } from "./TerminalSearchBar";
@@ -205,6 +206,11 @@ export function DetachedTerminal({ id }: { id: string }) {
     {searchOpen && <TerminalSearchBar getTerminal={getTerminal} query={query} onQuery={setQuery} onClose={closeSearch} />}
     {options?.transferId && <TransferBar terminalId={options.transferId} onDone={() => terminalRef.current?.focus()} />}
     <div className="detached-host" style={terminalPaneStyle(options?.terminal.theme ?? {})} ref={hostRef} role="group" aria-label={t("{label} terminal", { label: options?.label ?? t("Terminal") })} />
+    {options?.ended && <EndedBar end={options.ended} onReconnect={() => {
+      void emitTo("main", DETACHED_MESSAGE, { kind: "reconnect", id });
+      terminalRef.current?.scrollToBottom();
+      terminalRef.current?.focus();
+    }} />}
     {menu && <MenuPopup label={t("Terminal")} {...menu} onClose={() => setMenu(null)} />}
   </main>;
 }

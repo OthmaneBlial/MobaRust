@@ -1,6 +1,13 @@
 import { t } from "./i18n.ts";
 
 let pending: HTMLDialogElement | null = null;
+let listener: (() => void) | undefined;
+
+/** Tells the window that a dialog opened in it. One listener is enough. */
+export function onQuestion(listen: () => void): () => void {
+  listener = listen;
+  return () => { if (listener === listen) listener = undefined; };
+}
 
 // WebKit desktop runtimes do not implement window.prompt. HTML dialogs also
 // provide native focus containment, an inert background, and Escape cancellation.
@@ -71,6 +78,7 @@ export function openDialog<T>(label: string, build: (dialog: HTMLDialogElement, 
       document.body.append(dialog);
       dialog.showModal();
       content.focus();
+      listener?.();
     } catch {
       cancel(); // Unsupported/closing webviews fail closed, without a value.
     }

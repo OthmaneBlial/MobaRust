@@ -76,3 +76,6 @@ and native lint/build checks cover the state-event integration.
   network ends the wait at once.
 - Opening a saved session whose tab has ended connects again in that tab. The
   old output is not kept.
+- **Reconnect** below an ended terminal, or `R` in it, also connects that tab
+  again, and there the output stays. It is a new session in the same terminal,
+  without the modes that the last program left on. A failed try changes nothing.
