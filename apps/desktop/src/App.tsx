@@ -1235,7 +1235,6 @@ function App() {
     // The separate window already asked about several lines.
     if (message.kind === "paste") void handleTerminalPaste(id, nativeId, message.text, false, true);
     if (message.kind === "zoom") adjustTerminalFontSize(message.action);
-    if (message.kind === "interfaceZoom") adjustInterfaceSize(message.action);
     if (message.kind === "resize") {
       const { cols, rows } = message;
       setTerminalTabs((tabs) => tabs.some((terminal) => terminal.id === id && terminal.detached && (terminal.detached.cols !== cols || terminal.detached.rows !== rows))
@@ -3608,7 +3607,9 @@ function App() {
         if (zoomAction) {
           event.preventDefault();
           event.stopPropagation();
-          adjustInterfaceSize(zoomAction);
+          // In a terminal these keys change its text, as before; everywhere else the whole interface.
+          if (inTerminal(event)) adjustTerminalFontSize(zoomAction);
+          else adjustInterfaceSize(zoomAction);
           return;
         }
       }
@@ -3817,7 +3818,7 @@ function App() {
       window.removeEventListener("keydown", onTerminalKeyDown, true);
       window.removeEventListener("keydown", onPageKeyDown);
     };
-  }, [setTerminalLayout, changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustInterfaceSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestClose, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
+  }, [setTerminalLayout, changeTwoPanels, hasSshSession, isFtp, twoPanels, activeTerminalId, activeView, adjustInterfaceSize, adjustTerminalFontSize, broadcastOpen, cancelMacro, closeBroadcastSettings, closeTerminalSearch, closing, copyTerminalSelection, cycleTerminal, editingRemoteFile, focusPane, macroRecording, macroRun, moveTerminal, openSplit, renameTerminal, reopenClosedTerminal, requestClose, requestTerminalFocus, selectedTerminalId, settings.keyboard, showTerminalTab, startNewTerminal, stopBroadcast, stopMacroRecording, terminalLayout, terminalSearchOpen, terminalTabs]);
 
   const rowFolder = (row: SessionListItem) => normalizeFolder(row.folder, "Unfiled");
   const remoteFolders = useMemo(() => folderTree(sessionRows.filter((row) => row.type !== "LOCAL").map((row) => normalizeFolder(row.folder, "Unfiled")), createdFolders, folderOrder), [createdFolders, folderOrder, sessionRows]);

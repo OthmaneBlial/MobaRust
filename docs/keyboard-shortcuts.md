@@ -116,6 +116,9 @@ xterm uses an internal editable element: `Mod+=` or `Mod++` increases the font,
 with the mouse wheel does the same. The value is bounded to
 8–32 px and persisted as an ordinary non-secret appearance setting.
 
+Outside a terminal, the same keys change the size of the whole interface, from 100 to 200 %,
+and `Mod+0` goes back to 100 %. A remote desktop keeps these keys for itself.
+
 `Mod` means Command on macOS and Control on Windows/Linux. Settings shows the
 real key for your system and accepts it. Changing tabs uses `Ctrl+Tab` on every
 system because macOS keeps `Cmd+Tab` for switching applications. The other tokens
