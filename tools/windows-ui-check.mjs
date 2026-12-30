@@ -69,7 +69,7 @@ async function start(data) {
     const screen = `[...document.querySelectorAll('.xterm-rows')].some((rows) => rows.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(marker)}))`;
     await until('a terminal', 'Boolean(document.querySelector(".xterm-helper-textarea"))');
     await sleep(3000); // The shell prints its prompt.
-    await run('[...document.querySelectorAll(".xterm-helper-textarea")].at(-1).focus()');
+    await run('[...document.querySelectorAll(".xterm-helper-textarea")].filter((input) => input.closest(".xterm").offsetParent).at(-1).focus()');
     await send('Input.insertText', { text: `node -p "'${marker.slice(0, 5)}'+'${marker.slice(5)}'"` });
     await press('Enter', 'Enter', 13, 0, '\r');
     await until(`the output ${marker}`, screen, 30);
@@ -82,7 +82,7 @@ async function start(data) {
 }
 
 const signIn = (method) => async (ui) => {
-  await ui.press('k', 'KeyK', 75, 2);
+  await ui.click('New connection');
   await ui.fill('Host', '127.0.0.1');
   await ui.fill('Port', sshPort);
   await ui.fill('Username', sshUser);
@@ -90,6 +90,7 @@ const signIn = (method) => async (ui) => {
   if (method === 'privateKey') await ui.fill('Private key path', sshKey);
   await ui.click('Connect SSH');
   await ui.click('Trust and connect');
+  await ui.until('a second connected tab', '!document.querySelector("dialog[open]") && document.querySelectorAll(".terminal-tab-dot-connected").length === 2');
   await ui.command('ssh-check-ok');
 };
 
