@@ -268,10 +268,6 @@ export function DesktopPane({
           } else if (state === "reconnecting") {
             frames.reset();
             input.clear();
-            if (detached) {
-              callbacks.current.onNeedsMainWindow?.();
-              return;
-            }
             setPhase("reconnecting");
             tell("reconnecting");
           } else if (state === "failed" || state === "crashed") {

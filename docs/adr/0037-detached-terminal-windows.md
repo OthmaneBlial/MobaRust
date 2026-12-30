@@ -26,8 +26,10 @@ define a Tauri app command manifest, every `remote_desktop_*` command checks
 `window.label()` via `authorize_remote_desktop_caller()` so a detached desktop
 window may only access its single UUID `session_id` and may not call
 `start`, `stop`, `offer_files`, `save_files`, or `system_client`. File pickers
-and external-client actions are proxied to `main` via events, and reconnect,
-certificate, or sign-in prompts reattach back to `main`.
+and external-client actions are proxied to `main` via events. Certificate and
+sign-in prompts, and **Connect again**, reattach back to `main`. A connection the
+helper restores by itself stays in the separate window: xrdp drops the connection
+at every change of size, so coming back would close the window right after it opened.
 
 Closing the separate window brings the terminal back. It never closes the
 session. Closing the tab closes the separate window, and closing the main window
