@@ -182,8 +182,8 @@ export function DesktopPane({
     let resizing: number | undefined;
     let able: DesktopCapabilities | null = null;
     let asked = "";
-    const attaching = Boolean(attachSessionId);
-    const resizeAfter = attaching ? Date.now() + 500 : 0;
+    const returning = attachSessionId !== undefined && round === 0;
+    const resizeAfter = returning ? Date.now() + 500 : 0;
     const tell = (status: TerminalStatus) => callbacks.current.onStatusChange(workspaceId, status);
     const end = (why: Stop) => {
       if (detached && (why.kind === "signIn" || why.kind === "certificate" || why.kind === "unencrypted")) {
@@ -193,14 +193,14 @@ export function DesktopPane({
       setStop((known) => known ?? why);
       if (why.kind !== "signIn") tell(why.kind === "closed" ? "closed" : "error");
     };
-    setPhase(attaching ? "connected" : "connecting");
+    setPhase(returning ? "connected" : "connecting");
     setCapabilities(null);
     setRemoteText(null);
     setRemoteFiles(null);
     setCopying(null);
     setCursor("default");
-    if (!attaching) tell("starting");
-    if (!attaching && protocol === "rdp" && (!target.username || !(login || target.credentialId))) {
+    if (!returning) tell("starting");
+    if (!returning && protocol === "rdp" && (!target.username || !(login || target.credentialId))) {
       setStop({ kind: "signIn", again: false, needsName: true });
       return;
     }
@@ -310,17 +310,24 @@ export function DesktopPane({
       }
     });
 
-    const returning = attachSessionId !== undefined && round === 0;
     const kept = returning ? callbacks.current.tunnelOf?.(workspaceId) : undefined;
     const id = kept?.id ?? `desktop-${crypto.randomUUID()}`;
     const { through } = chosen;
     let attachSeq: number | null = null;
+    let comingBack = returning;
     void (async () => {
       if (returning) {
         session.current = attachSessionId;
         tunnelPort.current = kept?.port;
         callbacks.current.onNativeTerminalId(workspaceId, attachSessionId);
-        const seq = await invoke<number>("remote_desktop_attach", { sessionId: attachSessionId, onEvent: events });
+        const seq = await invoke<number>("remote_desktop_attach", { sessionId: attachSessionId, onEvent: events }).catch(() => null);
+        comingBack = false;
+        if (seq === null) {
+          // It ended in its own window: connect again, which only the main window may do.
+          if (detached) callbacks.current.onNeedsMainWindow?.();
+          else if (!ended) setRound((count) => count + 1);
+          return;
+        }
         attachSeq = seq;
         if (ended) return void invoke("remote_desktop_detach", { sessionId: attachSessionId, attachId: seq }).catch(() => undefined);
         frames.refresh();
@@ -368,7 +375,7 @@ export function DesktopPane({
       input.clear();
       keyboard.releaseAll();
       // React's development mode mounts twice; a session that is still coming back must survive that.
-      const preserve = detached || Boolean(keepAlive?.current) || (returning && attachSeq === null);
+      const preserve = detached || Boolean(keepAlive?.current) || comingBack;
       if (session.current) {
         if (preserve) {
           void invoke("remote_desktop_detach", { sessionId: session.current, attachId: attachSeq ?? undefined }).catch(() => undefined);

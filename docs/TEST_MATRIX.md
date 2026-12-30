@@ -880,3 +880,28 @@ signed nothing, as ADR 0036 says. An agent on Windows that does know it was not 
 
 Not tried: Windows 10 and 11 on a real computer, PuTTY's Pageant, folder dragging on Windows, SCP on
 macOS by hand, and a jump host in the window.
+
+## Pull requests 14, 16, 17, 18 and 19, checked on 30 December 2026
+
+**macOS 26, in the real app.** An isolated copy of the merged build against a Debian container with
+OpenSSH, xrdp on Xvnc, and TigerVNC. The copy kept drawing behind other windows through a small test
+library that is not in the app.
+
+| Flow | Result |
+| --- | --- |
+| Search for `produ`, `backup-s`, `10.0.0.1` | Finds the sessions while the word is incomplete, folders stay visible |
+| Fuzzy match | Flat list, best match first |
+| `Cmd` with `+` in a terminal, also in one with its own window | Only the text of the terminal grows |
+| `Cmd` with `+` in the session search | The whole interface grows, `Cmd+0` puts it back |
+| VNC tab to its own window, typing there, back with **Bring back** | Same session, new size on both moves |
+| RDP tab to its own window, typing there, closed with the red button | Same desktop, the window stays open while xrdp connects again after the new size |
+| VNC through an SSH session, out, back with **Dock**, then closed | The tunnel stays during the moves and ends with the tab |
+| Server stopped while the RDP tab has its own window | Says so there, **Connect again** goes back to the main window |
+
+The desktop crate passed its 207 Rust tests on the same Mac.
+
+Found and fixed on the way: the separate RDP window closed itself a few seconds after it opened, and a
+tunnel stayed open after a remote desktop had come back.
+
+Not tried: an RDP session on a real Windows computer, files and clipboard from a separate window, and
+separate RDP or VNC windows in the Windows and Linux apps.
