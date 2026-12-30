@@ -52,6 +52,8 @@ export type WorkspaceTerminal = {
   savedId?: string;
   profileId?: string;
   detached?: DetachedSize;
+  /** Set while an RDP/VNC session is shown in its own window. */
+  detachedDesktop?: { sessionId: string };
   // Chosen in the tab menu; wins over the saved session and the settings.
   highlight?: HighlightSet;
   // How to save this connection, while it is not a saved session.
@@ -65,6 +67,11 @@ export type WorkspaceTerminal = {
   /** Waits until the user connects it. */
   cold?: boolean;
 };
+
+/** True when a terminal or remote desktop tab is shown in its own window. */
+export function isDetachedTab(tab: WorkspaceTerminal): boolean {
+  return Boolean(tab.detached || tab.detachedDesktop);
+}
 
 /** Remote desktops, web pages and FTP sessions have no text to type into. */
 export function hasTerminal(protocol: WorkspaceTerminal["remoteProtocol"]): boolean {

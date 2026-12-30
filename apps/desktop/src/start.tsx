@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
 import { CrashGuard } from "./CrashNotice";
 import { watchInterface } from "./crash-report";
+import { DetachedDesktop } from "./DetachedDesktop";
 import { DetachedTerminal } from "./DetachedTerminal";
 import { addPasswordHints } from "./password-hints";
 
@@ -14,10 +15,12 @@ export function start() {
   // A connection from before a network change looks open but is dead.
   if ("__TAURI_INTERNALS__" in window) window.addEventListener("online", () => { void invoke("ssh_check_connections").catch(() => undefined); });
 
-  const detachedId = new URLSearchParams(window.location.search).get("detached");
+  const params = new URLSearchParams(window.location.search);
+  const detachedId = params.get("detached");
+  const detachedDesktopId = params.get("detachedDesktop");
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <CrashGuard>{detachedId ? <DetachedTerminal id={detachedId} /> : <App />}</CrashGuard>
+      <CrashGuard>{detachedDesktopId ? <DetachedDesktop sessionId={detachedDesktopId} /> : detachedId ? <DetachedTerminal id={detachedId} /> : <App />}</CrashGuard>
     </StrictMode>,
   );
 }

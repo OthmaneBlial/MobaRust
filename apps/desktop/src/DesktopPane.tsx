@@ -1,6 +1,6 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { AppWindow, ClipboardCopy, Clipboard, Eye, Keyboard, Lock, LockOpen, Maximize2, Minimize2, RefreshCw, ShieldCheck } from "lucide-react";
+import { AppWindow, ClipboardCopy, Clipboard, ExternalLink, Eye, Keyboard, Lock, LockOpen, Maximize2, Minimize2, RefreshCw, ShieldCheck } from "lucide-react";
 import { copyText, readClipboardText } from "./clipboard";
 import type { RemoteDesktopConnectRequest } from "./connection-requests";
 import { DesktopInput, DesktopKeyboard, guessLayout, wheelSteps } from "./desktop-keyboard";
@@ -39,20 +39,55 @@ function cursorStyle(shape: CursorShape): string {
   return `url(${canvas.toDataURL()}) ${shape.hotspotX} ${shape.hotspotY}, default`;
 }
 
-export function DesktopPane({ workspaceId, savedId, request, options, sessions, onOpenTunnel, onCloseTunnel, onStatusChange, onNativeTerminalId, onLearned, onNotice }: {
+export function DesktopPane({
+  workspaceId,
+  savedId,
+  attachSessionId,
+  keepAliveRef,
+  detached = false,
+  request,
+  options,
+  sessions,
+  onOpenTunnel,
+  onCloseTunnel,
+  onTunnelChange,
+  onStatusChange,
+  onNativeTerminalId,
+  onLearned,
+  onNotice,
+  onRequestSendFiles,
+  onRequestSaveFiles,
+  onRequestCancelFiles,
+  onRequestSystemClient,
+  onNeedsMainWindow,
+  onPopOut,
+}: {
   workspaceId: string;
   savedId?: string;
+  /** Reattaches to an already-live helper session instead of starting a new one. */
+  attachSessionId?: string;
+  /** When true at unmount, detaches the channel without stopping the session or tunnel. */
+  keepAliveRef?: MutableRefObject<boolean>;
+  /** Renders inside a detached desktop window with privileged ops proxied to `main`. */
+  detached?: boolean;
   request: RemoteDesktopConnectRequest;
   options: DesktopOptions;
   sessions: SavedSession[];
   /** Forwards a port of this computer through a saved SSH session, and tells it. */
   onOpenTunnel: (id: string, session: string, target: { host: string; port: number }) => Promise<number>;
   onCloseTunnel: (id: string) => void;
+  onTunnelChange?: (workspaceId: string, tunnel: { id: string; port: number } | null) => void;
   onStatusChange: (workspaceId: string, status: TerminalStatus) => void;
   onNativeTerminalId: (workspaceId: string, terminalId: string | null) => void;
   /** What the user answered while it connected: a certificate, a user name, a way. */
   onLearned: (workspaceId: string, request: RemoteDesktopConnectRequest, options: DesktopOptions) => void;
   onNotice: (message: string) => void;
+  onRequestSendFiles?: () => void;
+  onRequestSaveFiles?: () => void;
+  onRequestCancelFiles?: () => void;
+  onRequestSystemClient?: () => void;
+  onNeedsMainWindow?: () => void;
+  onPopOut?: () => void;
 }) {
   const { protocol } = request;
   const [round, setRound] = useState(0);
@@ -84,8 +119,36 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
   const viewOnly = Boolean(options.view_only) || watching;
   const live = phase === "connected" && !stop;
 
-  const callbacks = useRef({ onOpenTunnel, onCloseTunnel, onStatusChange, onNativeTerminalId, onLearned, onNotice });
-  useEffect(() => { callbacks.current = { onOpenTunnel, onCloseTunnel, onStatusChange, onNativeTerminalId, onLearned, onNotice }; });
+  const callbacks = useRef({
+    onOpenTunnel,
+    onCloseTunnel,
+    onTunnelChange,
+    onStatusChange,
+    onNativeTerminalId,
+    onLearned,
+    onNotice,
+    onRequestSendFiles,
+    onRequestSaveFiles,
+    onRequestCancelFiles,
+    onRequestSystemClient,
+    onNeedsMainWindow,
+  });
+  useEffect(() => {
+    callbacks.current = {
+      onOpenTunnel,
+      onCloseTunnel,
+      onTunnelChange,
+      onStatusChange,
+      onNativeTerminalId,
+      onLearned,
+      onNotice,
+      onRequestSendFiles,
+      onRequestSaveFiles,
+      onRequestCancelFiles,
+      onRequestSystemClient,
+      onNeedsMainWindow,
+    };
+  });
 
   const [input] = useState(() => new DesktopInput((command, args) => session.current ? invoke(command, args.payload ? args : { sessionId: session.current, ...args }) : Promise.resolve(), (error) => callbacks.current.onNotice(String(error))));
   const [keyboard] = useState(() => new DesktopKeyboard(protocol, { mac: usesMacShortcuts(), physical: options.keyboard_layout !== undefined, layout: guessLayout(navigator.language) }, {
@@ -112,19 +175,25 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
     let resizing: number | undefined;
     let able: DesktopCapabilities | null = null;
     let asked = "";
+    const attaching = Boolean(attachSessionId);
+    const resizeAfter = attaching ? Date.now() + 500 : 0;
     const tell = (status: TerminalStatus) => callbacks.current.onStatusChange(workspaceId, status);
     const end = (why: Stop) => {
+      if (detached && (why.kind === "signIn" || why.kind === "certificate" || why.kind === "unencrypted")) {
+        callbacks.current.onNeedsMainWindow?.();
+        return;
+      }
       setStop((known) => known ?? why);
       if (why.kind !== "signIn") tell(why.kind === "closed" ? "closed" : "error");
     };
-    setPhase("connecting");
+    setPhase(attaching ? "connected" : "connecting");
     setCapabilities(null);
     setRemoteText(null);
     setRemoteFiles(null);
     setCopying(null);
     setCursor("default");
-    tell("starting");
-    if (protocol === "rdp" && (!target.username || !(login || target.credentialId))) {
+    if (!attaching) tell("starting");
+    if (!attaching && protocol === "rdp" && (!target.username || !(login || target.credentialId))) {
       setStop({ kind: "signIn", again: false, needsName: true });
       return;
     }
@@ -138,12 +207,13 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
       const size = measure();
       window.clearTimeout(resizing);
       if (!size || chosen.fixed_size || !able?.serverResize) return;
+      const delay = Math.max(RESIZE_REST, resizeAfter - Date.now());
       resizing = window.setTimeout(() => {
         const text = JSON.stringify(size);
         if (!session.current || text === asked) return;
         asked = text;
         void invoke("remote_desktop_resize", { sessionId: session.current, ...size }).catch(() => undefined);
-      }, RESIZE_REST);
+      }, delay);
     };
     const frames = new RemoteFramebufferQueue(
       async (generation) => session.current ? invoke<ArrayBuffer>("remote_desktop_framebuffer", { sessionId: session.current, generation }) : new ArrayBuffer(0),
@@ -158,7 +228,12 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
         setScreen((known) => known?.width === width && known.height === height ? known : { width, height });
         context.putImageData(new ImageData(pixels, areaWidth, areaHeight), x, y);
       },
-      (error) => { failure = String(error); void invoke("remote_desktop_stop", { sessionId: session.current }).catch(() => undefined); end({ kind: "failed", message: failure }); },
+      (error) => {
+        failure = String(error);
+        if (!detached) void invoke("remote_desktop_stop", { sessionId: session.current }).catch(() => undefined);
+        else callbacks.current.onNeedsMainWindow?.();
+        end({ kind: "failed", message: failure });
+      },
     );
 
     const events = new Channel<DesktopEvent>((message) => {
@@ -186,6 +261,10 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
           } else if (state === "reconnecting") {
             frames.reset();
             input.clear();
+            if (detached) {
+              callbacks.current.onNeedsMainWindow?.();
+              return;
+            }
             setPhase("reconnecting");
             tell("reconnecting");
           } else if (state === "failed" || state === "crashed") {
@@ -230,14 +309,29 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
 
     const id = `desktop-${crypto.randomUUID()}`;
     const { through } = chosen;
+    let attachSeq: number | null = null;
     void (async () => {
+      if (attachSessionId && round === 0) {
+        session.current = attachSessionId;
+        callbacks.current.onNativeTerminalId(workspaceId, attachSessionId);
+        const seq = await invoke<number>("remote_desktop_attach", { sessionId: attachSessionId, onEvent: events });
+        attachSeq = seq;
+        if (ended) return void invoke("remote_desktop_detach", { sessionId: attachSessionId, attachId: seq }).catch(() => undefined);
+        frames.refresh();
+        resize();
+        return;
+      }
       const port = through ? await callbacks.current.onOpenTunnel(id, through, { host: target.host, port: target.port }) : undefined;
-      if (ended) return;
+      if (ended) {
+        if (through) callbacks.current.onCloseTunnel(id);
+        return;
+      }
       tunnelPort.current = port;
+      if (port !== undefined) callbacks.current.onTunnelChange?.(workspaceId, { id, port });
       const size = measure();
       // A VNC server hears about the size only later.
       if (protocol === "rdp" && !chosen.fixed_size) asked = JSON.stringify(size);
-      const { sessionId } = await invoke<{ sessionId: string }>("remote_desktop_start", {
+      const { sessionId, attachId } = await invoke<{ sessionId: string; attachId: number }>("remote_desktop_start", {
         request: {
           ...target,
           ...!chosen.fixed_size && size && { width: size.width, height: size.height },
@@ -250,6 +344,7 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
         onEvent: events,
       });
       if (ended) return void invoke("remote_desktop_stop", { sessionId }).catch(() => undefined);
+      attachSeq = attachId;
       session.current = sessionId;
       callbacks.current.onNativeTerminalId(workspaceId, sessionId);
       frames.refresh();
@@ -258,6 +353,7 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
 
     const observer = new ResizeObserver(resize);
     observer.observe(place.current!);
+    const keepAlive = keepAliveRef;
     return () => {
       ended = true;
       window.clearTimeout(resizing);
@@ -265,13 +361,26 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
       frames.dispose();
       input.clear();
       keyboard.releaseAll();
-      if (session.current) void invoke("remote_desktop_stop", { sessionId: session.current }).catch(() => undefined);
+      const preserve = detached || Boolean(keepAlive?.current);
+      if (session.current) {
+        if (preserve) {
+          void invoke("remote_desktop_detach", { sessionId: session.current, attachId: attachSeq ?? undefined }).catch(() => undefined);
+        } else {
+          void invoke("remote_desktop_stop", { sessionId: session.current }).catch(() => undefined);
+        }
+      }
       session.current = null;
+      attachSeq = null;
       tunnelPort.current = undefined;
-      callbacks.current.onNativeTerminalId(workspaceId, null);
-      if (through) callbacks.current.onCloseTunnel(id);
+      if (!preserve) {
+        callbacks.current.onNativeTerminalId(workspaceId, null);
+        if (through) {
+          callbacks.current.onTunnelChange?.(workspaceId, null);
+          callbacks.current.onCloseTunnel(id);
+        }
+      }
     };
-  }, [input, keyboard, protocol, round, savedId, workspaceId]);
+  }, [attachSessionId, detached, input, keepAliveRef, keyboard, protocol, round, savedId, workspaceId]);
 
   // The keys go to the screen that just appeared, unless the user is in a field.
   useEffect(() => {
@@ -358,21 +467,42 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
     return () => surface?.removeEventListener("wheel", wheel);
   }, [wheel]);
 
-  const openOutside = () => act((async () => {
-    const { request: now, options: { trusted_certificate, keyboard_layout, view_only, through } } = wanted.current;
-    if (through && !tunnelPort.current) throw new Error(t("Connect first. The other program goes through the SSH session of this tab."));
-    await invoke("remote_desktop_system_client", { request: { ...now, trustedCertificate: trusted_certificate, keyboardLayout: keyboard_layout, viewOnly: view_only, tunnelPort: tunnelPort.current } });
-  })());
-  const sendFiles = () => act((async () => {
-    const paths = await invoke<string[]>("local_pick_upload_paths", { kind: "files" });
-    if (!paths.length || !session.current) return;
-    await invoke("remote_desktop_offer_files", { sessionId: session.current, paths });
-    onNotice(tn(paths.length, "The file is ready. Paste in a folder of the remote computer.", "{n} files are ready. Paste in a folder of the remote computer."));
-  })());
-  const saveFiles = () => act((async () => {
-    const folder = await invoke<string | null>("local_pick_folder", { title: t("Save the remote files in") });
-    if (folder && session.current) await invoke("remote_desktop_save_files", { sessionId: session.current, folder });
-  })());
+  const openOutside = () => {
+    if (detached) {
+      callbacks.current.onRequestSystemClient?.();
+      typing.current?.focus({ preventScroll: true });
+      return;
+    }
+    act((async () => {
+      const { request: now, options: { trusted_certificate, keyboard_layout, view_only, through } } = wanted.current;
+      if (through && !tunnelPort.current) throw new Error(t("Connect first. The other program goes through the SSH session of this tab."));
+      await invoke("remote_desktop_system_client", { request: { ...now, trustedCertificate: trusted_certificate, keyboardLayout: keyboard_layout, viewOnly: view_only, tunnelPort: tunnelPort.current } });
+    })());
+  };
+  const sendFiles = () => {
+    if (detached) {
+      callbacks.current.onRequestSendFiles?.();
+      typing.current?.focus({ preventScroll: true });
+      return;
+    }
+    act((async () => {
+      const paths = await invoke<string[]>("local_pick_upload_paths", { kind: "files" });
+      if (!paths.length || !session.current) return;
+      await invoke("remote_desktop_offer_files", { sessionId: session.current, paths });
+      onNotice(tn(paths.length, "The file is ready. Paste in a folder of the remote computer.", "{n} files are ready. Paste in a folder of the remote computer."));
+    })());
+  };
+  const saveFiles = () => {
+    if (detached) {
+      callbacks.current.onRequestSaveFiles?.();
+      typing.current?.focus({ preventScroll: true });
+      return;
+    }
+    act((async () => {
+      const folder = await invoke<string | null>("local_pick_folder", { title: t("Save the remote files in") });
+      if (folder && session.current) await invoke("remote_desktop_save_files", { sessionId: session.current, folder });
+    })());
+  };
   const toggleFullscreen = () => act(document.fullscreenElement ? document.exitFullscreen() : pane.current!.requestFullscreen());
 
   // A picture that almost fills the tab stays sharp: it is not stretched by a pixel or two.
@@ -410,11 +540,15 @@ export function DesktopPane({ workspaceId, savedId, request, options, sessions, 
       ]}>{remoteText !== null || remoteFiles ? <ClipboardCopy size={14} className="desktop-news" /> : <Clipboard size={14} />}</MenuButton>
       <button type="button" className="icon-button" aria-label={t("View only")} title={options.view_only ? t("View only, chosen in the session") : t("View only")} aria-pressed={viewOnly} disabled={Boolean(options.view_only)} onClick={() => { letGo(); setWatching((on) => !on); }}><Eye size={14} /></button>
       <button type="button" className="icon-button" aria-label={t("Open in the app of this computer")} title={t("Open in the app of this computer")} onClick={openOutside}><AppWindow size={14} /></button>
+      {IS_TAURI && !detached && live && onPopOut && <button type="button" className="icon-button" aria-label={t("Move to its own window")} title={t("Move to its own window")} onClick={onPopOut}><ExternalLink size={14} /></button>}
       <button type="button" className="icon-button" aria-label={fullscreen ? t("Leave full screen") : t("Full screen")} title={fullscreen ? t("Leave full screen") : t("Full screen")} onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
     </div>
     {copying && <div className="web-blocked" role="status">
       <span>{t("Saving {name}", { name: copying.name })} <small>{copying.total === null ? formatBytes(copying.done) : t("{done} of {total}", { done: formatBytes(copying.done), total: formatBytes(copying.total) })}</small></span>
-      <button type="button" className="outline-button" onClick={() => void invoke("remote_desktop_save_files", { sessionId: session.current, folder: null }).catch(() => undefined)}>{t("Cancel")}</button>
+      <button type="button" className="outline-button" onClick={() => {
+        if (detached) callbacks.current.onRequestCancelFiles?.();
+        else void invoke("remote_desktop_save_files", { sessionId: session.current, folder: null }).catch(() => undefined);
+      }}>{t("Cancel")}</button>
     </div>}
     <div className="desktop-screen" ref={place}>
       <canvas ref={canvas} hidden={!!stop || !screen} className={phase === "connected" ? undefined : "desktop-stale"} style={{ ...exact || { width: "100%", height: "100%" }, cursor: viewOnly ? "default" : cursor }}

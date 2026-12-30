@@ -2566,5 +2566,20 @@
  "Ignore case": "Groß-/Kleinschreibung ignorieren",
  "Reset to defaults": "Auf Standard zurücksetzen",
  "Operators: 'substring ^prefix suffix$ !exclude": "Operatoren: 'substring ^prefix suffix$ !exclude",
- "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Suchoptionen: {mode} · {caseMode}. Operatoren: 'substring ^prefix suffix$ !exclude"
+ "Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude": "Suchoptionen: {mode} · {caseMode}. Operatoren: 'substring ^prefix suffix$ !exclude",
+ "Return this remote desktop to the main window. The session keeps running.": "Diesen Remotedesktop ins Hauptfenster zurückholen. Die Sitzung läuft weiter.",
+ "Attaching remote desktop…": "Remotedesktop wird verbunden…",
+ "The remote desktop window could not be opened: {message}": "Das Remotedesktop-Fenster konnte nicht geöffnet werden: {message}",
+ "Bring remote desktop back to this window": "Remotedesktop in dieses Fenster zurückholen",
+ "Move remote desktop to its own window": "Remotedesktop in eigenes Fenster verschieben",
+ "Popped-out windows": "Ausgelagerte Fenster",
+ "In own window": "Im eigenen Fenster",
+ "Dock": "Andocken",
+ "Close session": "Sitzung schließen",
+ "All open sessions are in separate windows": "Alle offenen Sitzungen sind in eigenen Fenstern",
+ "Pick one to focus or bring back, or open a new tab here.": "Wählen Sie eine zum Fokussieren oder Zurückholen oder öffnen Sie hier einen neuen Tab.",
+ "{n} popped out": {
+  "one": "{n} ausgelagert",
+  "other": "{n} ausgelagert"
+ }
 }

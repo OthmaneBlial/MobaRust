@@ -14,15 +14,19 @@ use tauri::Url;
 
 #[cfg(not(target_os = "macos"))]
 use crate::external;
-use crate::remote_desktop::{RemoteDesktopConnectRequest, validate_request};
+use crate::remote_desktop::{
+    RemoteDesktopConnectRequest, authorize_remote_desktop_caller, validate_request,
+};
 
 /// The programs read the file when they start.
 const FILE_LIFETIME: Duration = Duration::from_secs(120);
 
 #[tauri::command]
 pub async fn remote_desktop_system_client(
+    window: tauri::Window,
     request: RemoteDesktopConnectRequest,
 ) -> Result<(), String> {
+    authorize_remote_desktop_caller(window.label(), None, true)?;
     validate_request(&request)?;
     let (host, port) = match request.tunnel_port {
         Some(port) => ("127.0.0.1", port),
