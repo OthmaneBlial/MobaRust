@@ -14,7 +14,7 @@ import { isMultilineTerminalPaste, shouldConfirmTerminalPaste } from "../src/ter
 import { prepareTerminalPaste, settleTerminalWrites } from "../src/terminal-input.ts";
 import { MAX_TERMINAL_TITLE_LENGTH, sanitizeTerminalTitle } from "../src/terminal-title.ts";
 import { isCurrentSessionRequest } from "../src/session-request.ts";
-import { terminalFontSizeAfterZoom } from "../src/terminal-zoom.ts";
+import { interfaceSizeAfterZoom, terminalFontSizeAfterZoom } from "../src/terminal-zoom.ts";
 import {
   fittedRemoteViewport,
   mapRemoteDesktopPoint,
@@ -397,6 +397,16 @@ assert.equal(terminalFontSizeAfterZoom(8, "decrease"), 8);
 assert.equal(terminalFontSizeAfterZoom(32, "increase"), 32);
 assert.equal(terminalFontSizeAfterZoom(24, "reset"), 13);
 assert.equal(terminalFontSizeAfterZoom(Number.NaN, "increase"), 14);
+assert.equal(interfaceSizeAfterZoom(100, "increase"), 110);
+assert.equal(interfaceSizeAfterZoom(110, "increase"), 125);
+assert.equal(interfaceSizeAfterZoom(200, "increase"), 200);
+assert.equal(interfaceSizeAfterZoom(100, "decrease"), 100);
+assert.equal(interfaceSizeAfterZoom(150, "decrease"), 125);
+assert.equal(interfaceSizeAfterZoom(120, "increase"), 125);
+assert.equal(interfaceSizeAfterZoom(120, "decrease"), 110);
+assert.equal(interfaceSizeAfterZoom(175, "reset"), 100);
+assert.equal(interfaceSizeAfterZoom(undefined, "increase"), 110);
+assert.equal(interfaceSizeAfterZoom(Number.NaN, "increase"), 110);
 assert.deepEqual(fittedRemoteViewport(1920, 1080, { left: 100, top: 50, width: 800, height: 600 }), {
   left: 100,
   top: 125,

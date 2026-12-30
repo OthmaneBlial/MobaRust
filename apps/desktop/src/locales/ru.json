@@ -2210,7 +2210,7 @@
  "In file lists": "В списках файлов",
  "Shift ↑ ↓, Space, F2, F5 copy to the other side, F6 other side": "Shift ↑ ↓, пробел, F2, F5 — скопировать на другую сторону, F6 — другая сторона",
  "Terminal text size": "Размер текста терминала",
- "{value} scroll, {value2} + / − / 0": "{value} колесо, {value2} + / − / 0",
+ "{value} scroll": "{value} колесо",
  "Previous / next prompt": "Предыдущее / следующее приглашение",
  "Open a link in the terminal": "Открыть ссылку в терминале",
  "{value} click": "{value} щелчок",

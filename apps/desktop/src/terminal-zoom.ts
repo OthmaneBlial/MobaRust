@@ -2,7 +2,24 @@ export const TERMINAL_MIN_FONT_SIZE = 8;
 export const TERMINAL_MAX_FONT_SIZE = 32;
 export const TERMINAL_DEFAULT_FONT_SIZE = 13;
 
+export const INTERFACE_SIZES = [100, 110, 125, 150, 175, 200] as const;
+export const DEFAULT_INTERFACE_SIZE = 100;
+
 export type TerminalZoomAction = "increase" | "decrease" | "reset";
+
+export function interfaceSizeAfterZoom(current: number | undefined, action: TerminalZoomAction): number {
+  const min = INTERFACE_SIZES[0];
+  const max = INTERFACE_SIZES[INTERFACE_SIZES.length - 1];
+  const bounded = typeof current === "number" && Number.isFinite(current)
+    ? Math.min(max, Math.max(min, current))
+    : DEFAULT_INTERFACE_SIZE;
+  if (action === "reset") return DEFAULT_INTERFACE_SIZE;
+  if (action === "increase") return INTERFACE_SIZES.find((size) => size > bounded) ?? max;
+  for (let index = INTERFACE_SIZES.length - 1; index >= 0; index -= 1) {
+    if (INTERFACE_SIZES[index] < bounded) return INTERFACE_SIZES[index];
+  }
+  return min;
+}
 
 export function terminalFontSizeAfterZoom(current: number, action: TerminalZoomAction): number {
   const bounded = Number.isFinite(current)
