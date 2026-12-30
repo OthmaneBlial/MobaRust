@@ -2,6 +2,8 @@
 //   node tools/windows-ui-check.mjs MOBARUST_EXE [SSH_PORT USER PRIVATE_KEY]
 // Every scenario starts the app again with an empty data folder. With the SSH arguments, the
 // key also has to be in the Windows OpenSSH agent. For disposable machines, such as CI.
+// An administrator has to open the port by policy, as in .github/workflows/quality.yml:
+// there the web view ignores the environment.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -10,10 +12,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const [program, sshPort, sshUser, sshKey] = process.argv.slice(2);
 if (!program) throw Error('Usage: node tools/windows-ui-check.mjs MOBARUST_EXE [SSH_PORT USER PRIVATE_KEY]');
-let debugPort = 9222;
+const port = 9222;
+let first = true;
 
 async function start(data) {
-  const port = debugPort++;
   const app = spawn(resolve(program), ['-p', data], {
     stdio: 'inherit',
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-allow-origins=*` },
@@ -24,7 +26,7 @@ async function start(data) {
     const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((answer) => answer.json()).catch(() => []);
     page = targets.find((target) => target.type === 'page' && target.url.includes('tauri.localhost'));
   }
-  if (!page) throw Error('The web view did not open.');
+  if (!page) throw Error(`The web view did not open its debugging port ${port}.`);
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((done, failed) => { socket.onopen = done; socket.onerror = () => failed(Error('No debugging connection.')); });
   const waiting = new Map();
@@ -76,7 +78,7 @@ async function start(data) {
   await until('the main window', 'Boolean(document.querySelector(".topbar-command"))', 40);
   await sleep(1000);
   if (await run('Boolean(document.querySelector(".tips-dialog"))')) await click('Close tips');
-  return { run, until, click, press, fill, choose, command, crashed, stop: () => { socket.close(); spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f']); } };
+  return { run, until, click, press, fill, choose, command, crashed, stop: () => { socket.close(); spawnSync('taskkill', ['/pid', String(app.pid), '/t', '/f']); return sleep(3000); } };
 }
 
 const signIn = (method) => async (ui) => {
@@ -129,7 +131,8 @@ for (const [name, scenario] of Object.entries(scenarios)) {
   let ui;
   try {
     ui = await start(data);
-    if (debugPort === 9223) console.log(await ui.run('`${navigator.userAgent}\\nscrollIntoView() returns ${Object.prototype.toString.call(document.body.scrollIntoView({ block: "nearest" }))}`'));
+    if (first) console.log(await ui.run('`${navigator.userAgent}\\nscrollIntoView() returns ${Object.prototype.toString.call(document.body.scrollIntoView({ block: "nearest" }))}`'));
+    first = false;
     await scenario(ui);
     await sleep(1000);
     if (await ui.crashed()) throw Error('The interface crashed.');
@@ -140,7 +143,7 @@ for (const [name, scenario] of Object.entries(scenarios)) {
     const report = join(data, 'crash-report.txt');
     if (existsSync(report)) console.log(readFileSync(report, 'utf8'));
   } finally {
-    ui?.stop();
+    await ui?.stop();
   }
 }
 process.exit(failed ? 1 : 0);

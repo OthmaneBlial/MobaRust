@@ -107,7 +107,11 @@ jobs:
           & "$env:SystemRoot\System32\OpenSSH\ssh-add.exe" $key
           if ($LASTEXITCODE) { exit 1 }
       - name: Terminals, palette, history, SSH and SFTP in the app
-        run: node tools/windows-ui-check.mjs target/debug/mobarust.exe 22 $env:USERNAME "$env:RUNNER_TEMP\ui-check-key"
+        run: |
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force $policy | Out-Null
+          Set-ItemProperty $policy -Name 'mobarust.exe' -Value '--remote-debugging-port=9222 --remote-allow-origins=*'
+          node tools/windows-ui-check.mjs target/debug/mobarust.exe 22 $env:USERNAME "$env:RUNNER_TEMP\ui-check-key"
 
 # Experimental helpers, fuzzing, installers, signing and GUI/hardware testing
 # remain separate gates. This workflow never creates a release.
