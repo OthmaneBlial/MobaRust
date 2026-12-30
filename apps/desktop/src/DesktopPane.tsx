@@ -51,6 +51,7 @@ export function DesktopPane({
   onOpenTunnel,
   onCloseTunnel,
   onTunnelChange,
+  tunnelOf,
   onStatusChange,
   onNativeTerminalId,
   onLearned,
@@ -77,6 +78,8 @@ export function DesktopPane({
   onOpenTunnel: (id: string, session: string, target: { host: string; port: number }) => Promise<number>;
   onCloseTunnel: (id: string) => void;
   onTunnelChange?: (workspaceId: string, tunnel: { id: string; port: number } | null) => void;
+  /** The tunnel a session that comes back from its own window already uses. */
+  tunnelOf?: (workspaceId: string) => { id: string; port: number } | undefined;
   onStatusChange: (workspaceId: string, status: TerminalStatus) => void;
   onNativeTerminalId: (workspaceId: string, terminalId: string | null) => void;
   /** What the user answered while it connected: a certificate, a user name, a way. */
@@ -123,6 +126,7 @@ export function DesktopPane({
     onOpenTunnel,
     onCloseTunnel,
     onTunnelChange,
+    tunnelOf,
     onStatusChange,
     onNativeTerminalId,
     onLearned,
@@ -138,6 +142,7 @@ export function DesktopPane({
       onOpenTunnel,
       onCloseTunnel,
       onTunnelChange,
+      tunnelOf,
       onStatusChange,
       onNativeTerminalId,
       onLearned,
@@ -158,12 +163,14 @@ export function DesktopPane({
 
   /** Remembers an answer in the tab and its saved session, and connects again. */
   const again = useCallback((change: { request?: Partial<RemoteDesktopConnectRequest>; options?: Partial<DesktopOptions> } = {}, learned = true) => {
+    // Only the main window may start a session.
+    if (detached) return void callbacks.current.onNeedsMainWindow?.();
     const next = { request: { ...wanted.current.request, ...change.request }, options: { ...wanted.current.options, ...change.options } };
     wanted.current = next;
     if (learned && (change.request || change.options)) callbacks.current.onLearned(workspaceId, next.request, next.options);
     setStop(null);
     setRound((count) => count + 1);
-  }, [workspaceId]);
+  }, [detached, workspaceId]);
 
   useEffect(() => {
     if (!IS_TAURI) return;
@@ -307,12 +314,15 @@ export function DesktopPane({
       }
     });
 
-    const id = `desktop-${crypto.randomUUID()}`;
+    const returning = attachSessionId !== undefined && round === 0;
+    const kept = returning ? callbacks.current.tunnelOf?.(workspaceId) : undefined;
+    const id = kept?.id ?? `desktop-${crypto.randomUUID()}`;
     const { through } = chosen;
     let attachSeq: number | null = null;
     void (async () => {
-      if (attachSessionId && round === 0) {
+      if (returning) {
         session.current = attachSessionId;
+        tunnelPort.current = kept?.port;
         callbacks.current.onNativeTerminalId(workspaceId, attachSessionId);
         const seq = await invoke<number>("remote_desktop_attach", { sessionId: attachSessionId, onEvent: events });
         attachSeq = seq;
@@ -361,7 +371,8 @@ export function DesktopPane({
       frames.dispose();
       input.clear();
       keyboard.releaseAll();
-      const preserve = detached || Boolean(keepAlive?.current);
+      // React's development mode mounts twice; a session that is still coming back must survive that.
+      const preserve = detached || Boolean(keepAlive?.current) || (returning && attachSeq === null);
       if (session.current) {
         if (preserve) {
           void invoke("remote_desktop_detach", { sessionId: session.current, attachId: attachSeq ?? undefined }).catch(() => undefined);

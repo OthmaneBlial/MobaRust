@@ -350,7 +350,10 @@ impl EventSink {
     }
 
     fn replace(&self, channel: Channel, owner_label: String) -> u64 {
-        let mut guard = self.inner.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let seq = guard.next_seq;
         guard.next_seq = guard.next_seq.wrapping_add(1).max(1);
         guard.active = Some(ActiveEventSink {
@@ -362,7 +365,10 @@ impl EventSink {
     }
 
     fn detach_if_owner(&self, owner_label: &str, attach_id: Option<u64>) -> bool {
-        let mut guard = self.inner.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let matches = guard.active.as_ref().is_some_and(|active| {
             active.owner_label == owner_label
                 && attach_id.is_none_or(|expected| active.seq == expected)
@@ -506,7 +512,10 @@ impl RemoteDesktopManager {
         let mut payload = serde_json::to_value(&message)
             .map_err(|error| format!("failed to encode detached desktop message: {error}"))?;
         if let Some(object) = payload.as_object_mut() {
-            object.insert("sessionId".into(), serde_json::Value::String(session_id.into()));
+            object.insert(
+                "sessionId".into(),
+                serde_json::Value::String(session_id.into()),
+            );
         }
         channel
             .send(InvokeResponseBody::Json(payload.to_string()))
@@ -727,7 +736,9 @@ impl RemoteDesktopManager {
         let capabilities = session.capabilities.lock().await.clone();
         let snapshot = session.snapshot.lock().await.clone();
         let full_frame = session.framebuffer.lock().await.request_full();
-        let attach_id = session.events.replace(events.clone(), owner_label.to_owned());
+        let attach_id = session
+            .events
+            .replace(events.clone(), owner_label.to_owned());
 
         let mut replay = Vec::new();
         if let Some(capabilities) = capabilities {
@@ -1261,7 +1272,9 @@ async fn read_helper_events(
             let notify = {
                 let mut pending = framebuffer.lock().await;
                 if events.current().is_some() {
-                    pending.draw(width, height, area, &pixels).then_some(pending.generation)
+                    pending
+                        .draw(width, height, area, &pixels)
+                        .then_some(pending.generation)
                 } else {
                     pending.draw(width, height, area, &pixels);
                     pending.notified = false;
@@ -2588,8 +2601,12 @@ mod tests {
                 .is_err()
         );
         assert!(
-            super::authorize_remote_desktop_caller("desktop-detached-not-a-uuid", Some("not-a-uuid"), false)
-                .is_err()
+            super::authorize_remote_desktop_caller(
+                "desktop-detached-not-a-uuid",
+                Some("not-a-uuid"),
+                false
+            )
+            .is_err()
         );
     }
 
@@ -2619,7 +2636,10 @@ mod tests {
         };
         assert!(super::validate_detached_message(&ok).is_ok());
         assert!(super::validate_detached_message(&too_large).is_err());
-        assert!(super::validate_detached_message(&super::DetachedDesktopClientMessage::CancelFiles).is_ok());
+        assert!(
+            super::validate_detached_message(&super::DetachedDesktopClientMessage::CancelFiles)
+                .is_ok()
+        );
     }
 
     #[test]
@@ -2630,7 +2650,10 @@ mod tests {
         assert_eq!(seq1, 1);
 
         // Stale detach from wrong window is ignored.
-        assert!(!sink.detach_if_owner("desktop-detached-11111111-2222-3333-4444-555555555555", Some(seq1)));
+        assert!(!sink.detach_if_owner(
+            "desktop-detached-11111111-2222-3333-4444-555555555555",
+            Some(seq1)
+        ));
         assert!(sink.current().is_some());
 
         // New window attaches and takes ownership.
@@ -2661,7 +2684,12 @@ mod tests {
         assert!(pending.draw(
             4,
             2,
-            Area { x: 1, y: 0, width: 1, height: 1 },
+            Area {
+                x: 1,
+                y: 0,
+                width: 1,
+                height: 1
+            },
             &[10, 20, 30, 255],
         ));
         // Initial resize marks the entire framebuffer dirty.
@@ -2671,7 +2699,12 @@ mod tests {
         assert!(pending.draw(
             4,
             2,
-            Area { x: 2, y: 1, width: 1, height: 1 },
+            Area {
+                x: 2,
+                y: 1,
+                width: 1,
+                height: 1
+            },
             &[40, 50, 60, 255],
         ));
         let partial = pending.take(initial_generation).unwrap();
