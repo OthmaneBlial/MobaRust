@@ -19,6 +19,7 @@ credential vault.
 | Split down | `Mod+Shift+ArrowDown` |
 | Focus pane | `Mod+1` |
 | Search terminal | `Mod+F` |
+| Search sessions | `Mod+Shift+S`, or another free key when a saved setting already uses it |
 | Toggle sidebar | `Mod+Shift+B` |
 | Open macros | `Mod+Shift+M` |
 | Disable broadcast | `Escape` |

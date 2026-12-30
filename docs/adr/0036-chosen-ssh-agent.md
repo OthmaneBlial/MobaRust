@@ -45,3 +45,13 @@ open. The status bar of the terminal shows it.
   certain hosts. With **Require session binding**, an agent that refuses gets no request.
 - A server uses at most 16 agent connections at the same time.
 - `ForwardAgent` in an imported OpenSSH file stays off and is listed in the report.
+
+## Default agent on Windows
+
+Added on 2026-12-30, after pull request 13. Without a chosen agent, a session on Windows
+tries these in order: the pipe in `SSH_AUTH_SOCK`, the pipe of the OpenSSH agent service,
+Pageant. Before, only Pageant was used, so keys in the OpenSSH agent were never offered.
+
+- An agent that does not answer or holds no key does not hide the next one.
+- Sign-in goes on with the next agent when the server accepts no key of the first.
+- The list of agent keys and agent forwarding use the first agent that holds a key.

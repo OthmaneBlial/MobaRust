@@ -47,19 +47,21 @@ The [fuzzing guide](docs/testing/fuzzing.md) and [benchmark guide](benchmarks/RE
 describe the existing isolated tools.
 
 `cargo xtask check-rust` runs just workspace formatting, helper staging,
-tests, and Clippy. GitHub Quality and installer workflows are disabled at the
-maintainer's request. Quality has no push/PR triggers; use the local commands
-above. The preserved [Quality recipe](.github/workflows/quality.yml) combines
-frontend/release-asset checks with native Ubuntu, macOS, and Windows checks
-if explicitly re-enabled for future manual validation.
+tests, and Clippy. GitHub Quality has no push/PR triggers: the maintainer starts
+it by hand, and the local commands above come first. The
+[Quality recipe](.github/workflows/quality.yml) combines
+frontend/release-asset checks with native Ubuntu, macOS, and Windows checks.
+Its `windows-ui` job drives the real app in the WebView2 of the Windows runner
+with `tools/windows-ui-check.mjs`: palette, local terminals, history, search,
+and SSH with a key, an agent and an edited host against the OpenSSH of the runner.
 The Linux recipe installs zsh and fish; Unix PTY checks
 record each installed shell's version and explicitly report missing variants.
 PowerShell and cmd each perform three consecutive ConPTY round trips; every
 startup must pass, with no retry after a failure.
 Successful test output is retained so optional fixture skip messages
 remain visible in CI logs. The full local command additionally checks
-experimental helpers and fuzz targets. CI fixtures do not establish GUI, hardware, installer, or
-external-server interoperability. Quality never publishes installers.
+experimental helpers and fuzz targets. CI fixtures do not establish hardware, installer, or
+external-server interoperability, nor the GUI outside the `windows-ui` steps. Quality never publishes installers.
 
 The [Windows GNU compile/link receipt](docs/testing/windows-cross-check.md) records
 current source checks from macOS, the cross-tool prerequisites and isolation
