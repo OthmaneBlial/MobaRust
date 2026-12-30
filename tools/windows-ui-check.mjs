@@ -91,6 +91,12 @@ const signIn = (method, before) => async (ui) => {
   if (method === 'agentSocket') await ui.fill('Agent pipe', '\\\\.\\pipe\\openssh-ssh-agent');
   if (before) await before(ui); else await ui.click('Connect SSH');
   await ui.click('Trust and connect');
+  if (method === 'agentSocket') {
+    // The agent of Windows does not know session binding: MobaRust stops, and goes on only when it is turned off.
+    await ui.until('the refused binding', 'document.querySelector("dialog[open]")?.textContent.includes("refused to bind")');
+    await ui.run('[...document.querySelectorAll("dialog[open] label")].find((label) => label.textContent.includes("Require session binding")).querySelector("input").click()');
+    await ui.click('Connect SSH');
+  }
   await ui.until('a second connected tab', '!document.querySelector("dialog[open]") && document.querySelectorAll(".terminal-tab-dot-connected").length === 2');
   await ui.command('ssh-check-ok');
 };
