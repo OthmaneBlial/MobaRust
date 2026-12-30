@@ -273,10 +273,16 @@ mod tests {
 
     #[test]
     fn a_relative_path_entry_is_never_searched() {
-        let paths = candidates(LocalShell::Bash, false, |name| {
-            (name == "PATH").then(|| std::env::join_paths(["", ".", "bin", "/usr/bin"]).unwrap())
+        let windows = cfg!(target_os = "windows");
+        let (folder, file) = if windows {
+            (r"C:\tools", "pwsh.exe")
+        } else {
+            ("/usr/bin", "pwsh")
+        };
+        let paths = candidates(LocalShell::Pwsh, windows, |name| {
+            (name == "PATH").then(|| std::env::join_paths(["", ".", "bin", folder]).unwrap())
         });
-        assert_eq!(paths[0], Path::new("/usr/bin/bash"));
+        assert_eq!(paths[0], Path::new(folder).join(file));
         assert!(paths.iter().all(|path| path.is_absolute()));
     }
 
