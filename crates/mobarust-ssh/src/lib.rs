@@ -3370,32 +3370,44 @@ fn windows_default_agent_pipes(env_sock: Option<&str>) -> Vec<String> {
     pipes
 }
 
+/// The agents of Windows in the order they are asked: the pipe in `SSH_AUTH_SOCK`, the
+/// OpenSSH service, then Pageant.
 #[cfg(windows)]
-async fn connect_default_agent() -> Result<DynAgent, russh::keys::Error> {
+async fn windows_default_agents() -> Result<Vec<DynAgent>, russh::keys::Error> {
     use russh::keys::agent::client::AgentClient;
     let env_sock = std::env::var("SSH_AUTH_SOCK").ok();
-    let mut last_error = None;
+    let mut agents = Vec::new();
     for pipe in windows_default_agent_pipes(env_sock.as_deref()) {
-        match tokio::time::timeout(
-            AGENT_CONNECT_TIMEOUT,
-            AgentClient::connect_named_pipe(&pipe),
-        )
-        .await
-        {
-            Ok(Ok(agent)) => return Ok(agent.dynamic()),
-            Ok(Err(error)) => last_error = Some(error),
-            Err(_) => {
-                last_error = Some(russh::keys::Error::IO(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    format!("timed out connecting to SSH agent pipe {pipe}"),
-                )));
-            }
+        let connecting = AgentClient::connect_named_pipe(&pipe);
+        if let Ok(Ok(agent)) = tokio::time::timeout(AGENT_CONNECT_TIMEOUT, connecting).await {
+            agents.push(agent.dynamic());
         }
     }
-    AgentClient::connect_pageant()
+    match AgentClient::connect_pageant().await {
+        Ok(agent) => agents.push(agent.dynamic()),
+        Err(error) if agents.is_empty() => return Err(error),
+        Err(_) => {}
+    }
+    Ok(agents)
+}
+
+/// The first agent that holds a key, so that an empty one does not hide the next.
+#[cfg(any(windows, test))]
+async fn first_agent_with_keys(mut agents: Vec<DynAgent>) -> Option<DynAgent> {
+    for index in 0..agents.len() {
+        let keys = agents[index].request_identities().await;
+        if keys.is_ok_and(|keys| !keys.is_empty()) {
+            return Some(agents.swap_remove(index));
+        }
+    }
+    (!agents.is_empty()).then(|| agents.swap_remove(0))
+}
+
+#[cfg(windows)]
+async fn connect_default_agent() -> Result<DynAgent, russh::keys::Error> {
+    first_agent_with_keys(windows_default_agents().await?)
         .await
-        .map(AgentClient::dynamic)
-        .map_err(|pageant_error| last_error.unwrap_or(pageant_error))
+        .ok_or(russh::keys::Error::AgentFailure)
 }
 
 #[cfg(unix)]
@@ -3410,62 +3422,23 @@ async fn authenticate_with_default_agent(
     username: String,
 ) -> Result<client::AuthResult, SshError> {
     #[cfg(unix)]
-    {
-        let agent = connect_default_agent()
-            .await
-            .map_err(|error| SshError::Agent(error.to_string()))?;
-        authenticate_with_agent(handle, username, agent).await
-    }
+    let agents = connect_default_agent().await.map(|agent| vec![agent]);
     #[cfg(windows)]
-    {
-        use russh::keys::agent::client::AgentClient;
-        let env_sock = std::env::var("SSH_AUTH_SOCK").ok();
-        let mut errors = Vec::new();
-        let mut saw_rejection = false;
+    let agents = windows_default_agents().await;
 
-        for pipe in windows_default_agent_pipes(env_sock.as_deref()) {
-            let agent = match tokio::time::timeout(
-                AGENT_CONNECT_TIMEOUT,
-                AgentClient::connect_named_pipe(&pipe),
-            )
-            .await
-            {
-                Ok(Ok(agent)) => agent.dynamic(),
-                Ok(Err(error)) => {
-                    errors.push(format!("{pipe}: {error}"));
-                    continue;
+    let mut failure = None;
+    for agent in agents.map_err(|error| SshError::Agent(error.to_string()))? {
+        match authenticate_with_agent(handle, username.clone(), agent).await {
+            Ok(result) => return Ok(result),
+            // A broken agent, or one without the right key, must not hide the next.
+            Err(error) => {
+                if failure.is_none() || matches!(error, SshError::AuthenticationRejected) {
+                    failure = Some(error);
                 }
-                Err(_) => {
-                    errors.push(format!("{pipe}: timed out"));
-                    continue;
-                }
-            };
-            match authenticate_with_agent(handle, username.clone(), agent).await {
-                Ok(auth) => return Ok(auth),
-                Err(SshError::AuthenticationRejected) => {
-                    saw_rejection = true;
-                }
-                Err(error) => return Err(error),
             }
         }
-
-        match AgentClient::connect_pageant().await {
-            Ok(agent) => match authenticate_with_agent(handle, username, agent.dynamic()).await {
-                Ok(auth) => return Ok(auth),
-                Err(SshError::AuthenticationRejected) => {
-                    saw_rejection = true;
-                }
-                Err(error) => return Err(error),
-            },
-            Err(error) => errors.push(format!("pageant: {error}")),
-        }
-
-        if saw_rejection {
-            Err(SshError::AuthenticationRejected)
-        } else {
-            Err(SshError::Agent(errors.join("; ")))
-        }
     }
+    Err(failure.unwrap_or(SshError::AuthenticationRejected))
 }
 
 async fn connect_agent_socket(path: &str) -> Result<DynAgent, russh::keys::Error> {
@@ -6279,6 +6252,46 @@ mod tests {
             windows_default_agent_pipes(Some(r"\\.\PIPE\OPENSSH-SSH-AGENT")),
             vec![r"\\.\PIPE\OPENSSH-SSH-AGENT".to_owned()]
         );
+    }
+
+    #[tokio::test]
+    async fn an_empty_agent_does_not_hide_the_next_one() {
+        use russh::keys::{
+            PrivateKey, agent::client::AgentClient, ssh_key::private::Ed25519Keypair,
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let key = PrivateKey::from(Ed25519Keypair::from_seed(&[7; 32]));
+        let blob = key.public_key().to_bytes().unwrap();
+        let field = |bytes: &[u8]| [&(bytes.len() as u32).to_be_bytes(), bytes].concat();
+        // SSH_AGENT_IDENTITIES_ANSWER: the number of keys, then each key and its comment.
+        let empty = [&[12][..], &0u32.to_be_bytes()].concat();
+        let full = [
+            &[12][..],
+            &1u32.to_be_bytes(),
+            &field(&blob),
+            &field(b"lab"),
+        ]
+        .concat();
+
+        let agent = |answer: Vec<u8>| {
+            let (client, mut server) = tokio::io::duplex(4096);
+            tokio::spawn(async move {
+                let mut request = [0; 5];
+                while server.read_exact(&mut request).await.is_ok() {
+                    server.write_all(&field(&answer)).await.unwrap();
+                }
+            });
+            AgentClient::connect(client).dynamic()
+        };
+
+        let agents = vec![agent(empty.clone()), agent(full)];
+        let mut chosen = first_agent_with_keys(agents).await.unwrap();
+        assert_eq!(chosen.request_identities().await.unwrap().len(), 1);
+
+        let mut chosen = first_agent_with_keys(vec![agent(empty)]).await.unwrap();
+        assert!(chosen.request_identities().await.unwrap().is_empty());
+        assert!(first_agent_with_keys(Vec::new()).await.is_none());
     }
 
     fn accepted_fingerprint(policy: &HostKeyPolicy, fingerprint: &str) -> Option<bool> {
