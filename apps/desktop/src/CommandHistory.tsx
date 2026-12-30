@@ -14,7 +14,7 @@ export function CommandHistory({ onPaste, onClose }: { onPaste: (text: string) =
   const shown = commands.filter(({ text, where }) => words.every((word) => `${text} ${where}`.toLowerCase().includes(word)));
   const current = Math.max(0, Math.min(active, shown.length - 1));
 
-  useEffect(() => document.getElementById(`past-command-${current}`)?.scrollIntoView({ block: "nearest" }), [current]);
+  useEffect(() => { document.getElementById(`past-command-${current}`)?.scrollIntoView({ block: "nearest" }); }, [current]);
 
   const choose = (index: number) => { if (shown[index]) { onClose(); onPaste(shown[index].text); } };
   const onKeyDown = (event: KeyboardEvent) => {

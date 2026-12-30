@@ -839,7 +839,7 @@ function App() {
     setTerminalTabs((tabs) => tabs.map((item) => item.id === id && !item.detached ? { ...item, detached: { cols: terminal.cols, rows: terminal.rows } } : item));
   }, []);
 
-  useEffect(() => document.querySelector(".terminal-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [selectedTerminalId]);
+  useEffect(() => { document.querySelector(".terminal-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [selectedTerminalId]);
 
   const toggleDetached = (id: string) => {
     if (terminalTabsRef.current.some((terminal) => terminal.id === id && terminal.detached)) detachedWindowsRef.current?.close(id);
@@ -4823,7 +4823,7 @@ function CommandPalette({ keyboard, onClose, onNewTerminal, onNewShell, onNewWsl
   const commands = matches.slice(0, PALETTE_ROWS);
 
   useEffect(() => setActiveIndex(0), [query]);
-  useEffect(() => document.getElementById(`command-${activeIndex}`)?.scrollIntoView({ block: "nearest" }), [activeIndex]);
+  useEffect(() => { document.getElementById(`command-${activeIndex}`)?.scrollIntoView({ block: "nearest" }); }, [activeIndex]);
 
   const execute = (index: number) => {
     const action = commands[index];
