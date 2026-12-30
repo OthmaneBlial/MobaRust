@@ -13,17 +13,24 @@ const fieldsOf = (item) => [item.name, item.detail, item.folder, item.type, ...i
 
 assert.deepEqual(filterAndRankByFuzzy(sample, "   ", haystack), sample);
 
-// Default mode is whole-word: no letter-skipping and no mid-word hits.
-assert.equal(fuzzyScore("ai", "jj-prod-ai-linux-03-ec2") !== null, true);
-assert.equal(fuzzyScore("ai", "audit"), null);
-assert.equal(fuzzyScore("ai", "admin"), null);
-assert.equal(fuzzyScore("ai", "main"), null);
-assert.equal(fuzzyScore("ai", "email"), null);
-assert.notEqual(fuzzyScore("prod", "[prod] JJTimesheets-3"), null);
-assert.notEqual(fuzzyScore("new", "[NEW] JJSFTP"), null);
-assert.notEqual(fuzzyScore("kotlyar", "localhost\\kotlyar"), null);
-assert.equal(fuzzyScore("sheet", "jj-timesheets-01-ec2"), null);
+// Whole-word mode: no letter-skipping and no mid-word hits.
+assert.equal(fuzzyScore("ai", "jj-prod-ai-linux-03-ec2", { mode: "word" }) !== null, true);
+assert.equal(fuzzyScore("ai", "audit", { mode: "word" }), null);
+assert.equal(fuzzyScore("ai", "admin", { mode: "word" }), null);
+assert.equal(fuzzyScore("ai", "main", { mode: "word" }), null);
+assert.equal(fuzzyScore("ai", "email", { mode: "word" }), null);
+assert.notEqual(fuzzyScore("prod", "[prod] JJTimesheets-3", { mode: "word" }), null);
+assert.notEqual(fuzzyScore("new", "[NEW] JJSFTP", { mode: "word" }), null);
+assert.notEqual(fuzzyScore("kotlyar", "localhost\\kotlyar", { mode: "word" }), null);
+assert.equal(fuzzyScore("sheet", "jj-timesheets-01-ec2", { mode: "word" }), null);
 assert.notEqual(fuzzyScore("'sheet", "jj-timesheets-01-ec2"), null);
+
+// By default a term is found as soon as a part of it is typed, also in names and addresses.
+assert.notEqual(fuzzyScore("sheet", "jj-timesheets-01-ec2"), null);
+assert.notEqual(fuzzyScore("produ", "web-production"), null);
+assert.notEqual(fuzzyScore("backup-s", "backup-server"), null);
+assert.notEqual(fuzzyScore("10.0.0.1", "deploy@10.0.0.12"), null);
+assert.equal(fuzzyScore("ai", "admin"), null);
 
 // Substring mode broadens bare terms to contiguous substrings without letter-skipping.
 assert.notEqual(fuzzyScore("sheet", "jj-timesheets-01-ec2", { mode: "substring" }), null);
@@ -36,7 +43,7 @@ const k33 = filterAndRankByFuzzy(sample, "k33 lw", haystack, { mode: "fuzzy" });
 assert.deepEqual(k33.map((x) => x.name), ["K-33 (op) (lightwhale)"]);
 assert.deepEqual(filterAndRankByFuzzy(sample, "k33 lw", haystack), []);
 
-// Negation excludes matching items (whole-word by default, fuzzy in fuzzy mode).
+// Negation excludes matching items (contained text by default, fuzzy in fuzzy mode).
 const no25 = filterAndRankByFuzzy(sample, "lightwhale !25", haystack);
 assert.deepEqual(no25.map((x) => x.name), ["K-33 (op) (lightwhale)"]);
 const lwMatches = filterAndRankByFuzzy(sample, "lw !25", haystack, { mode: "fuzzy" });
@@ -66,8 +73,8 @@ assert.equal(fuzzyScore("GARCI", "jj-garci-prod", { matchCase: true }), null);
 assert.equal(fuzzyScore("garci", "jj-GARCI-prod", { matchCase: true }), null);
 assert.notEqual(fuzzyScore("GARCI", "jj-GARCI-prod", { matchCase: true }), null);
 
-// Multi-select modes combine with OR; empty array falls back to default whole-word.
-assert.equal(fuzzyScore("sheet", "jj-timesheets-01-ec2", { modes: [] }), null);
+// Multi-select modes combine with OR; an empty array falls back to contained text.
+assert.notEqual(fuzzyScore("sheet", "jj-timesheets-01-ec2", { modes: [] }), null);
 assert.notEqual(fuzzyScore("ai", "jj-prod-ai-linux-03-ec2", { modes: [] }), null);
 assert.notEqual(fuzzyScore("sheet", "jj-timesheets-01-ec2", { modes: ["word", "substring"] }), null);
 const wordOverSub = filterAndRankByFuzzy(

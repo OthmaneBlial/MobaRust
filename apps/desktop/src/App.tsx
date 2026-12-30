@@ -4027,17 +4027,19 @@ function App() {
 
   // Typing stays instant: the list catches up with the deferred query.
   const deferredSearch = useDeferredValue(search);
-  const searching = deferredSearch.trim().length > 0;
+  // Only a fuzzy search needs the best match first; the others keep the folders and their order.
+  const rankedSearch = deferredSearch.trim().length > 0 && searchModes.includes("fuzzy");
   const filteredSessions = useMemo(() => {
     const base = sessionRows.filter((session) => (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null));
-    if (searching) {
-      return filterAndRankByFuzzyFields(base, deferredSearch, (session) => ({
-        exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
-        fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
-      }), { modes: searchModes, matchCase: searchMatchCase });
-    }
-    return recentOnly ? base.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(base, sessionOrder);
-  }, [deferredSearch, favoritesOnly, recentOnly, searchMatchCase, searchModes, searching, sessionOrder, sessionRows]);
+    const found = filterAndRankByFuzzyFields(base, deferredSearch, (session) => ({
+      exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
+      fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
+    }), { modes: searchModes, matchCase: searchMatchCase });
+    if (rankedSearch) return found;
+    const kept = new Set(found);
+    const matching = base.filter((session) => kept.has(session));
+    return recentOnly ? matching.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(matching, sessionOrder);
+  }, [deferredSearch, favoritesOnly, rankedSearch, recentOnly, searchMatchCase, searchModes, sessionOrder, sessionRows]);
   const configRows = useMemo(() => favoritesOnly || recentOnly ? [] : filterAndRankByFuzzyFields(configSessions.map(toSessionListItem), deferredSearch, (row) => ({
     exact: [row.name, row.detail],
     fuzzy: [row.name, ...detailSearchSegments(row.detail)],
@@ -4078,7 +4080,7 @@ function App() {
             {(remoteSessionCount > 0 || shownFolders.length > 0) && <div className="folder-heading muted-folder"><ChevronDown size={13} /> {t("Servers")} <span>{remoteSessionCount}</span></div>}
             {(() => {
               const remoteRows = filteredSessions.filter((session) => session.type === "SSH" || session.type === "FTP" || session.type === "WEB" || session.type === "TELNET" || session.type === "SERIAL" || session.type === "RDP" || session.type === "VNC");
-              if (searching) {
+              if (rankedSearch) {
                 const items: VirtualItem[] = remoteRows.map((session) => ({ key: `session:${session.id ?? session.name}`, height: SESSION_ITEM_HEIGHT, depth: 0, node: rowOf(session) }));
                 for (const row of configRows) {
                   const session = configSessions.find(({ id }) => id === row.id)!;
@@ -4141,7 +4143,7 @@ function App() {
               </>;
             })()}
     </>;
-  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, folderOrder, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, search, searching, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
+  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, folderOrder, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, rankedSearch, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const tunnelTab = activeTerminal?.remoteProtocol === "ssh" && remoteSessionId ? { terminalId: remoteSessionId, label: activeTerminal.label, connected: terminalStatus === "connected", session: savedSessions.find(({ id }) => id === activeTerminal.savedId) } : null;
   // The proxy of a web page belongs to its tab.
@@ -4338,9 +4340,9 @@ function App() {
             <input ref={sessionSearchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} aria-label={t("Search sessions")} title={t("Operators: 'substring ^prefix suffix$ !exclude")} />
             <div className="search-mode-toggles">
               {search && <button type="button" className="search-mode-button" onClick={() => { setSearch(""); sessionSearchRef.current?.focus(); }} aria-label={t("Clear search")} title={t("Clear search")}><X size={12} /></button>}
-              <span className="search-options-wrap" data-modified={searchMatchCase || searchModes.some((mode) => mode !== "word") || undefined} title={t("Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude", {
+              <span className="search-options-wrap" data-modified={searchMatchCase || searchModes.some((mode) => mode !== "substring") || undefined} title={t("Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude", {
                 mode: searchModes.length === 0
-                  ? t("Whole word")
+                  ? t("Contains text")
                   : searchModes.map((mode) => mode === "word" ? t("Whole word") : mode === "substring" ? t("Contains text") : t("Fuzzy match")).join(" + "),
                 caseMode: searchMatchCase ? t("Match case") : t("Ignore case"),
               })}>
@@ -4393,7 +4395,7 @@ function App() {
             {sessionTree}
             {!sessionListError && filteredSessions.length === 0 && (search || favoritesOnly || recentOnly) && <div className="empty-search">
               <span>{t("No matching sessions")}</span>
-              {search.trim().length > 0 && !searchModes.includes("substring") && !searchModes.includes("fuzzy") && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchModes((current) => current.includes("substring") ? current : [...current, "substring"])}>{t("Search partial words")}</button>}
+              {search.trim().length > 0 && searchModes.length === 1 && searchModes[0] === "word" && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchModes((current) => current.includes("substring") ? current : [...current, "substring"])}>{t("Search partial words")}</button>}
               {search.trim().length > 0 && searchMatchCase && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchMatchCase(false)}>{t("Ignore case")}</button>}
             </div>}
             {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.every((session) => session.protocol === "LOCAL") && !search && !favoritesOnly && !recentOnly && <div className="first-run">

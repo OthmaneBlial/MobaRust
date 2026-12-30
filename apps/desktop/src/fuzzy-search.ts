@@ -2,7 +2,7 @@
  * fzf-style extended fuzzy matcher for session search.
  *
  * Supported query syntax (space-separated AND terms):
- * - `foo`      bounded fuzzy subsequence match (prefers contiguous exact matches)
+ * - `foo`      matches in the chosen modes; without one, any text that contains it
  * - `'foo`     exact substring match
  * - `^foo`     prefix match (start of text or start of a field/word)
  * - `foo$`     suffix match (end of text or end of a field/word)
@@ -19,9 +19,9 @@ const MAX_SAME_WORD_GAP = 5;
 export type SearchMode = "word" | "substring" | "fuzzy";
 
 export type FuzzySearchOptions = {
-  /** Matching mode for bare terms (defaults to `"word"`). */
+  /** Matching mode for bare terms (defaults to `"substring"`, so that results appear while typing). */
   mode?: SearchMode;
-  /** Multiple active matching modes combined with OR; when empty or omitted, falls back to `mode ?? "word"`. */
+  /** Multiple active matching modes combined with OR; when empty or omitted, falls back to `mode ?? "substring"`. */
   modes?: SearchMode[];
   /** `true` enforces case-sensitive matching, `false` ignores case, `undefined` uses smart case. */
   matchCase?: boolean;
@@ -309,7 +309,7 @@ export function fuzzyScoreFields(
   const rawTerms = query.trim().split(/\s+/).filter(Boolean);
   if (rawTerms.length === 0) return 0;
 
-  const activeModes: SearchMode[] = options?.modes?.length ? options.modes : [options?.mode ?? "word"];
+  const activeModes: SearchMode[] = options?.modes?.length ? options.modes : [options?.mode ?? "substring"];
   const exactFields = Array.isArray(fields) ? fields : fields.exact;
   const fuzzyFields = Array.isArray(fields) ? fields : (fields.fuzzy ?? fields.exact);
   const lowerExactFields = exactFields.map((field) => field.toLowerCase());
