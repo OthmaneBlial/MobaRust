@@ -4551,7 +4551,7 @@ function App() {
                   label={t("Search options")}
                   items={[
                     { label: t("Whole word"), hint: "\\b", checked: searchModes.includes("word"), keepOpen: true, onSelect: () => toggleSearchMode("word") },
-                    { label: t("Contains text"), hint: "'text", checked: searchModes.includes("substring"), keepOpen: true, onSelect: () => toggleSearchMode("substring") },
+                    { label: t("Contains text"), hint: "'text", checked: searchModes.length === 0 || searchModes.includes("substring"), keepOpen: true, onSelect: () => { if (searchModes.length > 0) toggleSearchMode("substring"); } },
                     { label: t("Fuzzy match"), hint: "~", checked: searchModes.includes("fuzzy"), keepOpen: true, onSelect: () => toggleSearchMode("fuzzy") },
                     { label: t("Match case"), hint: "Aa", checked: searchMatchCase, keepOpen: true, separated: true, onSelect: () => setSearchMatchCase((on) => !on) },
                     { label: t("Reset to defaults"), separated: true, disabled: searchModes.length === 0 && !searchMatchCase, onSelect: () => { setSearchModes([]); setSearchMatchCase(false); } },
