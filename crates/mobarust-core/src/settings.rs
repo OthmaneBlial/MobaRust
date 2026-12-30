@@ -128,6 +128,55 @@ pub struct KeyboardSettings {
     pub emergency_broadcast_disable: String,
 }
 
+impl KeyboardSettings {
+    fn shortcuts(&self) -> [&String; 14] {
+        [
+            &self.new_terminal,
+            &self.quick_connect,
+            &self.command_palette,
+            &self.close_tab,
+            &self.next_tab,
+            &self.previous_tab,
+            &self.split_right,
+            &self.split_down,
+            &self.focus_pane,
+            &self.search_terminal,
+            &self.search_sessions,
+            &self.toggle_sidebar,
+            &self.open_macros,
+            &self.emergency_broadcast_disable,
+        ]
+    }
+
+    /// A file from before `search_sessions` can use its keys for something else. That choice
+    /// stays, and the new shortcut moves. There are more places than other shortcuts.
+    pub fn make_room_for_search_sessions(&mut self) {
+        let taken = |keys: &str| {
+            let mut all = self.shortcuts().into_iter();
+            all.any(|other| {
+                !std::ptr::eq(other, &self.search_sessions)
+                    && shortcut_signature(other) == shortcut_signature(keys)
+            })
+        };
+        if !is_default_shortcut_search_sessions(&self.search_sessions)
+            || !taken(&self.search_sessions)
+        {
+            return;
+        }
+        let free = ["Mod+Shift", "Mod+Alt+Shift"]
+            .iter()
+            .flat_map(|modifiers| {
+                "OUYGJAIZ"
+                    .chars()
+                    .map(move |key| format!("{modifiers}+{key}"))
+            })
+            .find(|keys| !taken(keys));
+        if let Some(free) = free {
+            self.search_sessions = free;
+        }
+    }
+}
+
 impl Default for KeyboardSettings {
     fn default() -> Self {
         Self {
@@ -447,24 +496,8 @@ impl AppSettings {
         }
         ColorScheme::validate_all(&self.color_schemes)
             .map_err(SettingsValidationError::InvalidColorScheme)?;
-        let shortcuts = [
-            &self.keyboard.new_terminal,
-            &self.keyboard.quick_connect,
-            &self.keyboard.command_palette,
-            &self.keyboard.close_tab,
-            &self.keyboard.next_tab,
-            &self.keyboard.previous_tab,
-            &self.keyboard.split_right,
-            &self.keyboard.split_down,
-            &self.keyboard.focus_pane,
-            &self.keyboard.search_terminal,
-            &self.keyboard.search_sessions,
-            &self.keyboard.toggle_sidebar,
-            &self.keyboard.open_macros,
-            &self.keyboard.emergency_broadcast_disable,
-        ];
         let mut signatures = HashSet::new();
-        for shortcut in shortcuts {
+        for shortcut in self.keyboard.shortcuts() {
             if !valid_shortcut(shortcut) {
                 return Err(SettingsValidationError::InvalidShortcut);
             }

@@ -668,7 +668,7 @@ impl SettingsStore {
                     path: path.clone(),
                     source,
                 })?;
-            let file: SettingsFile =
+            let mut file: SettingsFile =
                 serde_json::from_slice(&bytes).map_err(|source| StoreError::SettingsDecode {
                     path: path.clone(),
                     source,
@@ -679,6 +679,7 @@ impl SettingsStore {
                     version: file.schema_version,
                 });
             }
+            file.settings.keyboard.make_room_for_search_sessions();
             file.settings.validate()?;
             file.settings
         } else {
@@ -753,6 +754,7 @@ impl SettingsStore {
             });
         }
         let mut settings = file.settings;
+        settings.keyboard.make_room_for_search_sessions();
         // A file from somewhere else must not let a program in.
         settings.agents = self.settings.agents.clone();
         // The color schemes the user already has are not replaced.
@@ -2916,6 +2918,23 @@ mod tests {
         changed.appearance.font_size = 18;
         assert!(store.save(changed).is_err());
         assert_eq!(store.get(), &original);
+    }
+
+    /// Without this, a file from an older version stops the app from starting.
+    #[test]
+    fn a_shortcut_chosen_before_search_sessions_keeps_its_keys() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let json = r#"{"schema_version":1,"settings":{"keyboard":{"openMacros":"Shift+Mod+s","quickConnect":"Mod+Shift+O"}}}"#;
+        fs::write(&path, json).unwrap();
+
+        let store = SettingsStore::open(&path).unwrap();
+        assert_eq!(store.get().keyboard.open_macros, "Shift+Mod+s");
+        assert_eq!(store.get().keyboard.search_sessions, "Mod+Shift+U");
+
+        let mut other = SettingsStore::open(directory.path().join("other.json")).unwrap();
+        let imported = other.import_json(json).unwrap();
+        assert_eq!(imported.keyboard.search_sessions, "Mod+Shift+U");
     }
 
     #[test]
