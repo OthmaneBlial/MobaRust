@@ -2626,5 +2626,13 @@
   "one": "{n} détachée",
   "many": "{n} détachées",
   "other": "{n} détachées"
+ },
+ "Search notes": "Rechercher dans les notes",
+ "Notes included": "Notes incluses",
+ "Note: {note}": "Note : {note}",
+ "Search notes ({n})": {
+  "one": "Rechercher dans les notes ({n})",
+  "many": "Rechercher dans les notes ({n})",
+  "other": "Rechercher dans les notes ({n})"
  }
 }

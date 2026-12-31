@@ -15,6 +15,8 @@ const WORD_BOUNDARIES = new Set([" ", "\t", "-", "_", "/", ".", "@", ":", "(", "
 
 const MAX_SEPARATOR_GAP = 2;
 const MAX_SAME_WORD_GAP = 5;
+const SECONDARY_SCORE_FACTOR = 0.5;
+const MAX_NOTE_PREVIEW_LENGTH = 72;
 
 export type SearchMode = "word" | "substring" | "fuzzy";
 
@@ -32,6 +34,8 @@ export type FuzzySearchFields = {
   exact: string[];
   /** Tighter segments used for non-contiguous fuzzy subsequence matching (defaults to `exact`). */
   fuzzy?: string[];
+  /** Long prose fields (such as session notes): no subsequence fuzzing, down-weighted score. */
+  secondary?: string[];
 };
 
 function isBoundary(text: string, index: number): boolean {
@@ -241,28 +245,44 @@ function scoreSingleTermFields(
   lowerExactFields: string[],
   fuzzyFields: string[],
   lowerFuzzyFields: string[],
+  secondaryFields: string[],
+  lowerSecondaryFields: string[],
   term: ParsedTerm,
   activeModes: SearchMode[],
 ): number | null {
   const exactTargets = term.caseSensitive ? exactFields : lowerExactFields;
   const fuzzyTargets = term.caseSensitive ? fuzzyFields : lowerFuzzyFields;
+  const secondaryTargets = term.caseSensitive ? secondaryFields : lowerSecondaryFields;
   const pattern = term.caseSensitive ? term.pattern : term.pattern.toLowerCase();
 
   let best: number | null = null;
+  let secondaryBest: number | null = null;
   if (term.mode === "exact") {
     for (const field of exactTargets) {
       const score = scoreExact(field, pattern);
       if (score !== null && (best === null || score > best)) best = score;
+    }
+    for (const field of secondaryTargets) {
+      const score = scoreExact(field, pattern);
+      if (score !== null && (secondaryBest === null || score > secondaryBest)) secondaryBest = score;
     }
   } else if (term.mode === "prefix") {
     for (const field of exactTargets) {
       const score = scorePrefix(field, pattern);
       if (score !== null && (best === null || score > best)) best = score;
     }
+    for (const field of secondaryTargets) {
+      const score = scorePrefix(field, pattern);
+      if (score !== null && (secondaryBest === null || score > secondaryBest)) secondaryBest = score;
+    }
   } else if (term.mode === "suffix") {
     for (const field of exactTargets) {
       const score = scoreSuffix(field, pattern);
       if (score !== null && (best === null || score > best)) best = score;
+    }
+    for (const field of secondaryTargets) {
+      const score = scoreSuffix(field, pattern);
+      if (score !== null && (secondaryBest === null || score > secondaryBest)) secondaryBest = score;
     }
   } else {
     for (const mode of activeModes) {
@@ -271,10 +291,18 @@ function scoreSingleTermFields(
           const score = scoreWholeWord(field, pattern);
           if (score !== null && (best === null || score > best)) best = score;
         }
+        for (const field of secondaryTargets) {
+          const score = scoreWholeWord(field, pattern);
+          if (score !== null && (secondaryBest === null || score > secondaryBest)) secondaryBest = score;
+        }
       } else if (mode === "substring") {
         for (const field of exactTargets) {
           const score = scoreContiguous(field, pattern);
           if (score !== null && (best === null || score > best)) best = score;
+        }
+        for (const field of secondaryTargets) {
+          const score = scoreContiguous(field, pattern);
+          if (score !== null && (secondaryBest === null || score > secondaryBest)) secondaryBest = score;
         }
       } else {
         // Allow contiguous matches on unsplit fields (e.g. `op@192.168`),
@@ -287,14 +315,21 @@ function scoreSingleTermFields(
           const score = scoreSubsequence(field, pattern);
           if (score !== null && (best === null || score > best)) best = score;
         }
+        // Keep prose secondary fields contiguous to avoid subsequence noise.
+        for (const field of secondaryTargets) {
+          const score = scoreContiguous(field, pattern);
+          if (score !== null && (secondaryBest === null || score > secondaryBest)) secondaryBest = score;
+        }
       }
     }
   }
 
   if (term.negated) {
-    return best === null ? 0 : null;
+    return best === null && secondaryBest === null ? 0 : null;
   }
-  return best;
+  if (secondaryBest === null) return best;
+  const weightedSecondary = secondaryBest * SECONDARY_SCORE_FACTOR;
+  return best === null || weightedSecondary > best ? weightedSecondary : best;
 }
 
 /**
@@ -312,19 +347,101 @@ export function fuzzyScoreFields(
   const activeModes: SearchMode[] = options?.modes?.length ? options.modes : [options?.mode ?? "substring"];
   const exactFields = Array.isArray(fields) ? fields : fields.exact;
   const fuzzyFields = Array.isArray(fields) ? fields : (fields.fuzzy ?? fields.exact);
+  const secondaryFields = Array.isArray(fields) ? [] : (fields.secondary ?? []);
   const lowerExactFields = exactFields.map((field) => field.toLowerCase());
   const lowerFuzzyFields = fuzzyFields === exactFields ? lowerExactFields : fuzzyFields.map((field) => field.toLowerCase());
+  const lowerSecondaryFields = secondaryFields.map((field) => field.toLowerCase());
   let total = 0;
 
   for (const raw of rawTerms) {
     const term = parseTerm(raw, options?.matchCase);
     if (!term) continue;
-    const score = scoreSingleTermFields(exactFields, lowerExactFields, fuzzyFields, lowerFuzzyFields, term, activeModes);
+    const score = scoreSingleTermFields(
+      exactFields,
+      lowerExactFields,
+      fuzzyFields,
+      lowerFuzzyFields,
+      secondaryFields,
+      lowerSecondaryFields,
+      term,
+      activeModes,
+    );
     if (score === null) return null;
     total += score;
   }
 
   return total;
+}
+
+function findTermIndex(text: string, term: ParsedTerm, activeModes: SearchMode[]): number {
+  const haystack = term.caseSensitive ? text : text.toLowerCase();
+  const needle = term.caseSensitive ? term.pattern : term.pattern.toLowerCase();
+  if (!needle) return -1;
+
+  const findWithBoundary = (needStart: boolean, needEnd: boolean): number => {
+    let start = 0;
+    while (start <= haystack.length - needle.length) {
+      const idx = haystack.indexOf(needle, start);
+      if (idx === -1) return -1;
+      if ((!needStart || isBoundary(haystack, idx)) && (!needEnd || isEndBoundary(haystack, idx + needle.length))) return idx;
+      start = idx + 1;
+    }
+    return -1;
+  };
+
+  if (term.mode === "prefix") return findWithBoundary(true, false);
+  if (term.mode === "suffix") return findWithBoundary(false, true);
+  if (term.mode === "exact") return haystack.indexOf(needle);
+
+  let best = -1;
+  for (const mode of activeModes) {
+    const idx = mode === "word" ? findWithBoundary(true, true) : haystack.indexOf(needle);
+    if (idx !== -1 && (best === -1 || idx < best)) best = idx;
+  }
+  return best;
+}
+
+/**
+ * Extracts a short single-line excerpt around the first matching positive term
+ * in a note so note-only hits can show why they matched.
+ */
+export function noteMatchPreview(note: string, query: string, options?: FuzzySearchOptions): string | null {
+  const clean = note.replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  const rawTerms = query.trim().split(/\s+/).filter(Boolean);
+  if (rawTerms.length === 0) return null;
+
+  const activeModes: SearchMode[] = options?.modes?.length ? options.modes : [options?.mode ?? "substring"];
+  let matchStart = -1;
+  let matchLen = 0;
+  for (const raw of rawTerms) {
+    const term = parseTerm(raw, options?.matchCase);
+    if (!term || term.negated) continue;
+    const idx = findTermIndex(clean, term, activeModes);
+    if (idx !== -1) {
+      matchStart = idx;
+      matchLen = term.pattern.length;
+      break;
+    }
+  }
+  if (matchStart === -1) return null;
+  if (clean.length <= MAX_NOTE_PREVIEW_LENGTH) return clean;
+
+  const pad = Math.max(0, Math.floor((MAX_NOTE_PREVIEW_LENGTH - matchLen) / 2));
+  let start = Math.max(0, matchStart - pad);
+  let end = Math.min(clean.length, start + MAX_NOTE_PREVIEW_LENGTH);
+  if (end === clean.length) start = Math.max(0, end - MAX_NOTE_PREVIEW_LENGTH);
+
+  if (start > 0) {
+    const space = clean.indexOf(" ", start);
+    if (space !== -1 && space < matchStart && space - start <= 12) start = space + 1;
+  }
+  if (end < clean.length) {
+    const space = clean.lastIndexOf(" ", end);
+    if (space > matchStart + matchLen && end - space <= 12) end = space;
+  }
+
+  return `${start > 0 ? "…" : ""}${clean.slice(start, end).trim()}${end < clean.length ? "…" : ""}`;
 }
 
 /**
