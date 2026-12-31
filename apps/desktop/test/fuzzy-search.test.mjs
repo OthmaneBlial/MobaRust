@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { filterAndRankByFuzzy, filterAndRankByFuzzyFields, fuzzyScore, inListOrder } from "../src/fuzzy-search.ts";
+import { filterAndRankByFuzzy, filterAndRankByFuzzyFields, fuzzyScore, inListOrder, noteMatchPreview } from "../src/fuzzy-search.ts";
 
 // Empty query keeps original order.
 const sample = [
@@ -187,3 +187,58 @@ const listed = ["web-staging", "db", "web"];
 const found = filterAndRankByFuzzy(listed, "web", (item) => item);
 assert.deepEqual(found, ["web", "web-staging"]);
 assert.deepEqual(inListOrder(listed, found), ["web-staging", "web"]);
+
+// Secondary prose fields (session notes): omitted by default, no fuzzy subsequence noise,
+// down-weighted relative to primary fields, and compatible with multi-select / operators.
+const noted = [
+  { name: "app-07", detail: "deploy@10.0.2.7", notes: "Runs nginx reverse proxy\nTicket JIRA-412; keep 3 backups available" },
+  { name: "nginx-edge", detail: "admin@10.0.2.8", notes: "Primary edge node" },
+  { name: "db-01", detail: "pg@10.0.2.9", notes: "Do not reboot during backup window" },
+];
+const withoutNotes = (item) => ({ exact: [item.name, item.detail], fuzzy: [item.name, item.detail] });
+const withNotes = (item) => ({ exact: [item.name, item.detail], fuzzy: [item.name, item.detail], secondary: [item.notes] });
+
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "jira-412", withoutNotes), []);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "!backup", withoutNotes).map((x) => x.name), ["app-07", "nginx-edge", "db-01"]);
+
+// Primary matches always outrank secondary note matches, even when the note starts with the query.
+const noteFirst = [
+  { name: "worker-01", detail: "ops@10.0.0.2", notes: "alpha primary worker" },
+  { name: "alpha-web", detail: "ops@10.0.0.3", notes: "" },
+];
+assert.deepEqual(
+  filterAndRankByFuzzyFields(noteFirst, "alpha", withNotes, { mode: "fuzzy" }).map((x) => x.name),
+  ["alpha-web", "worker-01"],
+);
+
+// Fuzzy mode does not generate loose subsequence hits inside prose notes.
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "k3", withNotes, { mode: "fuzzy" }), []);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "j412", withNotes, { mode: "fuzzy" }), []);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "ngx", withNotes, { mode: "fuzzy" }).map((x) => x.name), ["nginx-edge"]);
+
+// Contiguous substring, whole-word, multi-select, matchCase, and negation all work on secondary notes.
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "jira-412", withNotes).map((x) => x.name), ["app-07"]);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "jira", withNotes, { mode: "word" }).map((x) => x.name), ["app-07"]);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "back", withNotes, { mode: "word" }), []);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "jira", withNotes, { modes: ["word", "fuzzy"] }).map((x) => x.name), ["app-07"]);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "JIRA-412", withNotes, { matchCase: true }).map((x) => x.name), ["app-07"]);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "jira-412", withNotes, { matchCase: true }), []);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "backup !reboot", withNotes).map((x) => x.name), ["app-07"]);
+
+// Cross-field AND across primary name/detail and secondary note.
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "app-07 nginx", withNotes).map((x) => x.name), ["app-07"]);
+
+// Prefix/suffix/exact operators apply to notes too.
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "^JIRA", withNotes).map((x) => x.name), ["app-07"]);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "window$", withNotes).map((x) => x.name), ["db-01"]);
+assert.deepEqual(filterAndRankByFuzzyFields(noted, "'reverse proxy", withNotes).map((x) => x.name), ["app-07"]);
+
+// Note preview helper collapses whitespace, truncates long notes, respects matchCase, and skips negations.
+assert.equal(noteMatchPreview("Line 1\n  JIRA-412  ticket", "jira-412"), "Line 1 JIRA-412 ticket");
+assert.equal(noteMatchPreview("Line 1\n  JIRA-412  ticket", "jira-412", { matchCase: true }), null);
+assert.equal(noteMatchPreview("Line 1\n  JIRA-412  ticket", "!jira"), null);
+assert.equal(noteMatchPreview("   \n  ", "jira"), null);
+const longNote = "Prefix context padding words before the real sentence. Maintenance target JIRA-9991 lives inside this runbook section with plenty of trailing words afterward.";
+const preview = noteMatchPreview(longNote, "JIRA-9991");
+assert.ok(preview && preview.includes("JIRA-9991") && preview.startsWith("…") && preview.endsWith("…"));
+assert.ok(preview.length <= 80);

@@ -2536,5 +2536,11 @@
  "Pick one to focus or bring back, or open a new tab here.": "选择一个以聚焦或拉回，或在此打开新标签页。",
  "{n} popped out": {
   "other": "{n} 个已弹出"
+ },
+ "Search notes": "搜索备注",
+ "Notes included": "包含备注",
+ "Note: {note}": "备注：{note}",
+ "Search notes ({n})": {
+  "other": "搜索备注 ({n})"
  }
 }

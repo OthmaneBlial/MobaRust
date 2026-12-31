@@ -132,7 +132,7 @@ import { KeyManager } from "./KeyManager";
 import { SessionLogStatus } from "./SessionLogStatus";
 import { terminalBufferHtml } from "./terminal-html";
 import { createUnseenOutput } from "./unseen-output";
-import { filterAndRankByFuzzyFields, inListOrder, type SearchMode } from "./fuzzy-search";
+import { filterAndRankByFuzzyFields, fuzzyScoreFields, inListOrder, noteMatchPreview, type SearchMode } from "./fuzzy-search";
 import { useSessionLogs } from "./session-logs";
 import {
   Download,
@@ -482,6 +482,7 @@ function App() {
   const sessionSearchRef = useRef<HTMLInputElement>(null);
   const [searchModes, setSearchModes] = useState<SearchMode[]>([]);
   const [searchMatchCase, setSearchMatchCase] = useState(false);
+  const [searchNotes, setSearchNotes] = useState(false);
   const toggleSearchMode = useCallback((mode: SearchMode) => {
     setSearchModes((current) => current.includes(mode) ? current.filter((item) => item !== mode) : [...current, mode]);
   }, []);
@@ -4230,11 +4231,37 @@ function App() {
     const found = filterAndRankByFuzzyFields(base, deferredSearch, (session) => ({
       exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
       fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
+      secondary: searchNotes && session.notes ? [session.notes] : undefined,
     }), { modes: searchModes, matchCase: searchMatchCase });
     if (rankedSearch) return found;
     const matching = inListOrder(base, found);
     return recentOnly ? matching.sort((first, second) => (second.lastUsedAt ?? 0) - (first.lastUsedAt ?? 0)) : orderSessions(matching, sessionOrder);
-  }, [deferredSearch, favoritesOnly, rankedSearch, recentOnly, searchMatchCase, searchModes, sessionOrder, sessionRows]);
+  }, [deferredSearch, favoritesOnly, rankedSearch, recentOnly, searchMatchCase, searchModes, searchNotes, sessionOrder, sessionRows]);
+  const matchedNotes = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!searchNotes || !deferredSearch.trim()) return map;
+    const options = { modes: searchModes, matchCase: searchMatchCase };
+    for (const session of filteredSessions) {
+      if (!session.id || !session.notes) continue;
+      const primaryMatch = fuzzyScoreFields(deferredSearch, {
+        exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
+        fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
+      }, options);
+      if (primaryMatch !== null) continue;
+      const preview = noteMatchPreview(session.notes, deferredSearch, options);
+      if (preview) map.set(session.id, preview);
+    }
+    return map;
+  }, [deferredSearch, filteredSessions, searchMatchCase, searchModes, searchNotes]);
+  const hiddenNoteMatchCount = useMemo(() => {
+    if (searchNotes || !deferredSearch.trim() || filteredSessions.length > 0) return 0;
+    const base = sessionRows.filter((session) => (!favoritesOnly || session.favorite) && (!recentOnly || session.lastUsedAt != null) && session.notes);
+    return filterAndRankByFuzzyFields(base, deferredSearch, (session) => ({
+      exact: [session.name, session.detail, session.folder, session.type, ...session.tags],
+      fuzzy: [session.name, ...detailSearchSegments(session.detail), session.folder, session.type, ...session.tags],
+      secondary: [session.notes!],
+    }), { modes: searchModes, matchCase: searchMatchCase }).length;
+  }, [deferredSearch, favoritesOnly, filteredSessions.length, recentOnly, searchMatchCase, searchModes, searchNotes, sessionRows]);
   const configRows = useMemo(() => {
     if (favoritesOnly || recentOnly) return [];
     const rows = configSessions.map(toSessionListItem);
@@ -4267,7 +4294,7 @@ function App() {
     const rowOf = (row: SessionListItem) => {
       const session = saved.get(row.id ?? "");
       const actions = sessionActionsRef;
-      return <SessionRow key={row.id ?? row.name} {...row} active={row.id === activeSavedId} accent={sessionAccents.get(row.id ?? "")} icon={iconOf(session, folderMarks)} environment={environmentOf(session, folderMarks)} open={openCounts.get(row.id ?? "") ?? 0}
+      return <SessionRow key={row.id ?? row.name} {...row} active={row.id === activeSavedId} accent={sessionAccents.get(row.id ?? "")} icon={iconOf(session, folderMarks)} environment={environmentOf(session, folderMarks)} open={openCounts.get(row.id ?? "") ?? 0} matchedNote={row.id ? matchedNotes.get(row.id) : undefined}
         onSelect={() => { if (session) void actions.current.openSavedSession(session); else actions.current.startNewTerminal(); }}
         onOpenAnother={session && (() => void actions.current.openAnother(session))}
         onEdit={session && (() => setEditingSession(session))}
@@ -4343,7 +4370,7 @@ function App() {
               </>;
             })()}
     </>;
-  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, folderOrder, groupRunning, localSessionCount, openCounts, pinnedGroups, remoteSessionCount, savedSessions, rankedSearch, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
+  }, [activeSavedId, collapsedFolders, configRows, configSessions, filteredSessions, folderMarks, folderOrder, groupRunning, localSessionCount, matchedNotes, openCounts, pinnedGroups, remoteSessionCount, savedSessions, rankedSearch, search, sessionAccents, shownFolders, sshConfigPath, togglePinnedGroup]);
   const activeTransferCount = transfers.filter((transfer) => !["completed", "cancelled", "failed"].includes(transfer.state)).length;
   const tunnelTab = activeTerminal?.remoteProtocol === "ssh" && remoteSessionId ? { terminalId: remoteSessionId, label: activeTerminal.label, connected: terminalStatus === "connected", session: savedSessions.find(({ id }) => id === activeTerminal.savedId) } : null;
   // The proxy of a web page belongs to its tab.
@@ -4540,12 +4567,12 @@ function App() {
             <input ref={sessionSearchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search sessions")} aria-label={t("Search sessions")} title={t("Operators: 'substring ^prefix suffix$ !exclude")} />
             <div className="search-mode-toggles">
               {search && <button type="button" className="search-mode-button" onClick={() => { setSearch(""); sessionSearchRef.current?.focus(); }} aria-label={t("Clear search")} title={t("Clear search")}><X size={12} /></button>}
-              <span className="search-options-wrap" data-modified={searchMatchCase || searchModes.some((mode) => mode !== "substring") || undefined} title={t("Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude", {
+              <span className="search-options-wrap" data-modified={searchMatchCase || searchNotes || searchModes.some((mode) => mode !== "substring") || undefined} title={`${t("Search options: {mode} · {caseMode}. Operators: 'substring ^prefix suffix$ !exclude", {
                 mode: searchModes.length === 0
                   ? t("Contains text")
                   : searchModes.map((mode) => mode === "word" ? t("Whole word") : mode === "substring" ? t("Contains text") : t("Fuzzy match")).join(" + "),
                 caseMode: searchMatchCase ? t("Match case") : t("Ignore case"),
-              })}>
+              })}${searchNotes ? ` · ${t("Notes included")}` : ""}`}>
                 <MenuButton
                   className="search-mode-button"
                   label={t("Search options")}
@@ -4554,7 +4581,8 @@ function App() {
                     { label: t("Contains text"), hint: "'text", checked: searchModes.length === 0 || searchModes.includes("substring"), keepOpen: true, onSelect: () => { if (searchModes.length > 0) toggleSearchMode("substring"); } },
                     { label: t("Fuzzy match"), hint: "~", checked: searchModes.includes("fuzzy"), keepOpen: true, onSelect: () => toggleSearchMode("fuzzy") },
                     { label: t("Match case"), hint: "Aa", checked: searchMatchCase, keepOpen: true, separated: true, onSelect: () => setSearchMatchCase((on) => !on) },
-                    { label: t("Reset to defaults"), separated: true, disabled: searchModes.length === 0 && !searchMatchCase, onSelect: () => { setSearchModes([]); setSearchMatchCase(false); } },
+                    { label: t("Search notes"), checked: searchNotes, keepOpen: true, separated: true, onSelect: () => setSearchNotes((on) => !on) },
+                    { label: t("Reset to defaults"), separated: true, disabled: searchModes.length === 0 && !searchMatchCase && !searchNotes, onSelect: () => { setSearchModes([]); setSearchMatchCase(false); setSearchNotes(false); } },
                   ]}
                 ><SlidersHorizontal size={13} /></MenuButton>
               </span>
@@ -4597,6 +4625,7 @@ function App() {
               <span>{t("No matching sessions")}</span>
               {search.trim().length > 0 && searchModes.length === 1 && searchModes[0] === "word" && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchModes((current) => current.includes("substring") ? current : [...current, "substring"])}>{t("Search partial words")}</button>}
               {search.trim().length > 0 && searchMatchCase && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchMatchCase(false)}>{t("Ignore case")}</button>}
+              {hiddenNoteMatchCount > 0 && <button type="button" className="outline-button empty-search-action" onClick={() => setSearchNotes(true)}>{tn(hiddenNoteMatchCount, "Search notes ({n})", "Search notes ({n})")}</button>}
             </div>}
             {IS_TAURI && sessionsLoadedRef.current && !sessionListError && savedSessions.every((session) => session.protocol === "LOCAL") && !search && !favoritesOnly && !recentOnly && <div className="first-run">
               <strong>{t("Add your servers")}</strong>
@@ -4865,23 +4894,23 @@ function detailSearchSegments(detail: string): string[] {
 
 function toSessionListItem(session: SavedSession): SessionListItem {
   if (session.protocol === "LOCAL") {
-    return { id: session.id, name: session.name, detail: t("Local shell · localhost"), type: "LOCAL", folder: session.folder ?? t("Local terminals"), active: true, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
+    return { id: session.id, name: session.name, detail: t("Local shell · localhost"), type: "LOCAL", folder: session.folder ?? t("Local terminals"), active: true, favorite: session.favorite, tags: session.tags, notes: session.notes, lastUsedAt: session.last_used_at };
   }
   if (session.protocol === "SERIAL" && session.serial_profile) {
-    return { id: session.id, name: session.name, detail: `${session.serial_profile.device} · ${session.serial_profile.baud_rate}`, type: session.protocol, folder: session.folder ?? t("Serial devices"), active: false, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
+    return { id: session.id, name: session.name, detail: `${session.serial_profile.device} · ${session.serial_profile.baud_rate}`, type: session.protocol, folder: session.folder ?? t("Serial devices"), active: false, favorite: session.favorite, tags: session.tags, notes: session.notes, lastUsedAt: session.last_used_at };
   }
   if (session.protocol === "TELNET") {
     const port = session.port && session.port !== 23 ? `:${session.port}` : "";
-    return { id: session.id, name: session.name, detail: t("{hostname}{port} · unencrypted", { hostname: session.hostname, port }), type: session.protocol, folder: session.folder ?? t("Telnet sessions"), active: false, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
+    return { id: session.id, name: session.name, detail: t("{hostname}{port} · unencrypted", { hostname: session.hostname, port }), type: session.protocol, folder: session.folder ?? t("Telnet sessions"), active: false, favorite: session.favorite, tags: session.tags, notes: session.notes, lastUsedAt: session.last_used_at };
   }
   if (session.protocol === "WEB") {
     const web = session.options?.web;
-    return { id: session.id, name: session.name, detail: `${web ? hostOf(web.address) : session.hostname}${web?.address.startsWith("http:") ? " · unencrypted" : ""}`, type: session.protocol, folder: session.folder ?? t("Web pages"), active: false, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
+    return { id: session.id, name: session.name, detail: `${web ? hostOf(web.address) : session.hostname}${web?.address.startsWith("http:") ? " · unencrypted" : ""}`, type: session.protocol, folder: session.folder ?? t("Web pages"), active: false, favorite: session.favorite, tags: session.tags, notes: session.notes, lastUsedAt: session.last_used_at };
   }
   const user = session.username ? `${session.username}@` : "";
   const port = session.port && session.port !== (session.protocol === "FTP" ? 21 : 22) ? `:${session.port}` : "";
   const plain = session.protocol === "FTP" && session.options?.ftp?.security === "none" ? " · unencrypted" : "";
-  return { id: session.id, name: session.name, detail: `${user}${session.hostname}${port}${plain}`, type: session.protocol, folder: session.folder ?? "Unfiled", active: false, favorite: session.favorite, tags: session.tags, lastUsedAt: session.last_used_at };
+  return { id: session.id, name: session.name, detail: `${user}${session.hostname}${port}${plain}`, type: session.protocol, folder: session.folder ?? "Unfiled", active: false, favorite: session.favorite, tags: session.tags, notes: session.notes, lastUsedAt: session.last_used_at };
 }
 
 function groupSessionsByFolder(sessions: SessionListItem[]): Array<[string, SessionListItem[]]> {

@@ -2581,5 +2581,12 @@
  "{n} popped out": {
   "one": "{n} ausgelagert",
   "other": "{n} ausgelagert"
+ },
+ "Search notes": "Notizen durchsuchen",
+ "Notes included": "Notizen einbezogen",
+ "Note: {note}": "Notiz: {note}",
+ "Search notes ({n})": {
+  "one": "Notizen durchsuchen ({n})",
+  "other": "Notizen durchsuchen ({n})"
  }
 }

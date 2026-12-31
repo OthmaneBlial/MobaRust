@@ -2626,5 +2626,13 @@
   "one": "{n} destacada",
   "many": "{n} destacadas",
   "other": "{n} destacadas"
+ },
+ "Search notes": "Buscar nas notas",
+ "Notes included": "Notas incluídas",
+ "Note: {note}": "Nota: {note}",
+ "Search notes ({n})": {
+  "one": "Buscar nas notas ({n})",
+  "many": "Buscar nas notas ({n})",
+  "other": "Buscar nas notas ({n})"
  }
 }
