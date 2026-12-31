@@ -823,7 +823,10 @@ label small { font-size: 11px; }
 .search-options-wrap { display: inline-flex; }
 .empty-search { display: grid; justify-items: center; gap: 8px; }
 .empty-search-action { height: 26px; padding: 0 10px; font-size: 11.5px; }
-.session-copy .session-note-preview { margin-top: 2px; color: var(--muted); font-family: inherit; font-size: 10.5px; }
+.session-row:has(.session-note-preview), .session-row:has(.session-note-preview) .session-row-main { height: auto; min-height: 28px; }
+.session-row:has(.session-note-preview) .session-row-main { padding-block: 4px; }
+.session-copy:has(.session-note-preview) { flex-wrap: wrap; row-gap: 2px; }
+.session-copy .session-note-preview { flex: 1 0 100%; margin-top: 0; color: var(--muted); font-family: inherit; font-size: 10.5px; }
 .session-copy strong { min-width: 0; }
 .workspace-messages .workspace-notice { justify-content: flex-start; font-family: inherit; font-size: 12px; }
 .workspace-messages .workspace-notice svg { flex: none; }
