@@ -141,6 +141,10 @@ pub enum SshError {
     )]
     AgentUnavailable,
     #[error(
+        "The SSH agent is running, but no keys are loaded. Unlock your password manager or add a key to the agent."
+    )]
+    AgentEmpty,
+    #[error(
         "The selected SSH agent refused to bind to this server's session. No signature was requested and no other sign-in was tried."
     )]
     AgentBinding,
@@ -3417,6 +3421,13 @@ async fn connect_default_agent() -> Result<DynAgent, russh::keys::Error> {
     Ok(agent.dynamic())
 }
 
+fn should_replace_agent_error(current: Option<&SshError>, next: &SshError) -> bool {
+    matches!(
+        (current, next),
+        (None, _) | (Some(SshError::AgentEmpty), _) | (Some(_), SshError::AuthenticationRejected)
+    )
+}
+
 async fn authenticate_with_default_agent(
     handle: &mut client::Handle<ClientHandler>,
     username: String,
@@ -3430,15 +3441,15 @@ async fn authenticate_with_default_agent(
     for agent in agents.map_err(|error| SshError::Agent(error.to_string()))? {
         match authenticate_with_agent(handle, username.clone(), agent).await {
             Ok(result) => return Ok(result),
-            // A broken agent, or one without the right key, must not hide the next.
-            Err(error) => {
-                if failure.is_none() || matches!(error, SshError::AuthenticationRejected) {
-                    failure = Some(error);
-                }
+            // A broken or empty agent must not hide the next one, and an empty
+            // fallback agent must not mask a broken agent or a real key rejection.
+            Err(error) if should_replace_agent_error(failure.as_ref(), &error) => {
+                failure = Some(error);
             }
+            Err(_) => {}
         }
     }
-    Err(failure.unwrap_or(SshError::AuthenticationRejected))
+    Err(failure.unwrap_or(SshError::AgentUnavailable))
 }
 
 async fn connect_agent_socket(path: &str) -> Result<DynAgent, russh::keys::Error> {
@@ -3461,6 +3472,10 @@ async fn authenticate_with_agent(
         .request_identities()
         .await
         .map_err(|error| SshError::Agent(error.to_string()))?;
+
+    if identities.is_empty() {
+        return Err(SshError::AgentEmpty);
+    }
 
     for identity in identities {
         let hash = match &identity {
@@ -6303,6 +6318,32 @@ mod tests {
         let mut chosen = first_agent_with_keys(vec![agent(empty)]).await.unwrap();
         assert!(chosen.request_identities().await.unwrap().is_empty());
         assert!(first_agent_with_keys(Vec::new()).await.is_none());
+    }
+
+    #[test]
+    fn agent_error_precedence_preserves_strongest_failure() {
+        let broken = SshError::Agent("broken".into());
+        assert!(should_replace_agent_error(None, &SshError::AgentEmpty));
+        assert!(should_replace_agent_error(
+            Some(&SshError::AgentEmpty),
+            &broken
+        ));
+        assert!(!should_replace_agent_error(
+            Some(&broken),
+            &SshError::AgentEmpty
+        ));
+        assert!(should_replace_agent_error(
+            Some(&broken),
+            &SshError::AuthenticationRejected
+        ));
+        assert!(!should_replace_agent_error(
+            Some(&SshError::AuthenticationRejected),
+            &SshError::AgentEmpty
+        ));
+        assert!(!should_replace_agent_error(
+            Some(&SshError::AuthenticationRejected),
+            &broken
+        ));
     }
 
     fn accepted_fingerprint(policy: &HostKeyPolicy, fingerprint: &str) -> Option<bool> {
