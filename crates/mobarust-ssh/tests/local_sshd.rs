@@ -841,11 +841,13 @@ fn dedicated_agent_rejects_empty_and_wrong_keys_then_authenticates() {
                 fixture.directory.path().join("authorized_keys"),
             )
             .expect("authorize agent RSA key");
-            for key in [&wrong_key, &rsa_key] {
-                assert!(matches!(
-                    SshConnection::connect(options()).await,
-                    Err(SshError::AuthenticationRejected)
-                ));
+            for (index, key) in [&wrong_key, &rsa_key].into_iter().enumerate() {
+                let result = SshConnection::connect(options()).await;
+                if index == 0 {
+                    assert!(matches!(result, Err(SshError::AgentEmpty)));
+                } else {
+                    assert!(matches!(result, Err(SshError::AuthenticationRejected)));
+                }
                 let mut add = Command::new("ssh-add");
                 clear_credential_environment(&mut add);
                 assert!(
